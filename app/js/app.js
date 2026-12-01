@@ -14,12 +14,12 @@ import { IS_WEB } from './env.js';
 import { initCurrencySetting } from './currency.js';
 import { initShop, refreshShop } from './shop.js';
 import { initMarket, refreshMarket } from './market.js';
-import { handleCheckoutReturn } from './cartView.js';
+import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
 import { initPayment } from './paymentView.js';
 import { announceVisibleSections, initSettingsAccordion, openSettingsSection } from './settingsAccordion.js';
 
-const TAB_TITLES = { shop: 'Shop', collection: 'Collection', settings: 'Settings' };
+const TAB_TITLES = { shop: 'Shop', collection: 'Collection', settings: 'Settings', cart: 'Your cart' };   // the cart is a page, not a tab
 
 const tabButtons = document.querySelectorAll('.tab-btn');
 const views = document.querySelectorAll('.view');
@@ -28,6 +28,7 @@ const headerSubtitle = document.getElementById('header-subtitle');
 const headerBackBtn = document.getElementById('header-back-btn');
 
 let activeTab = 'shop';
+let lastTab = 'shop';   // the tab to go back to from the cart page
 let shopReady = false;  // the Shop tab and the Settings sections that belong to it are set up
 
 function setHeader(title, subtitle) {
@@ -42,18 +43,20 @@ function setHeader(title, subtitle) {
 
 function showTab(tab) {
   activeTab = tab;
+  if (tab !== 'cart') lastTab = tab;
 
   views.forEach((v) => v.classList.toggle('is-active', v.dataset.view === tab));
-  tabButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
+  tabButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.tab === lastTab));
 
   // leaving the collection tab always resets back to its list sub-view, and so does tapping it while a list is open
   // (the tab is already the active one, so that tap means "back to my lists")
-  if (isInCollectionDetail()) {
+  if (tab !== 'cart' && isInCollectionDetail()) {
     closeCollectionDetail();
   }
 
-  headerBackBtn.classList.toggle('hidden', !(tab === 'collection' && isInCollectionDetail()));
+  headerBackBtn.classList.toggle('hidden', !((tab === 'collection' && isInCollectionDetail()) || tab === 'cart'));
   setHeader(TAB_TITLES[tab], '');
+  if (tab === 'cart') renderCartPage();
   if (shopReady) {
     if (tab === 'shop') refreshMarket();
     if (tab === 'settings') {
@@ -75,6 +78,7 @@ window.addEventListener('binder:goto', (e) => {
 });
 
 headerBackBtn.addEventListener('click', () => {
+  if (activeTab === 'cart') { showTab(lastTab); return; }
   if (activeTab === 'collection' && isInCollectionDetail()) {
     closeCollectionDetail();
     headerBackBtn.classList.add('hidden');
