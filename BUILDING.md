@@ -400,8 +400,9 @@ out of Binder's share, so the seller gets item price minus the fee. Shipping is 
   to the seller. If Shippo follows that carrier it still reports delivery, otherwise the buyer confirms or 14 days pass.
 
 A refund before shipping gives the cards back to the seller's stock. A refund after a seller was paid first reverses that transfer. A
-parcel the carrier says came back, or a payment dispute, puts the payout on hold. Unpaid checkouts keep their cards reserved for 35
-minutes. All the timed work (expiring unpaid orders, the 10- and 14-day rules, tracking polls, payout retries) is one hourly sweep
+parcel the carrier says came back, or a payment dispute, puts the payout on hold. Nothing is reserved at checkout: cards stay for sale and in the cart until a
+payment goes through, then they come off the listing (a listing whose last card sold is marked sold). If two buyers pay for the last card, the
+second is refunded at once. Unpaid checkouts are never shown to the buyer and are dropped after 35 minutes. All the timed work (expiring unpaid orders, the 10- and 14-day rules, tracking polls, payout retries) is one hourly sweep
 (`triggers.crons` in `cloudflare/wrangler.jsonc`, `scheduled()` in `worker.js`).
 
 ### What the owner has to set up (Cloudflare → the Worker → Settings → Variables and Secrets; secrets as type **Secret**)

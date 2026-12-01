@@ -1,7 +1,7 @@
 // Orders: from a cart to money in a seller's hands.
 //
 //   buyer:   POST /api/shop/checkout/quote   { address? }                       -> what it would cost, by seller (shipping quoted)
-//            POST /api/shop/checkout         { address?, provider? }            -> { orderId, url }   cards are reserved, pay on Stripe's page
+//            POST /api/shop/checkout         { address?, provider? }            -> { orderId, url }   pay on Stripe's page; nothing is reserved until it is paid
 //            POST /api/shop/orders/sync      { orderId, ... }                   -> { order }          after paying (or to check on it)
 //            POST /api/shop/orders/abandon   { orderId }                        -> { ok }             came back without paying
 //            GET  /api/shop/orders                                              -> { orders }
@@ -95,17 +95,11 @@ export async function onQuote({ request, env }) {
 
 // ---- checkout -------------------------------------------------------------------------------------------------------------
 
-async function restoreStock(db, orderId) {
-  const lines = await db.prepare('SELECT listing_id, qty FROM order_lines WHERE order_id = ?').bind(orderId).all();
-  for (const l of lines.results) await db.prepare('UPDATE listings SET quantity = quantity + ?, updated_at = ? WHERE id = ?').bind(l.qty, nowSeconds(), l.listing_id).run();
-}
-
-/** Gives up on an unpaid order: its cards go back on sale. True when this call cancelled it. */
+/** Gives up on an unpaid order (its cards were never taken off sale, so there is nothing to put back). True when this call cancelled it. */
 export async function cancelOrder(env, orderId, flag) {
   const res = await env.DB.prepare("UPDATE orders SET status = 'cancelled', flag = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(flag || '', nowSeconds(), orderId).run();
   if (res.meta.changes !== 1) return false;
   await env.DB.prepare("UPDATE order_groups SET status = 'cancelled', updated_at = ? WHERE order_id = ?").bind(nowSeconds(), orderId).run();
-  await restoreStock(env.DB, orderId);
   return true;
 }
 
@@ -136,20 +130,9 @@ export async function onCheckout({ request, env }) {
   const { address, groups } = priced;
   if (body.address) await saveAddress(env.DB, user.id, address);  // the address used is remembered for next time
 
-  // reserve the cards: each one comes off the listing now, and goes back if the order is not paid
+  // nothing is taken off the listings here: the cards stay for sale and in the cart until the payment goes through (finalizePaid)
   const at = nowSeconds();
   const orderId = newId('ord_');
-  const reserved = [];
-  for (const g of groups) {
-    for (const l of g.lines) {
-      const res = await env.DB.prepare("UPDATE listings SET quantity = quantity - ?, updated_at = ? WHERE id = ? AND status = 'active' AND quantity >= ?").bind(l.qty, at, l.listing.id, l.qty).run();
-      if (res.meta.changes !== 1) {
-        for (const r of reserved) await env.DB.prepare('UPDATE listings SET quantity = quantity + ? WHERE id = ?').bind(r.qty, r.listing.id).run();
-        return fail(`Someone just bought ${l.listing.name}: check your cart`, 409);
-      }
-      reserved.push(l);
-    }
-  }
   const percent = feePercent(env);
   const statements = [
     env.DB
@@ -171,12 +154,7 @@ export async function onCheckout({ request, env }) {
       );
     }
   }
-  try {
-    await env.DB.batch(statements);
-  } catch (err) {
-    for (const r of reserved) await env.DB.prepare('UPDATE listings SET quantity = quantity + ? WHERE id = ?').bind(r.qty, r.listing.id).run();  // nothing was saved: the cards go back
-    throw err;
-  }
+  await env.DB.batch(statements);
 
   try {
     const base = origin(request);
@@ -239,6 +217,20 @@ export async function finalizePaid(env, order, { paymentRef, chargeRef }) {
   const at = nowSeconds();
   const res = await env.DB.prepare("UPDATE orders SET status = 'paid', paid_at = ?, payment_ref = ?, charge_ref = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(at, paymentRef || '', chargeRef || '', at, order.id).run();
   if (res.meta.changes === 1) {
+    // the cards come off sale now, and only now. If someone else's payment got there first the money goes straight back.
+    const lines = (await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE order_id = ?').bind(order.id).all()).results;
+    const taken = [];
+    for (const l of lines) {
+      const took = await env.DB.prepare("UPDATE listings SET quantity = quantity - ?, status = CASE WHEN quantity - ? <= 0 THEN 'sold' ELSE status END, updated_at = ? WHERE id = ? AND status = 'active' AND quantity >= ?").bind(l.qty, l.qty, at, l.listing_id, l.qty).run();
+      if (took.meta.changes !== 1) {
+        for (const t of taken) await env.DB.prepare("UPDATE listings SET quantity = quantity + ?, status = CASE WHEN status = 'sold' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?").bind(t.qty, at, t.listing_id).run();
+        await env.DB.prepare("UPDATE orders SET status = 'cancelled', flag = 'sold_out_refunded', payment_ref = ?, charge_ref = ?, updated_at = ? WHERE id = ?").bind(paymentRef || '', chargeRef || '', at, order.id).run();
+        await env.DB.prepare("UPDATE order_groups SET status = 'cancelled', updated_at = ? WHERE order_id = ?").bind(at, order.id).run();
+        try { await refundMoney(env, { ...order, payment_ref: paymentRef || '', charge_ref: chargeRef || '' }, order.total_cents, `binder-soldout-${order.id}`, order.id); } catch { /* shows up as a flagged order */ }
+        return 'refunded_sold_out';
+      }
+      taken.push(l);
+    }
     await env.DB.prepare("UPDATE order_groups SET status = 'awaiting_shipment', updated_at = ? WHERE order_id = ? AND status = 'pending'").bind(at, order.id).run();
     await env.DB.prepare('DELETE FROM cart_items WHERE user_id = ? AND listing_id IN (SELECT listing_id FROM order_lines WHERE order_id = ?)').bind(order.buyer_id, order.id).run();
     return 'paid';
@@ -312,13 +304,11 @@ async function ordersOut(env, orders) {
   const marks = ids.map(() => '?').join(',');
   const groups = (await env.DB.prepare(`SELECT g.*, u.username FROM order_groups g JOIN users u ON u.id = g.seller_id WHERE g.order_id IN (${marks}) ORDER BY g.created_at`).bind(...ids).all()).results;
   const lines = (await env.DB.prepare(`SELECT * FROM order_lines WHERE order_id IN (${marks})`).bind(...ids).all()).results;
-  const at = nowSeconds();
   return orders.map((o) => ({
     id: o.id, status: o.status, provider: o.provider, flag: o.flag,
     itemsCents: o.items_cents, shippingCents: o.shipping_cents, totalCents: o.total_cents,
     shipTo: { name: o.ship_name, line1: o.ship_line1, line2: o.ship_line2, city: o.ship_city, region: o.ship_region, postal: o.ship_postal, country: o.ship_country },
     createdAt: o.created_at, paidAt: o.paid_at,
-    resumeUrl: o.status === 'pending' && o.expires_at > at ? o.checkout_url : '',
     groups: groups.filter((g) => g.order_id === o.id).map((g) => groupOut(g, lines.filter((l) => l.group_id === g.id), { forBuyer: true })),
   }));
 }
@@ -344,7 +334,12 @@ export function payoutFor(g) {
 export async function onOrders({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
-  const rows = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status != 'cancelled' ORDER BY created_at DESC LIMIT 50").bind(user.id).all()).results;
+  // Someone who paid in the system browser (the apps) and came back by hand: ask the payment provider about their recent unpaid
+  // checkouts, so a payment that went through shows up now. Unpaid orders themselves are never shown.
+  const at = nowSeconds();
+  const open = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 3").bind(user.id, at).all()).results;
+  for (const o of open) await syncOrder(env, o);
+  const rows = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status NOT IN ('cancelled', 'pending') ORDER BY created_at DESC LIMIT 50").bind(user.id).all()).results;
   const orders = await ordersOut(env, rows);
   return json({ orders });
 }
@@ -401,7 +396,7 @@ export async function refundGroup(env, group, { reason }) {
   await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ?").bind(cents, at, group.id).run();
   if (group.status === 'awaiting_shipment') {
     const lines = await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(group.id).all();
-    for (const l of lines.results) await env.DB.prepare('UPDATE listings SET quantity = quantity + ?, updated_at = ? WHERE id = ?').bind(l.qty, at, l.listing_id).run();
+    for (const l of lines.results) await env.DB.prepare("UPDATE listings SET quantity = quantity + ?, status = CASE WHEN status = 'sold' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?").bind(l.qty, at, l.listing_id).run();
   }
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM order_groups WHERE order_id = ? AND status NOT IN ('refunded', 'cancelled')").bind(order.id).first();
   if (open.n === 0) await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE id = ?").bind(at, order.id).run();
