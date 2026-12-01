@@ -359,3 +359,25 @@ test('the one wishlist and the one tradelist can be made with a fixed id (the ki
   assert.deepEqual(state.deleted, [], 'no longer marked deleted');
   assert.deepEqual(state.collections.map((c) => c.id).sort(), ['tradelist', 'wishlist']);
 });
+
+test('a deck can mark its commander (and one partner), nothing else can', () => {
+  const { store } = make();
+  const deck = store.handle('POST', '/collections', { name: 'Atraxa', kind: 'deck' }).body.id;
+  const binder = store.handle('POST', '/collections', { name: 'Binder' }).body.id;
+  const add = (id, name) => store.handle('POST', `/collections/${id}/cards`, { name, game: 'mtg', set: 'M10', quantity: 1 });
+  const [a, b, c] = ['Atraxa', 'Partner One', 'Third'].map((n) => add(deck, n).body.cards.find((x) => x.name === n).id);
+  const row = (list, id) => store.handle('GET', `/collections/${list}`).body.cards.find((x) => x.id === id);
+  const patch = (list, id, body) => store.handle('PATCH', `/collections/${list}/cards/${id}`, body);
+  assert.equal('commander' in row(deck, a), false, 'nobody is commander until said');
+  assert.equal(patch(deck, a, { commander: true }).status, 200);
+  assert.equal(row(deck, a).commander, true);
+  assert.equal(patch(deck, b, { commander: true }).status, 200, 'a partner');
+  assert.equal(patch(deck, c, { commander: true }).body.error, 'A deck can have at most 2 commanders');
+  assert.equal(patch(deck, a, { commander: true }).status, 200, 'saying it again is fine');
+  assert.equal(patch(deck, a, { commander: false }).status, 200);
+  assert.equal('commander' in row(deck, a), false, 'false is not written down');
+  assert.equal(patch(deck, c, { commander: true }).status, 200, 'room again');
+  assert.equal(patch(deck, c, { commander: 'yes' }).body.error, 'commander must be true or false');
+  const inBinder = add(binder, 'Atraxa').body.cards[0].id;
+  assert.equal(patch(binder, inBinder, { commander: true }).body.error, 'only a deck has a commander');
+});

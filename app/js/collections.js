@@ -12,6 +12,8 @@ import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
+import { openSheet } from './sheet.js';
+import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
@@ -94,6 +96,7 @@ const els = {
   legalPanel: document.getElementById('deck-legality-panel'),
   legalFormat: document.getElementById('legality-format'),
   legalResult: document.getElementById('legality-result'),
+  commanderBtn: document.getElementById('card-detail-commander-btn'),
   moveBtn: document.getElementById('card-detail-move-btn'),
   moveModal: document.getElementById('modal-move-card'),
   moveTitle: document.getElementById('move-card-title'),
@@ -596,7 +599,7 @@ function renderCardList(filter) {
   els.noMatches.classList.toggle('hidden', total === 0 || cards.length > 0);
   updateFilterControls();
 
-  cards.forEach((card) => {
+  const makeRow = (card) => {
     const condition = card.condition || DEFAULT_CONDITION;
     const row = document.createElement('div');
     row.className = 'card-row card-row--owned';
@@ -609,6 +612,7 @@ function renderCardList(filter) {
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
           <span class="condition-badge" title="${escapeHtml(condition)}">${CONDITION_ABBR[condition] || condition}</span>
           ${card.foil === true ? '<span class="foil-badge" title="Foil">FOIL</span>' : ''}
+          ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
           ${priceBadge(card)}
           ${isDeckList ? ownPill(card) : ''}
           ${isDeckList ? legalBadge(card) : ''}
@@ -627,9 +631,35 @@ function renderCardList(filter) {
     row.querySelectorAll('[data-action="open-detail"]').forEach((el) => {
       el.addEventListener('click', () => openCardDetail(card));
     });
-    els.cardList.appendChild(row);
-  });
+    return row;
+  };
+
+  // a Magic deck is laid out by card type (and a Commander deck starts with its commander); anything else stays one list
+  if (isDeckList && deckWithMagic()) {
+    askCardInfo();   // the types come from Scryfall; the list is drawn again when they arrive
+    const sections = deckSections(cards, activeCollection.cards, (card) => cardInfo.get(card), { commanderSlot: hasCommanderSlot(deckFormatOf(activeCollection)) });
+    for (const section of sections) {
+      const head = document.createElement('div');
+      head.className = 'card-group-head';
+      head.innerHTML = `<span>${escapeHtml(section.title)}</span><span class="card-group-count">${section.count}</span>`;
+      els.cardList.appendChild(head);
+      if (section.emptySlot) {
+        const slot = document.createElement('button');
+        slot.type = 'button';
+        slot.className = 'commander-slot';
+        slot.textContent = activeCollection.cards.length ? 'Choose a commander' : 'Add cards, then choose a commander';
+        slot.disabled = activeCollection.cards.length === 0;
+        slot.addEventListener('click', openCommanderPicker);
+        els.cardList.appendChild(slot);
+      }
+      section.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
+    }
+  } else {
+    cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
+  }
 }
+
+
 
 // ---- what Scryfall says about a deck's Magic cards (cardInfo.js): drawn in the mana curve and legality panels ----
 let infoLoading = false;
@@ -744,6 +774,43 @@ async function setOwned(card, owned) {
   renderCardList(els.detailSearch.value);
   syncActiveCollectionIntoList();
   return true;
+}
+
+// a deck's commander (Commander and Brawl decks): marked on a card, shown in its own section at the top
+async function setCommander(card, on) {
+  try {
+    activeCollection = await api.setCardCommander(activeCollection.id, card.id, on);
+  } catch (err) {
+    showToast(err.message || 'Could not save that', 3500);   // e.g. "A deck can have at most 2 commanders"
+    return false;
+  }
+  renderCardList(els.detailSearch.value);
+  syncActiveCollectionIntoList();
+  return true;
+}
+
+// the slot's "Choose a commander": every card of the deck, filtered as the person types
+function openCommanderPicker() {
+  if (!activeCollection) return;
+  const sheet = openSheet({ title: 'Choose a commander' });
+  sheet.body.innerHTML = '<input class="field-input" type="search" placeholder="Search this deck&hellip;" autocomplete="off" data-role="q"><div class="commander-pick" data-role="list"></div>';
+  const list = sheet.body.querySelector('[data-role="list"]');
+  const q = sheet.body.querySelector('[data-role="q"]');
+  const draw = () => {
+    const needle = q.value.trim().toLowerCase();
+    const cards = activeCollection.cards.filter((c) => c.commander !== true && c.name.toLowerCase().includes(needle)).sort((a, b) => a.name.localeCompare(b.name));
+    list.innerHTML = cards.length ? '' : '<p class="setting-hint">No card matches.</p>';
+    for (const card of cards) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'commander-pick-item';
+      b.textContent = card.name;
+      b.addEventListener('click', async () => { if (await setCommander(card, true)) sheet.close(); });
+      list.appendChild(b);
+    }
+  };
+  q.addEventListener('input', draw);
+  draw();
 }
 
 function toggleOwned(card) {
@@ -889,6 +956,7 @@ function openCardDetail(card) {
   setSegmentedValue(els.cardDetailCondition, card.condition || DEFAULT_CONDITION);
   els.cardDetailQty.textContent = card.quantity;
   showCardDetailOwned(card);
+  showCardDetailCommander(card);
   els.cardDetailModal.classList.remove('hidden');
 }
 function closeCardDetail() {
@@ -901,6 +969,19 @@ function showCardDetailOwned(card) {
   els.cardDetailOwnedBlock.classList.toggle('hidden', !isDeckCard);
   if (isDeckCard) els.cardDetailOwned.textContent = `${ownedOf(card)} of ${card.quantity}`;
 }
+// "Make commander" / "Remove as commander" on a deck card of a Commander or Brawl deck
+function showCardDetailCommander(card) {
+  const show = !!activeCollection && kindOf(activeCollection) === 'deck' && hasCommanderSlot(deckFormatOf(activeCollection));
+  els.commanderBtn.classList.toggle('hidden', !show);
+  if (show) els.commanderBtn.textContent = card.commander === true ? 'Remove as commander' : 'Make commander';
+}
+els.commanderBtn.addEventListener('click', async () => {
+  if (!detailCard || !activeCollection) return;
+  if (await setCommander(detailCard, detailCard.commander !== true)) {
+    detailCard = activeCollection.cards.find((c) => c.id === detailCard.id) || detailCard;
+    showCardDetailCommander(detailCard);
+  }
+});
 els.cardDetailOwnedStepper.querySelectorAll('[data-action]').forEach((btn) => {
   btn.addEventListener('click', async () => {
     if (!detailCard || !activeCollection) return;

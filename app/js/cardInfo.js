@@ -1,20 +1,35 @@
 /**
  * cardInfo.js
- * What Scryfall knows about a Magic card that decks want: its mana value, its colors, whether it is a land, and where
- * it is legal. Cards don't carry this (they carry only what a person adds them with); it is looked up by the card's
+ * What Scryfall knows about a Magic card that decks want: its mana value, its colors, whether it is a land, its card type
+ * (Creature, Instant, ...) and where it is legal. Cards don't carry this (they carry only what a person adds them with); it is looked up by the card's
  * catalog id (or, for older cards, name and set), a batch of up to 75 at a time, and kept on this device for two
  * weeks, never in the collections or in sync. A card Scryfall can't find is remembered as not found for a day, so the
  * look-up isn't repeated every time a deck is opened. Other games have none of this and are left out.
  */
 import { matchMagicRows } from './importMatch.js';
 
-const CACHE_KEY = 'binder_cardinfo_v1';
+const CACHE_KEY = 'binder_cardinfo_v2';   // v2: each entry also has its card type
 const FRESH_MS = 14 * 24 * 60 * 60 * 1000;
 const MISSING_MS = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 3000;
 const LEGAL = { legal: 'l', not_legal: 'n', banned: 'b', restricted: 'r' };
 
-/** { mv, colors, land, legal } out of a Scryfall card: colors as letters ("WU", "" for colorless), legal by format ("l", "n", "b", "r"). */
+/** The sections of a deck by card type, in the order they are shown. */
+export const CARD_TYPES = ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land'];
+
+/**
+ * The one section a Magic type line belongs in: "Artifact Creature — Golem" is a Creature, "Artifact Land" a Land, "Legendary
+ * Enchantment Creature" a Creature, a card with several types goes by the first of these that it has. Anything else is "Other".
+ */
+export function magicTypeOf(typeLine) {
+  const front = String(typeLine || '').split(' // ')[0];   // (a card with a land on its back is still a spell)
+  for (const type of ['Creature', 'Land', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle']) {
+    if (new RegExp(`\\b${type}\\b`).test(front)) return type;
+  }
+  return 'Other';
+}
+
+/** { mv, colors, land, type, legal } out of a Scryfall card: colors as letters ("WU", "" for colorless), legal by format ("l", "n", "b", "r"). */
 export function infoFromScryfall(card) {
   const faces = Array.isArray(card.card_faces) ? card.card_faces : [];
   const typeLine = String(card.type_line || (faces[0] && faces[0].type_line) || '');
@@ -27,6 +42,7 @@ export function infoFromScryfall(card) {
     mv: Number.isFinite(card.cmc) ? card.cmc : 0,
     colors: Array.isArray(colors) ? colors.filter((c) => 'WUBRG'.includes(c)).join('') : '',
     land: /\bLand\b/.test(front),
+    type: magicTypeOf(typeLine),
     legal,
   };
 }
@@ -56,7 +72,7 @@ export function createCardInfo({ storage, fetchFn, nowMs = Date.now, onChange = 
   let pending = null;
 
   const service = {
-    /** What is known of this card ({ mv, colors, land, legal }), or null (another game, not looked up yet, not found). */
+    /** What is known of this card ({ mv, colors, land, type, legal }), or null (another game, not looked up yet, not found). */
     get(card) {
       if (!card || card.game !== 'mtg') return null;
       const entry = cache[infoKey(card)];

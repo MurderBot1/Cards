@@ -85,6 +85,8 @@ long long whole_copies(const json& v) {
     return -1;
 }
 // Writes how many copies of a card the person has: only when there is something to say, and never more than needed.
+constexpr int kMaxCommanders = 2;  // a commander and a partner
+
 void write_owned(json& card, long long owned) {
     const double needed = card.value("quantity", 0.0);
     const long long kept = std::min<long long>(owned, static_cast<long long>(needed));
@@ -429,8 +431,10 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
     json condition = field(body, "condition");
     json uid = field(body, "uid");
     json owned = field(body, "owned");
-    if (quantity.is_null() && condition.is_null() && uid.is_null() && owned.is_null())
+    json commander = field(body, "commander");
+    if (quantity.is_null() && condition.is_null() && uid.is_null() && owned.is_null() && commander.is_null())
         return error(400, "quantity and/or condition is required");
+    if (!commander.is_null() && !commander.is_boolean()) return error(400, "commander must be true or false");
     if (!uid.is_null() && !uid.is_string()) return error(400, "uid must be a string");
     if (!owned.is_null() && whole_copies(owned) < 0) return error(400, "owned must be a whole number of at least 0");
     if (!quantity.is_null() && !quantity.is_number()) return error(400, "quantity must be a number");
@@ -443,6 +447,13 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
     if (!collection) return error(404, "not found");
 
     if (!owned.is_null() && !is_deck(*collection)) return error(400, "only a deck keeps track of the cards you have");
+    if (!commander.is_null() && !is_deck(*collection)) return error(400, "only a deck has a commander");
+    if (commander.is_boolean() && commander.get<bool>()) {
+        int others = 0;  // a commander and a partner, no more
+        for (const auto& c : (*collection)["cards"])
+            if (c.value("id", "") != card_id && c.value("commander", false)) ++others;
+        if (others >= kMaxCommanders) return error(400, "A deck can have at most " + std::to_string(kMaxCommanders) + " commanders");
+    }
     if (!quantity.is_null() && quantity.get<double>() > 0) {
         const json list_kind = collection->contains("kind") ? (*collection)["kind"] : json("collection");
         const ListLimits limits = limits_for(list_kind);
@@ -473,6 +484,10 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
             if (!quantity.is_null()) c["quantity"] = quantity;
             if (!condition.is_null()) c["condition"] = condition;
             if (!uid.is_null()) c["uid"] = uid;
+            if (commander.is_boolean()) {  // a deck's commander (or partner): only written when true
+                if (commander.get<bool>()) c["commander"] = true;
+                else c.erase("commander");
+            }
             // (what is had never exceeds what is needed, so lowering the quantity lowers it too)
             if (!owned.is_null()) write_owned(c, whole_copies(owned));
             else if (!quantity.is_null() && c.contains("owned")) write_owned(c, c["owned"].get<long long>());

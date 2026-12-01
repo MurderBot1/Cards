@@ -530,8 +530,22 @@ int main() {
         CHECK_EQ(row(deck, bolt)["owned"], json(2));
         CHECK_EQ(row(deck, bolt)["quantity"], json(6));
 
+        // a commander (and one partner): decks only, true or false
+        auto third = st.add_card(deck, card("Third", 1)).body["cards"][2]["id"].get<std::string>();
+        CHECK(!row(deck, bolt).contains("commander"));
+        CHECK_EQ(st.update_card(deck, bolt, {{"commander", true}}).status, 200);
+        CHECK_EQ(row(deck, bolt)["commander"], json(true));
+        CHECK_EQ(st.update_card(deck, ring, {{"commander", true}}).status, 200);  // a partner
+        CHECK_EQ(st.update_card(deck, third, {{"commander", true}}).body["error"], json("A deck can have at most 2 commanders"));
+        CHECK_EQ(st.update_card(deck, bolt, {{"commander", true}}).status, 200);  // saying it again is fine
+        CHECK_EQ(st.update_card(deck, bolt, {{"commander", false}}).status, 200);
+        CHECK(!row(deck, bolt).contains("commander"));                             // false is not written down
+        CHECK_EQ(st.update_card(deck, third, {{"commander", true}}).status, 200);
+        CHECK_EQ(st.update_card(deck, third, {{"commander", "yes"}}).body["error"], json("commander must be true or false"));
+
         // only decks
         auto in_binder = st.add_card(plain, card("Bolt", 2)).body["cards"][0]["id"].get<std::string>();
+        CHECK_EQ(st.update_card(plain, in_binder, {{"commander", true}}).body["error"], json("only a deck has a commander"));
         auto refused = st.update_card(plain, in_binder, {{"owned", 1}});
         CHECK_EQ(refused.status, 400);
         CHECK_EQ(refused.body["error"], json("only a deck keeps track of the cards you have"));

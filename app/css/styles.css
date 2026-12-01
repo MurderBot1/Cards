@@ -1503,3 +1503,25 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 @media (min-width: 900px) {
   .sheet--shop { max-width: 560px; }
 }
+
+/* a deck's sections by card type, and the Commander slot */
+.card-group-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 18px 0 6px; padding: 0 2px;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint);
+}
+.card-group-head:first-child { margin-top: 4px; }
+.card-group-count { font-family: var(--font-mono); font-weight: 500; }
+.commander-slot {
+  display: flex; align-items: center; justify-content: center; width: 100%; padding: 18px 12px; margin-bottom: 8px;
+  border: 1px dashed var(--foil-1); border-radius: var(--radius-md); background: var(--surface);
+  color: var(--text); font-size: 0.9rem; cursor: pointer;
+}
+.commander-slot:disabled { color: var(--text-dim); border-color: var(--border); cursor: default; }
+.commander-badge { font-size: 0.62rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--foil-1); color: #fff; margin-left: 2px; }
+.commander-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.commander-pick-item {
+  text-align: left; padding: 11px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 0.9rem; cursor: pointer;
+}
+.commander-pick-item:hover, .commander-pick-item:focus-visible { border-color: var(--foil-1); }
