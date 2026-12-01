@@ -11,6 +11,7 @@ import { getSession } from './session.js';
 import { IS_WEB } from './env.js';
 import { showToast } from './ui.js';
 import { openExternal } from './updates.js';
+import { abandonTab, reserveTab, showInTab } from './links.js';
 import { SELLER_COUNTRIES, cleanSeller, countryName, sellerStatus } from './sellerProfile.js';
 import { openMyListings } from './listingsView.js';
 
@@ -229,17 +230,20 @@ async function remove() {
 
 // ---- Stripe's own page for the ID check and the payout account -----------------------------------------------------
 
-function openPage(url) {
-  if (IS_WEB) window.location.assign(url);
+function openPage(url, tab) {
+  // the website: Stripe opens in a new tab (reserved on the tap), so the app stays where it is; the apps use the system browser
+  if (IS_WEB) showInTab(tab, url, (u) => window.location.assign(u));
   else openExternal(url);
 }
 
 async function startStripe() {
+  const tab = reserveTab();   // must happen right here, on the tap, or the browser blocks it
   els.stripe.disabled = true;
   try {
     const { url } = await accountRequest('/seller/stripe', { token: getSession().token, body: {} });
-    openPage(url);
+    openPage(url, tab);
   } catch (err) {
+    abandonTab(tab);
     showToast(err.message || "Couldn't start Stripe", 4000);
   } finally {
     els.stripe.disabled = false;
@@ -256,9 +260,11 @@ export function initShop() {
   els.remove.addEventListener('click', remove);
   els.payout.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setPayout(b.dataset.value)));
   window.addEventListener('binder:session', () => { seller = null; loaded = false; render(); load(); });
+  // back from Stripe's tab: look at the account again, so finishing the setup shows here without a reload
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && getSession()) load(); });
   render();
   load();
-  // coming back from Stripe's page (the website opens it in this tab): "/?seller=return" or "/?seller=refresh"
+  // coming back from Stripe's page (the website opens it in a new tab, which returns here): "/?seller=return" or "/?seller=refresh"
   try {
     const url = new URL(window.location.href);
     const back = url.searchParams.get('seller');
