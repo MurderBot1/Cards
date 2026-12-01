@@ -5,7 +5,6 @@
  */
 
 const GROUP_STATUS = {
-  pending: 'Waiting for payment',
   awaiting_shipment: 'Waiting for the seller to ship',
   shipped: 'On its way',
   delivered: 'Delivered',
@@ -44,7 +43,7 @@ export function trackingText(group) {
 
 /** The four steps of an order for a progress strip: [{ label, done }]. */
 export function progressSteps(group) {
-  const rank = { pending: 0, awaiting_shipment: 1, shipped: 2, delivered: 3, paid_out: 3 }[group.status];
+  const rank = { awaiting_shipment: 1, shipped: 2, delivered: 3, paid_out: 3 }[group.status];
   if (rank === undefined) return [];   // refunded or cancelled: no progress to show
   return [
     { label: 'Paid', done: rank >= 1 },
@@ -55,7 +54,6 @@ export function progressSteps(group) {
 
 /** The overall words for an order. */
 export function orderStatusText(order) {
-  if (order.status === 'pending') return 'Waiting for payment';
   if (order.status === 'refunded') return 'Refunded';
   if (order.status === 'cancelled') return 'Cancelled';
   if (order.flag === 'disputed') return 'Payment disputed';

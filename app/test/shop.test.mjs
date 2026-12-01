@@ -94,7 +94,6 @@ test('where an order stands, in words', () => {
   assert.equal(saleStatusText(group()), 'Ready to ship');
   assert.equal(saleStatusText(group({ status: 'paid_out' })), 'Paid out');
   assert.equal(saleStatusText(group({ status: 'delivered', hold: true })), 'On hold');
-  assert.equal(orderStatusText({ status: 'pending', groups: [] }), 'Waiting for payment');
   assert.equal(orderStatusText({ status: 'paid', flag: 'disputed', groups: [group()] }), 'Payment disputed');
   assert.equal(orderStatusText({ status: 'paid', flag: '', groups: [group({ status: 'shipped' })] }), 'In progress');
   assert.equal(orderStatusText({ status: 'paid', flag: '', groups: [group({ status: 'paid_out' }), group({ status: 'refunded' })] }), 'Complete');

@@ -57,7 +57,6 @@ function orderHtml(o) {
   return `
     <div class="order">
       <div class="order-head"><span>${escapeHtml(dateText(o.createdAt))} · ${escapeHtml(orderStatusText(o))}</span><strong>${usd(o.totalCents)}</strong></div>
-      ${o.resumeUrl ? `<p class="field-hint">Not paid yet. <button class="link-btn" type="button" data-act="resume" data-url="${escapeHtml(o.resumeUrl)}">Finish paying</button></p>` : ''}
       ${groups}
       <p class="field-hint">Ships to ${escapeHtml(o.shipTo.name)}, ${escapeHtml(o.shipTo.line1)}, ${escapeHtml(o.shipTo.city)} ${escapeHtml(o.shipTo.region)}. Items ${usd(o.itemsCents)} + shipping ${usd(o.shippingCents)}.</p>
     </div>`;
@@ -113,16 +112,6 @@ export async function refreshOrders() {
     orders = bought.orders;
     sales = sold.sales;
     state = 'idle';
-    // In the apps the person pays in the system browser and comes back by hand: ask the payment provider about any order still
-    // waiting for its money, so it shows as paid without waiting for a webhook.
-    const waiting = orders.filter((o) => o.status === 'pending');
-    if (waiting.length) {
-      let changed = false;
-      for (const o of waiting) {
-        try { changed = (await shopApi.syncOrder(o.id)).order.status !== 'pending' || changed; } catch (e) { /* asked again next time */ }
-      }
-      if (changed) orders = (await shopApi.orders()).orders;
-    }
   } catch (err) {
     state = 'error';
     errorText = err.offline ? "You're offline" : err.message || "Couldn't load your orders";
@@ -169,7 +158,7 @@ async function onClick(e) {
   if (!button) return;
   const act = button.dataset.act;
   const groupId = (button.closest('[data-gid]') || {}).dataset && button.closest('[data-gid]').dataset.gid;
-  if (act === 'track' || act === 'label' || act === 'resume') { openLink(button.dataset.url); return; }
+  if (act === 'track' || act === 'label') { openLink(button.dataset.url); return; }
   if (act === 'add-tracking') { openTrackingSheet(groupId); return; }
   const confirm = { cancel: 'Tap again to cancel & refund', refund: 'Tap again to refund the buyer' }[act];
   if (confirm && armed.get(groupId + act) !== true) {

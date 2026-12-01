@@ -147,13 +147,15 @@ test('quote: shipping falls back to a flat rate without Shippo; with Shippo it i
   assert.equal((await down.call('POST', '/api/shop/checkout/quote', { address: ADDRESS })).data.groups[0].shippingMode, 'flat', 'Shippo being down never blocks a sale');
 });
 
-test('checkout: cards are reserved, Stripe gets the lines and the save-card box, paying finishes the order and empties the cart', async () => {
+test('checkout: nothing is reserved, Stripe gets the lines and the save-card box, paying finishes the order and empties the cart', async () => {
   const shop = await shopWithListings();
   await cartWith(shop, 3);
   const res = await shop.call('POST', '/api/shop/checkout', { address: ADDRESS });
   assert.equal(res.status, 200, res.text);
   assert.match(res.data.url, /^https:\/\/checkout\.stripe\.com\//);
-  assert.equal(shop.DB.sql('SELECT quantity FROM listings WHERE id = ?', shop.bolt.id)[0].quantity, 1, '3 of 4 reserved');
+  assert.equal(shop.DB.sql('SELECT quantity FROM listings WHERE id = ?', shop.bolt.id)[0].quantity, 4, 'all 4 are still for sale until it is paid');
+  assert.equal((await shop.call('GET', '/api/shop/cart', undefined, 'julie')).data.items.length, 1, 'and still in the cart');
+  assert.equal((await shop.call('GET', '/api/shop/orders')).data.orders.length, 0, 'an unpaid order is not shown to the buyer');
   const session = shop.world.find((c) => c.path === '/v1/checkout/sessions' && c.method === 'POST')[0];
   const f = session.form;
   assert.equal(f.get('mode'), 'payment');
@@ -169,13 +171,15 @@ test('checkout: cards are reserved, Stripe gets the lines and the save-card box,
 
   let synced = (await shop.call('POST', '/api/shop/orders/sync', { orderId: res.data.orderId })).data.order;
   assert.equal(synced.status, 'pending');
-  assert.ok(synced.resumeUrl);
+  assert.equal(synced.resumeUrl, undefined, 'no "finish paying" link');
   shop.world.pay(res.data.url.split('/').pop());
+  assert.equal((await shop.call('GET', '/api/shop/orders')).data.orders[0].status, 'paid', 'paid in another browser: listing the orders finds the payment');
   synced = (await shop.call('POST', '/api/shop/orders/sync', { orderId: res.data.orderId })).data.order;
   assert.equal(synced.status, 'paid');
   assert.equal(synced.groups[0].status, 'awaiting_shipment');
   assert.equal(synced.totalCents, 3750 + 500);
   assert.equal((await shop.call('GET', '/api/shop/cart', undefined, 'julie')).data.items.length, 0, 'the cart is emptied once paid');
+  assert.equal(shop.DB.sql('SELECT quantity FROM listings WHERE id = ?', shop.bolt.id)[0].quantity, 1, 'the 3 paid for come off the listing only now');
   assert.equal((await shop.call('POST', '/api/shop/orders/sync', { orderId: res.data.orderId })).data.order.status, 'paid');
   assert.equal((await shop.call('GET', '/api/shop/buyer')).data.address.line1, ADDRESS.line1);
   assert.equal(shop.world.find((c) => c.path === '/v1/customers').length, 1);
@@ -185,6 +189,32 @@ test('checkout: cards are reserved, Stripe gets the lines and the save-card box,
   assert.equal(sales[0].canShip, true);
   assert.doesNotMatch(JSON.stringify(sales), /example\.com/);
   assert.equal((await shop.call('POST', '/api/shop/orders/sync', { orderId: res.data.orderId }, 'carol')).status, 404);
+});
+
+test('the last card: two buyers can both start paying, the first payment gets it, the second is refunded at once, and a sold-out listing disappears', async () => {
+  const shop = await shopWithListings();
+  shop.DB.sql('UPDATE listings SET quantity = 1 WHERE id = ?', shop.bolt.id);
+  const start = async (who) => {
+    assert.equal((await shop.call('POST', '/api/shop/cart/set', { listingId: shop.bolt.id, qty: 1 }, who)).status, 200);
+    return (await shop.call('POST', '/api/shop/checkout', { address: ADDRESS }, who)).data;
+  };
+  const first = await start('julie');
+  const second = await start('carol');
+  assert.equal(shop.DB.sql('SELECT quantity FROM listings')[0].quantity, 1, 'still for sale while both are paying');
+  shop.world.pay(first.url.split('/').pop());
+  assert.equal((await shop.call('POST', '/api/shop/orders/sync', { orderId: first.orderId }, 'julie')).data.order.status, 'paid');
+  const row = shop.DB.sql('SELECT status, quantity FROM listings')[0];
+  assert.deepEqual([row.status, row.quantity], ['sold', 0], 'the listing is gone once its last card is paid for');
+  assert.equal((await shop.call('GET', `/api/shop/listings?q=bolt`, undefined, null)).data.listings.length, 0, 'not in the market');
+  shop.world.pay(second.url.split('/').pop());
+  const late = (await shop.call('POST', '/api/shop/orders/sync', { orderId: second.orderId }, 'carol')).data.order;
+  assert.equal(late.status, 'cancelled');
+  assert.equal(late.flag, 'sold_out_refunded');
+  assert.equal(shop.world.state.refunds.length, 1, 'the second buyer got the money back');
+  assert.equal((await shop.call('GET', '/api/shop/sales', undefined, 'bob')).data.sales.length, 1, 'the seller has one sale, not two');
+  assert.equal((await shop.call('GET', '/api/shop/orders', undefined, 'carol')).data.orders.length, 0);
+  const own = (await shop.call('GET', '/api/shop/listings/mine', undefined, 'bob')).data.listings;
+  assert.equal(own[0].status, 'sold', 'the seller still sees what sold');
 });
 
 test('checkout refuses what cannot be bought, and gives cards back when payment cannot start', async () => {
@@ -211,11 +241,11 @@ test('checkout refuses what cannot be bought, and gives cards back when payment 
   assert.equal((await off.call('POST', '/api/shop/checkout', { address: ADDRESS })).status, 503);
 });
 
-test('coming back without paying (or an unpaid order timing out) puts the cards back on sale', async () => {
+test('coming back without paying (or an unpaid order timing out) leaves the cards for sale, untouched', async () => {
   const shop = await shopWithListings();
   await cartWith(shop, 2);
   const order = (await shop.call('POST', '/api/shop/checkout', { address: ADDRESS })).data;
-  assert.equal(shop.DB.sql('SELECT quantity FROM listings')[0].quantity, 2);
+  assert.equal(shop.DB.sql('SELECT quantity FROM listings')[0].quantity, 4);
   const abandoned = await shop.call('POST', '/api/shop/orders/abandon', { orderId: order.orderId });
   assert.equal(abandoned.data.order.status, 'cancelled');
   assert.equal(shop.DB.sql('SELECT quantity FROM listings')[0].quantity, 4);
