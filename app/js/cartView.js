@@ -16,7 +16,7 @@ import { showToast } from './ui.js';
 
 let cart = null;   // the last cart the service sent: { items, groups, itemsCents, cardCount }
 
-const badge = () => document.getElementById('market-cart-count');
+const badge = () => document.getElementById('header-cart-count');
 
 function updateBadge() {
   const el = badge();
@@ -40,6 +40,7 @@ export function cartQty(listingId) {
 async function apply(promise) {
   cart = await promise;
   updateBadge();
+  drawCartPage();
   return cart;
 }
 
@@ -52,6 +53,7 @@ export async function refreshCart() {
   if (!getSession()) {
     cart = null;
     updateBadge();
+    drawCartPage();
     return null;
   }
   try {
@@ -74,14 +76,16 @@ export function requireSignIn(what = 'buy') {
 }
 
 export function initCart() {
-  const button = document.getElementById('market-cart');
+  const button = document.getElementById('header-cart');
   if (button) button.addEventListener('click', () => openCart());
+  const page = document.getElementById('cart-page-root');
+  if (page) page.addEventListener('click', onCartPageClick);
   window.addEventListener('binder:session', () => refreshCart());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCart(); });   // the cart changes after paying
   refreshCart();
 }
 
-// ---- the cart sheet -----------------------------------------------------------------------------------------------------------
+// ---- the cart page -----------------------------------------------------------------------------------------------------------
 
 function lineHtml(item) {
   const l = item.listing;
@@ -136,35 +140,54 @@ function cartHtml() {
     </div>`;
 }
 
-export async function openCart() {
+/** Goes to the cart page (asks to sign in first). */
+export function openCart() {
   if (!requireSignIn('use the cart')) return;
-  const sheet = openSheet({ title: 'Your cart' });
-  sheet.body.innerHTML = '<p class="setting-hint">Loading your cart…</p>';
+  window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'cart' } }));
+}
+
+function cartPageRoot() {
+  return document.getElementById('cart-page-root');
+}
+
+/** Redraws the cart page from the last cart the service sent (does nothing while another page is showing). */
+function drawCartPage() {
+  const root = cartPageRoot();
+  if (!root) return;
+  const view = root.closest('.view');
+  if (view && !view.classList.contains('is-active')) return;
+  root.innerHTML = getSession() ? cartHtml() : '<div class="empty-state"><h2>Sign in to use the cart</h2><p>Open Settings, then Account.</p></div>';
+}
+
+/** Called when the cart page is shown: a fresh cart from the service. */
+export async function renderCartPage() {
+  const root = cartPageRoot();
+  if (!root) return;
+  root.innerHTML = '<p class="setting-hint">Loading your cart…</p>';
   await refreshCart();
-  const draw = () => { sheet.body.innerHTML = cartHtml(); };
-  draw();
-  sheet.body.addEventListener('click', async (e) => {
-    const button = e.target.closest('[data-act]');
-    if (!button) return;
-    const act = button.dataset.act;
-    const row = button.closest('.cart-line');
-    try {
-      if (act === 'checkout') { openCheckout(sheet); return; }
-      if (act === 'clear') { await apply(shopApi.clearCart()); draw(); return; }
-      const id = row && row.dataset.id;
-      const item = cart && cart.items.find((i) => i.listingId === id);
-      if (!item) return;
-      if (act === 'remove') await changeCart(id, 0);
-      if (act === 'dec') await changeCart(id, item.qty - 1);
-      if (act === 'inc') {
-        if (item.qty >= item.available) { showToast("That's all they have", 2200); return; }
-        await changeCart(id, item.qty + 1);
-      }
-      draw();
-    } catch (err) {
-      showToast(err.message || "Couldn't change the cart", 3200);
+  drawCartPage();
+}
+
+async function onCartPageClick(e) {
+  const button = e.target.closest('[data-act]');
+  if (!button) return;
+  const act = button.dataset.act;
+  const row = button.closest('.cart-line');
+  try {
+    if (act === 'checkout') { openCheckout(null); return; }
+    if (act === 'clear') { await apply(shopApi.clearCart()); return; }
+    const id = row && row.dataset.id;
+    const item = cart && cart.items.find((i) => i.listingId === id);
+    if (!item) return;
+    if (act === 'remove') await changeCart(id, 0);
+    if (act === 'dec') await changeCart(id, item.qty - 1);
+    if (act === 'inc') {
+      if (item.qty >= item.available) { showToast("That's all they have", 2200); return; }
+      await changeCart(id, item.qty + 1);
     }
-  });
+  } catch (err) {
+    showToast(err.message || "Couldn't change the cart", 3200);
+  }
 }
 
 // ---- checkout ---------------------------------------------------------------------------------------------------------------
