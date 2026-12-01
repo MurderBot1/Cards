@@ -125,3 +125,22 @@ test('a Venmo or PayPal seller is not ready until PayPal is switched on', () => 
   assert.match(off.detail, /Venmo \(5551234567\)/);
   assert.equal(sellerStatus({ ...seller, ready: true }, { stripe: true, paypal: true }).ready, true);
 });
+
+// ---- Stripe's setup page opens in a new tab --------------------------------------------------------------------------------------
+
+test('a reserved tab is sent to the page, or the fallback is used when there is no usable tab', async () => {
+  const { showInTab, abandonTab } = await import('../js/links.js');
+  const tab = { closed: false, opener: {}, location: { href: 'about:blank' } };
+  const fell = [];
+  assert.equal(showInTab(tab, 'https://connect.stripe.com/x', (u) => fell.push(u)), true);
+  assert.equal(tab.location.href, 'https://connect.stripe.com/x');
+  assert.equal(tab.opener, null, 'the new page gets no handle back to the app');
+  assert.deepEqual(fell, []);
+  assert.equal(showInTab(null, 'https://connect.stripe.com/y', (u) => fell.push(u)), false, 'popup blocked');
+  assert.equal(showInTab({ closed: true }, 'https://connect.stripe.com/z', (u) => fell.push(u)), false, 'person closed it');
+  assert.deepEqual(fell, ['https://connect.stripe.com/y', 'https://connect.stripe.com/z']);
+  let closed = 0;
+  abandonTab({ closed: false, close: () => { closed++; } });
+  abandonTab(null);
+  assert.equal(closed, 1);
+});

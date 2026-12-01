@@ -19,3 +19,29 @@ export function openLink(url) {
   if (IS_WEB) window.open(url, '_blank', 'noopener');
   else openExternal(url);
 }
+
+/**
+ * For a link that has to be fetched first (Stripe's setup page): browsers only allow a new tab straight from a tap, not after
+ * waiting for the network. So open an empty tab on the tap (website only; the apps use the system browser), then point it at
+ * the page with showInTab() once the address is known, or close it with abandonTab() if that failed.
+ */
+export function reserveTab() {
+  if (!IS_WEB) return null;
+  try { return window.open('about:blank', '_blank'); } catch (e) { return null; }
+}
+
+/** Sends a reserved tab to `url`; with no usable tab (blocked, or closed by the person) `fallback(url)` is used instead. */
+export function showInTab(tab, url, fallback) {
+  if (tab && !tab.closed) {
+    try { tab.opener = null; } catch (e) { /* not allowed to detach: it still opens */ }
+    tab.location.href = url;
+    return true;
+  }
+  fallback(url);
+  return false;
+}
+
+/** Closes a reserved tab that is no longer needed (the address could not be fetched). */
+export function abandonTab(tab) {
+  try { if (tab && !tab.closed) tab.close(); } catch (e) { /* already gone */ }
+}
