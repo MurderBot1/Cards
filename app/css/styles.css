@@ -939,14 +939,7 @@ svg {
 /* ===================================================================
    Settings
 =================================================================== */
-.settings-scroll { padding: 16px; }
-.settings-group { margin-bottom: 26px; }
-.settings-group-title {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-dim);
-  margin-bottom: 10px;
-}
+.settings-scroll { padding: 8px 16px 32px; }
 .setting-row {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1157,7 +1150,6 @@ svg {
 
   .collection-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
   .card-list { max-width: 720px; }
-  .settings-group { max-width: 640px; }
 
   .fab { right: 44px; bottom: 40px; }
   .toast { left: calc(50% + var(--sidebar-width) / 2); }
@@ -1497,6 +1489,7 @@ html.is-web [data-app-only] { display: none !important; }
 .sheet--seller .field-input { margin-bottom: 8px; }
 .sheet--seller .field-label { margin-top: 10px; }
 .setting-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.setting-actions .link-btn, .saved-card .link-btn { display: inline-block; margin: 0; padding: 6px 4px; }
 .address-form { display: flex; flex-direction: column; gap: 8px; }
 .address-form .field-label { margin: 8px 0 0; }
 .address-anchor { position: relative; }
@@ -1662,24 +1655,41 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .setting-row--stack .setting-label { margin-bottom: 4px; }
 
 /* ===================================================================
-   Settings sections as dropdowns on a phone: every section folds away behind its title, one open at a time
-   (settingsAccordion.js). Wider windows show every section, as before.
+   Settings: a list of rows, one page per row (settingsPages.js)
+   A phone shows the list or a page, one at a time; a wide window shows the list on the left and the chosen page on the right.
 =================================================================== */
-.settings-group-title .chev { display: none; }
+.settings-home { display: flex; flex-direction: column; gap: 2px; margin-bottom: 20px; }
+.settings-row {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 10px 12px; border: none; border-radius: var(--radius-md);
+  background: none; color: var(--text); text-align: left;
+  transition: background-color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.settings-row:hover { background: var(--surface-2); }
+.settings-row:active { transform: scale(0.985); }
+.settings-row-icon {
+  flex: none; width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+  background: var(--surface-2); color: var(--text-dim); transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.settings-row-icon svg { width: 20px; height: 20px; }
+.settings-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.settings-row-title { font-size: var(--text-base); font-weight: 600; }
+.settings-row-sub { font-size: var(--text-sm); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-row-chev { flex: none; width: 18px; height: 18px; color: var(--text-faint); }
+.settings-row.is-active { background: var(--surface-2); }
+.settings-row.is-active .settings-row-icon { background: var(--accent-glow); color: var(--accent-text); }
+.settings-group { display: none; margin-bottom: 0; }
+.settings-group.is-open { display: block; animation: slide-in-right var(--dur-slow) var(--ease-out); }
+.settings-group-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.02em; color: var(--text); margin: 0 0 18px; }
 @media (max-width: 720px) {
-  .settings-group { margin-bottom: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
-  .settings-group-title {
-    display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 15px 16px; cursor: pointer;
-    font-size: 0.8rem; color: var(--text); user-select: none;
-  }
-  .settings-group-title .chev { display: block; width: 18px; height: 18px; flex-shrink: 0; transition: transform 0.2s ease; color: var(--text-dim); }
-  .settings-group.is-open > .settings-group-title .chev { transform: rotate(180deg); }
-  .settings-group.is-open > .settings-group-title { border-bottom: 1px solid var(--border); }
-  .settings-group:not(.is-open) > :not(.settings-group-title) { display: none; }
-  .settings-group > :not(.settings-group-title) { margin-left: 12px; margin-right: 12px; }
-  .settings-group > .settings-group-title + * { margin-top: 12px; }
-  .settings-group > :last-child { margin-bottom: 12px; }
-  .settings-group .setting-row, .settings-group .seller-card, .settings-group .account-card { background: var(--surface-2); }
+  .settings-group-title { display: none; }   /* the header already names the page */
+  .settings-scroll[data-mode="page"] .settings-home,
+  .settings-scroll[data-mode="page"] .settings-foot { display: none; }
+}
+@media (min-width: 721px) {
+  .settings-scroll { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  .settings-home { position: sticky; top: 0; grid-column: 1; grid-row: 1; }
+  .settings-group { grid-column: 2; grid-row: 1 / span 3; max-width: 620px; }
+  .settings-foot { grid-column: 1; }
 }
 @media (min-width: 900px) {
   .sheet--shop { max-width: 560px; }

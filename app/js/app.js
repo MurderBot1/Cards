@@ -17,7 +17,7 @@ import { initMarket, refreshMarket } from './market.js';
 import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
 import { initPayment } from './paymentView.js';
-import { announceVisibleSections, initSettingsAccordion, openSettingsSection } from './settingsAccordion.js';
+import { closeSettingsPage, initSettingsPages, isInSettingsPage, openSettingsSection, showSettingsHome } from './settingsPages.js';
 
 const TAB_TITLES = { shop: 'Shop', collection: 'Collection', settings: 'Settings', cart: 'Your cart' };   // the cart is a page, not a tab
 
@@ -85,8 +85,8 @@ function showTab(tab) {
   if (shopReady) {
     if (tab === 'shop') refreshMarket();
     if (tab === 'settings') {
-      refreshShop();            // the seller card (the Selling section) reads the profile when Settings is shown
-      announceVisibleSections();
+      refreshShop();            // the seller card (the Selling page) reads the profile when Settings is shown
+      showSettingsHome();       // the list of settings (and, on a wide window, its first page)
     }
   }
 }
@@ -106,6 +106,7 @@ window.addEventListener('binder:goto', (e) => {
 
 headerBackBtn.addEventListener('click', () => {
   if (activeTab === 'cart') { showTab(lastTab); return; }
+  if (activeTab === 'settings' && isInSettingsPage()) { closeSettingsPage(); return; }
   if (activeTab === 'collection' && isInCollectionDetail()) {
     closeCollectionDetail();
     headerBackBtn.classList.add('hidden');
@@ -129,7 +130,14 @@ async function boot() {
   initCurrencySetting();  // (the exchange rates are read in the background)
   await initCollections(onCollectionNavigate);
   initSync();
-  initSettingsAccordion();
+  initSettingsPages({
+    // a page of Settings on a phone has the back arrow and its own title; the list is plain "Settings"
+    onNavigate: ({ inPage, title }) => {
+      if (activeTab !== 'settings') return;
+      headerBackBtn.classList.toggle('hidden', !inPage);
+      setHeader(title, '');
+    },
+  });
   initShop();
   initOrders();
   initPayment();

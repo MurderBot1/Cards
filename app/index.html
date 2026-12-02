@@ -192,8 +192,8 @@
               <svg viewBox="0 0 24 24"><path d="M20 21a8 8 0 10-16 0"/><circle cx="12" cy="8" r="5"/></svg>
             </div>
             <div class="account-info">
-              <p class="account-name" id="account-name">You're browsing as a guest</p>
-              <p class="account-hint" id="account-hint">Sign in to sync your collections across devices</p>
+              <p class="account-name" id="account-name">Not signed in</p>
+              <p class="account-hint" id="account-hint">Sign in to sync across devices.</p>
               <p class="account-hint account-sync hidden" id="account-sync"></p>
               <button class="link-btn account-sync-now hidden" id="sync-now-btn" type="button">Sync now</button>
             </div>
@@ -209,7 +209,7 @@
             </div>
             <div class="seller-card-text">
               <h2 id="seller-title">Sell your cards</h2>
-              <p id="seller-sub">Sign in (Account section) to register as a seller.</p>
+              <p id="seller-sub">Sign in to start selling.</p>
               <p class="seller-detail hidden" id="seller-detail"></p>
             </div>
             <div class="seller-card-actions">
@@ -226,7 +226,7 @@
         </div>
 
         <div class="settings-group" data-section="payment">
-          <h3 class="settings-group-title">Shipping &amp; saved cards</h3>
+          <h3 class="settings-group-title">Shipping &amp; cards</h3>
           <div id="payment-root"><p class="setting-hint">Sign in to keep a shipping address and saved cards.</p></div>
         </div>
 
@@ -236,7 +236,6 @@
           <div class="setting-row">
             <div class="setting-label">
               <span>Theme</span>
-              <span class="setting-hint">Applies across the whole app</span>
             </div>
             <div class="segmented" data-setting="theme" role="tablist" aria-label="Theme">
               <button data-value="light" role="tab">Light</button>
@@ -248,7 +247,6 @@
           <div class="setting-row">
             <div class="setting-label">
               <span>Font size</span>
-              <span class="setting-hint">Scales all text in the app</span>
             </div>
             <div class="segmented" data-setting="fontSize" role="tablist" aria-label="Font size">
               <button data-value="small" role="tab">Small</button>
@@ -263,7 +261,7 @@
           <div class="setting-row">
             <div class="setting-label">
               <span>Currency</span>
-              <span class="setting-hint">Prices are in US dollars; this shows them converted at the day's exchange rate (a guess from your device's region unless you pick one)</span>
+              <span class="setting-hint">Shown converted from US dollars at today's rate.</span>
             </div>
             <button class="currency-card" id="currency-setting" type="button" aria-haspopup="dialog" aria-label="Choose a currency">
               <span class="currency-badge" id="currency-badge">$</span>
@@ -282,8 +280,7 @@
 
           <div class="setting-row">
             <div class="setting-label">
-              <span>Manual request rate</span>
-              <span class="setting-hint">How often scans are sent for identification</span>
+              <span>Scan speed</span>
             </div>
             <div class="segmented" data-setting="requestRate" role="tablist" aria-label="Manual request rate">
               <button data-value="low" role="tab">Low</button>
@@ -295,7 +292,7 @@
           <div class="setting-row">
             <div class="setting-label">
               <span>Minimum image quality</span>
-              <span class="setting-hint">Scans below this quality are rejected</span>
+              <span class="setting-hint">Blurrier scans are skipped.</span>
             </div>
             <div class="segmented" data-setting="minImageQuality" role="tablist" aria-label="Minimum image quality">
               <button data-value="low" role="tab">Low</button>
@@ -310,7 +307,7 @@
           <div class="setting-row">
             <div class="setting-label">
               <span>Install updates automatically</span>
-              <span class="setting-hint">Downloads new versions and installs them when the app starts (Android asks first)</span>
+              <span class="setting-hint">Installs new versions when the app starts.</span>
             </div>
             <div class="segmented" id="auto-update-setting" role="tablist" aria-label="Install updates automatically">
               <button data-value="on" role="tab">On</button>
@@ -319,8 +316,8 @@
           </div>
         </div>
 
-        <p class="settings-footnote" id="app-version">Binder</p>
-        <button class="link-btn" id="check-updates-btn" type="button" data-app-only>Check for updates</button>
+        <p class="settings-footnote settings-foot" id="app-version">Binder</p>
+        <button class="link-btn settings-foot" id="check-updates-btn" type="button" data-app-only>Check for updates</button>
       </div>
     </section>
 
@@ -644,7 +641,7 @@
   <div class="sheet sheet--seller">
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="seller-sheet-title">Register to sell</h2>
-    <p class="field-hint">Only you can see these details; they are never shown on a listing or a public page. Card and bank numbers are never typed here: Stripe, Venmo and PayPal ask for those on their own pages.</p>
+    <p class="field-hint">Only you see these. Bank and card numbers are never entered here.</p>
     <label class="field-label" for="seller-name">Full legal name</label>
     <input class="field-input" id="seller-name" type="text" autocomplete="name" placeholder="As on your ID" maxlength="100">
     <label class="field-label" for="seller-phone">Phone number</label>
