@@ -153,3 +153,12 @@ test('a wishlist made on two devices with the same id becomes one list holding b
   const recreated = mergeDocs({ id: 'wishlist', deleted: 120 }, laptop);
   assert.deepEqual([recreated.kind, ids(recreated)], ['wishlist', ['b']]);
 });
+
+test('a deck card keeps its commander mark only when it is exactly true', () => {
+  const marked = (over) => cleanDoc(doc({ kind: 'deck', cards: [card('a', { quantity: 1, ...over })] })).cards[0];
+  assert.equal(marked({ commander: true }).commander, true);
+  for (const bad of [false, 1, 'true', null, undefined]) assert.equal('commander' in marked({ commander: bad }), false, `${String(bad)} is not kept`);
+  const a = cleanDoc(doc({ kind: 'deck', cards: [card('a', { quantity: 1, updated: 100 })] }));
+  const b = cleanDoc(doc({ kind: 'deck', cards: [card('a', { quantity: 1, commander: true, updated: 200 })] }));
+  assert.equal(mergeDocs(a, b).cards[0].commander, true, 'the newer edit wins');
+});

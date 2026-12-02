@@ -253,6 +253,11 @@ export const api = {
     return request(`/collections/${collectionId}/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ owned }) });
   },
 
+  // Marks a card of a deck as its commander (or takes the mark off) -> the updated deck
+  async setCardCommander(collectionId, cardId, commander) {
+    return request(`/collections/${collectionId}/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ commander }) });
+  },
+
   // Many at once: { card id: copies } -> the updated deck
   async setDeckOwned(collectionId, owned) {
     return request(`/collections/${collectionId}/owned`, { method: 'POST', body: JSON.stringify({ owned }) });

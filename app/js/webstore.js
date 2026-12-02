@@ -23,6 +23,7 @@ const KINDS = ['collection', 'deck', 'tradelist', 'wishlist'];
 const KINDS_REPR = "('collection', 'deck', 'tradelist', 'wishlist')";
 const isSpecialKind = (k) => KINDS.includes(k) && k !== 'collection';
 const isDeck = (list) => !!list && list.kind === 'deck';
+const MAX_COMMANDERS = 2;   // a commander and a partner
 // a whole number of copies from 0, else -1
 const wholeCopies = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : -1);
 // writes how many copies of a deck card the person has: only when there is something to say, never more than needed
@@ -283,9 +284,10 @@ export class WebStore {
 
   updateCard(collectionId, cardId, body) {
     body = isObject(body) ? body : {};
-    const { quantity, condition, uid, owned } = body;
+    const { quantity, condition, uid, owned, commander } = body;
     const has = (v) => v !== undefined && v !== null;
-    if (!has(quantity) && !has(condition) && !has(uid) && !has(owned)) return error(400, 'quantity and/or condition is required');
+    if (!has(quantity) && !has(condition) && !has(uid) && !has(owned) && !has(commander)) return error(400, 'quantity and/or condition is required');
+    if (has(commander) && typeof commander !== 'boolean') return error(400, 'commander must be true or false');
     if (has(uid) && typeof uid !== 'string') return error(400, 'uid must be a string');
     if (has(quantity) && !isNumber(quantity)) return error(400, 'quantity must be a number');
     if (has(owned) && wholeCopies(owned) < 0) return error(400, 'owned must be a whole number of at least 0');
@@ -297,6 +299,10 @@ export class WebStore {
     if (!collection) return error(404, 'not found');
 
     if (has(owned) && !isDeck(collection)) return error(400, 'only a deck keeps track of the cards you have');
+    if (has(commander) && !isDeck(collection)) return error(400, 'only a deck has a commander');
+    if (commander === true && collection.cards.filter((c) => c.commander === true && c.id !== cardId).length >= MAX_COMMANDERS) {
+      return error(400, `A deck can have at most ${MAX_COMMANDERS} commanders`);
+    }
     if (has(quantity) && quantity > 0) {
       const listKind = KINDS.includes(collection.kind) ? collection.kind : 'collection';
       const perCard = limitsOf(listKind).perCard;
@@ -318,6 +324,8 @@ export class WebStore {
         if (has(quantity)) c.quantity = quantity;
         if (has(condition)) c.condition = condition;
         if (has(uid)) c.uid = uid;
+        if (commander === true) c.commander = true;       // a deck's commander (or one of two partners): only written when true
+        else if (commander === false) delete c.commander;
         // (what is had never exceeds what is needed, so lowering the quantity lowers it too)
         if (has(owned)) writeOwned(c, owned);
         else if (has(quantity) && c.owned) writeOwned(c, c.owned);

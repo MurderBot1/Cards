@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCardInfo, infoFromScryfall, infoKey } from '../js/cardInfo.js';
+import { CARD_TYPES, createCardInfo, infoFromScryfall, infoKey, magicTypeOf } from '../js/cardInfo.js';
 
 test('what a deck wants out of a Scryfall card', () => {
   assert.deepEqual(
     infoFromScryfall({ cmc: 1, colors: ['R'], type_line: 'Instant', legalities: { modern: 'legal', standard: 'not_legal', vintage: 'restricted', legacy: 'banned', weird: 'surprise' } }),
-    { mv: 1, colors: 'R', land: false, legal: { modern: 'l', standard: 'n', vintage: 'r', legacy: 'b' } });
-  assert.deepEqual(infoFromScryfall({ cmc: 0, colors: [], type_line: 'Basic Land — Island', legalities: {} }), { mv: 0, colors: '', land: true, legal: {} });
+    { mv: 1, colors: 'R', land: false, type: 'Instant', legal: { modern: 'l', standard: 'n', vintage: 'r', legacy: 'b' } });
+  assert.deepEqual(infoFromScryfall({ cmc: 0, colors: [], type_line: 'Basic Land — Island', legalities: {} }), { mv: 0, colors: '', land: true, type: 'Land', legal: {} });
   assert.equal(infoFromScryfall({ cmc: 3, colors: ['W', 'U'], type_line: 'Instant' }).colors, 'WU');
   // a two-faced card: the colors and type of its front
   const mdfc = infoFromScryfall({ cmc: 2, type_line: 'Sorcery // Land', card_faces: [{ colors: ['G'], type_line: 'Sorcery' }, { colors: [], type_line: 'Land' }] });
@@ -91,4 +91,28 @@ test('offline learns nothing and marks nothing as not found; damaged storage sta
   const broken = make({ store: new Map([['binder_cardinfo_v1', 'not json{']]) });
   assert.equal(broken.service.needed(cards).length, 4);
   assert.equal(await broken.service.load([]), false, 'nothing to ask');
+});
+
+test('a card goes in one section by its type line', () => {
+  const t = (line) => magicTypeOf(line);
+  assert.equal(t('Legendary Creature — Human Wizard'), 'Creature');
+  assert.equal(t('Artifact Creature — Golem'), 'Creature', 'a creature first');
+  assert.equal(t('Enchantment Creature — Nymph'), 'Creature');
+  assert.equal(t('Land Creature — Forest Dryad'), 'Creature');
+  assert.equal(t('Artifact Land'), 'Land', 'a land before an artifact');
+  assert.equal(t('Basic Land — Island'), 'Land');
+  assert.equal(t('Legendary Planeswalker — Jace'), 'Planeswalker');
+  assert.equal(t('Instant'), 'Instant');
+  assert.equal(t('Kindred Instant — Goblin'), 'Instant');
+  assert.equal(t('Sorcery'), 'Sorcery');
+  assert.equal(t('Legendary Artifact — Equipment'), 'Artifact');
+  assert.equal(t('Enchantment — Aura'), 'Enchantment');
+  assert.equal(t('Battle — Siege'), 'Battle');
+  assert.equal(t('Sorcery // Land'), 'Sorcery', 'the front face decides');
+  assert.equal(t('Land // Sorcery'), 'Land');
+  assert.equal(t('Token Creature'), 'Creature');
+  assert.equal(t('Conspiracy'), 'Other');
+  assert.equal(t(''), 'Other');
+  assert.equal(t(undefined), 'Other');
+  assert.deepEqual(CARD_TYPES, ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land']);
 });
