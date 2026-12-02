@@ -1363,9 +1363,17 @@ html.is-web [data-app-only] { display: none !important; }
 .setting-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .address-form { display: flex; flex-direction: column; gap: 8px; }
 .address-form .field-label { margin: 8px 0 0; }
-.address-suggest { display: flex; flex-direction: column; gap: 4px; }
-.address-suggest-item { text-align: left; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--foil-1); background: var(--surface-2); color: var(--text); font-size: 0.85rem; cursor: pointer; }
-.address-suggest-item::before { content: "Use "; color: var(--text-dim); }
+.address-anchor { position: relative; }
+.address-suggest {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40; max-height: 280px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--foil-1); border-radius: var(--radius-md); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.address-suggest-item { display: flex; flex-direction: column; gap: 1px; padding: 9px 12px; cursor: pointer; border-bottom: 1px solid var(--border); }
+.address-suggest-item:last-child { border-bottom: none; }
+.address-suggest-item:hover, .address-suggest-item.is-active { background: var(--surface-3); }
+.address-suggest-main { font-size: 0.9rem; color: var(--text); }
+.address-suggest-sub { font-size: 0.76rem; color: var(--text-dim); }
+.address-suggest-note { padding: 10px 12px; font-size: 0.8rem; color: var(--text-dim); }
 .address-form .field-hint { margin: 2px 0 0; }
 .address-form .seller-row, .seller-row { display: flex; gap: 8px; }
 .seller-row .field-input { flex: 1 1 0; min-width: 0; }

@@ -1,5 +1,7 @@
 // Street address suggestions while someone types a shipping address.
-//   GET /api/shop/address/suggest?q=1932 market st  -> { results: [{ line1, city, region, postal, country: 'US' }] }
+//   GET /api/shop/address/suggest?q=1600 pen  -> { results: [{ line1, city, region, postal, country: 'US', place? }], unavailable? }
+// `place` is a name the address is known by ("The White House"); `unavailable` says the lookup could not be asked (so the page can
+// tell "nothing matches" from "the lookup is down").
 // Asked through the Worker (signed in only) so the person's own address is not what reaches the lookup service, and so a page
 // can't be used to hammer it. The service is Photon (photon.komoot.io, built on OpenStreetMap, no key needed). Nothing is stored.
 import { fail, json, sessionUser } from './lib.js';
@@ -16,7 +18,7 @@ const STATES = {
   vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
 };
 
-/** Photon's GeoJSON answer -> up to 5 distinct US street addresses ({ line1, city, region, postal, country }). */
+/** Photon's GeoJSON answer -> up to 5 distinct US street addresses ({ line1, city, region, postal, country, place? }). */
 export function parseSuggestions(data) {
   const seen = new Set();
   const results = [];
@@ -31,7 +33,8 @@ export function parseSuggestions(data) {
     const key = `${line1}|${city}|${region}|${postal}`.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    results.push({ line1, city, region, postal, country: 'US' });
+    const place = String(p.name || '').trim();
+    results.push({ line1, city, region, postal, country: 'US', ...(place && place !== p.street && place !== line1 ? { place: place.slice(0, 80) } : {}) });
     if (results.length === 5) break;
   }
   return results;
@@ -44,9 +47,9 @@ export async function onAddressSuggest({ request, env }) {
   if (q.length < 5) return json({ results: [] });
   try {
     const res = await fetch(`${HOST}?${new URLSearchParams({ q, limit: '10', lang: 'en', bbox: '-179.2,18.8,-66.9,71.5' })}`, { headers: { 'User-Agent': 'binder-address-lookup' } });
-    if (!res.ok) return json({ results: [] });
+    if (!res.ok) return json({ results: [], unavailable: true });
     return json({ results: parseSuggestions(await res.json().catch(() => null)) });
   } catch {
-    return json({ results: [] });   // the lookup being down just means no suggestions; typing still works
+    return json({ results: [], unavailable: true });   // the lookup being down just means no suggestions; typing still works
   }
 }
