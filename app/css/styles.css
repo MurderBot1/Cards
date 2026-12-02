@@ -1276,7 +1276,6 @@ html.is-web [data-app-only] { display: none !important; }
 #share-link { font-size: 0.85rem; }
 
 /* a deck's game and format, under the toolbar */
-.deck-format-btn { display: block; margin: 0 0 8px; padding: 2px 0; text-align: left; }
 #new-deck-fields .segmented { margin-bottom: 12px; }
 
 /* currency picker (Settings > Prices) */
@@ -1525,3 +1524,6 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   background: var(--surface); color: var(--text); font-size: 0.9rem; cursor: pointer;
 }
 .commander-pick-item:hover, .commander-pick-item:focus-visible { border-color: var(--foil-1); }
+
+/* a symbol button that opens a panel (mana curve, legality): outlined while its panel is open */
+.icon-btn--tool[aria-expanded="true"] { border-color: var(--foil-1); background: var(--surface-3); }
