@@ -333,7 +333,12 @@
   </main>
 
   <!-- ============ BOTTOM TAB BAR ============ -->
-  <nav class="tab-bar" id="tab-bar">
+  <nav class="tab-bar" id="tab-bar" aria-label="Main">
+    <div class="brand" aria-hidden="true">
+      <span class="brand-mark"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="11" height="15" rx="2"/><path d="M9 3.5h9a2 2 0 012 2V17"/></svg></span>
+      <span class="brand-name">Binder</span>
+    </div>
+    <span class="tab-indicator" aria-hidden="true"></span>
     <button class="tab-btn is-active" data-tab="shop" aria-label="Shop">
       <svg viewBox="0 0 24 24"><path d="M6 2l1.5 4.5M18 2l-1.5 4.5M3 6.5h18l-1.7 12.2a2 2 0 01-2 1.8H6.7a2 2 0 01-2-1.8L3 6.5z"/><path d="M8.5 10.5v4M15.5 10.5v4"/></svg>
       <span>Shop</span>
