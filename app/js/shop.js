@@ -66,7 +66,7 @@ function render_() {
   }
   if (!seller) {
     els.title.textContent = 'Sell your cards';
-    els.sub.textContent = 'Register as a seller with your legal name, address, phone and how you want to be paid.';
+    els.sub.textContent = 'Register to start selling.';
     els.open.textContent = 'Register to sell';
     els.open.classList.remove('hidden');
     return;
@@ -123,9 +123,9 @@ function setPayout(kind) {
   els.payoutRef.placeholder = kind === 'paypal' ? 'you@example.com' : 'Phone number your Venmo account uses';
   els.payoutHint.textContent =
     kind === 'stripe'
-      ? "Stripe pays you to your bank account or debit card, and asks for your ID and those details on its own page after this. (Credit cards can't receive payouts; they are for buying.)"
+      ? "Paid to your bank or debit card through Stripe."
       : kind === 'venmo'
-        ? 'Venmo payouts are for sellers in the United States. Leave this empty to use your phone number above.'
+        ? 'US sellers only. Leave empty to use your phone number.'
         : 'The email address of your PayPal account.';
 }
 

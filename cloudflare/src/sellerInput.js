@@ -32,7 +32,7 @@ export function cleanSeller(body) {
     return { error: 'Enter your full legal name: first and last name, as on your ID' };
   }
   const phone = cleanPhone(body.phone);
-  if (!phone) return { error: 'Enter a phone number we can reach you on (digits, and + for a country code)' };
+  if (!phone) return { error: 'Enter a phone number (digits, with + for a country code)' };
 
   const a = body.address && typeof body.address === 'object' ? body.address : {};
   const line1 = squash(a.line1);

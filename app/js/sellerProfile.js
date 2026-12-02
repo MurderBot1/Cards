@@ -33,7 +33,7 @@ export function cleanSeller(body) {
     return { error: 'Enter your full legal name: first and last name, as on your ID' };
   }
   const phone = cleanPhone(body.phone);
-  if (!phone) return { error: 'Enter a phone number we can reach you on (digits, and + for a country code)' };
+  if (!phone) return { error: 'Enter a phone number (digits, with + for a country code)' };
 
   const a = body.address && typeof body.address === 'object' ? body.address : {};
   const line1 = squash(a.line1);
@@ -89,18 +89,18 @@ export function sellerStatus(seller, payments) {
   if (!seller) return { ready: false, headline: 'Not a seller yet', detail: '', needsStripe: false };
   if (seller.payout.kind !== 'stripe') {
     if (seller.ready) return { ready: true, headline: 'Ready to sell', detail: `You will be paid with ${payoutText(seller.payout)}.`, needsStripe: false };
-    return { ready: false, headline: 'Profile saved', detail: `Venmo and PayPal payouts are not switched on yet. Choose Stripe payouts under Edit my details to start selling now (you picked ${payoutText(seller.payout)}).`, needsStripe: false };
+    return { ready: false, headline: 'Profile saved', detail: `${payoutText(seller.payout)} payouts are not switched on yet. Choose Stripe to start selling.`, needsStripe: false };
   }
   if (seller.ready) return { ready: true, headline: 'Ready to sell', detail: 'Stripe will pay you to your bank account or debit card.', needsStripe: false };
   if (!payments || !payments.stripe) {
-    return { ready: false, headline: 'Profile saved', detail: "Payments aren't switched on yet, so payout setup with Stripe can't start. Your profile is kept.", needsStripe: false };
+    return { ready: false, headline: 'Profile saved', detail: "Payments aren't switched on yet. Your profile is kept.", needsStripe: false };
   }
   const stripe = seller.stripe || {};
   if (stripe.unknown) return { ready: false, headline: 'Profile saved', detail: "Couldn't check Stripe just now. Try again in a moment.", needsStripe: true };
   return {
     ready: false,
     headline: stripe.account ? 'Finish setting up payouts' : 'One more step: set up payouts',
-    detail: "Stripe's own page collects your ID and the bank account or debit card to pay you into. Binder never sees those.",
+    detail: "Stripe collects your ID and where to pay you; Binder never sees those.",
     needsStripe: true,
   };
 }

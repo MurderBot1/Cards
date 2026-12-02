@@ -94,7 +94,7 @@ function draw() {
   if (state === 'error') { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(errorText)}</p>`; return; }
   const bought = orders.length
     ? orders.map(orderHtml).join('')
-    : '<p class="setting-hint">No orders yet. When you buy a card it shows up here with its tracking.</p>';
+    : '<p class="setting-hint">No orders yet.</p>';
   root.innerHTML = `
     <h4 class="orders-title">Your orders</h4>
     ${bought}

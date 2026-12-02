@@ -70,9 +70,9 @@ export function dateText(seconds) {
 
 /** What the seller should do next, in words: for the sale cards. */
 export function sellerNextStep(group) {
-  if (group.status === 'awaiting_shipment') return 'Ship this order, then add the tracking: you are paid when it is delivered.';
+  if (group.status === 'awaiting_shipment') return 'Ship this order and add the tracking. You are paid on delivery.';
   if (group.status === 'shipped') return group.trackingMode === 'manual'
-    ? 'Shipped. You are paid when it is delivered (or 14 days after shipping if the carrier does not report it).'
+    ? 'Shipped. You are paid on delivery, or after 14 days with no tracking update.'
     : 'Shipped. You are paid when the carrier reports it delivered.';
   if (group.status === 'delivered') return group.hold ? 'Delivered, but the payout is on hold.' : 'Delivered: your payout is being sent.';
   if (group.status === 'paid_out') return 'Paid out.';

@@ -20,14 +20,14 @@ const brandName = (b) => ({ visa: 'Visa', mastercard: 'Mastercard', amex: 'Ameri
 
 function draw() {
   if (!root) return;
-  if (!getSession()) { root.innerHTML = '<p class="setting-hint">Sign in to keep a shipping address and saved cards.</p>'; return; }
+  if (!getSession()) { root.innerHTML = '<p class="setting-hint">Sign in to save an address and cards.</p>'; return; }
   if (error) { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(error)}</p>`; return; }
   if (!buyer) { root.innerHTML = '<p class="setting-hint">Loading…</p>'; return; }
   const cards = buyer.methods.length
     ? buyer.methods.map((m) => `
         <div class="saved-card"><span class="saved-card-name">${escapeHtml(brandName(m.brand))} ending ${escapeHtml(m.last4)}</span><span class="cart-line-meta">expires ${String(m.expMonth).padStart(2, '0')}/${String(m.expYear).slice(-2)}</span>
         <button class="link-btn link-btn--danger" type="button" data-act="remove-card" data-id="${escapeHtml(m.id)}">Remove</button></div>`).join('')
-    : '<p class="setting-hint">No saved cards. When you pay, Stripe\'s page has a box to save your card for next time; leave it empty and nothing is kept.</p>';
+    : '<p class="setting-hint">No saved cards. You can save one when you pay.</p>';
   root.innerHTML = `
     <div class="setting-row">
       <div class="setting-label"><span>Shipping address</span><span class="setting-hint">${buyer.address ? escapeHtml(addressLine(buyer.address)) : 'None saved yet. It is saved when you check out.'}</span></div>
