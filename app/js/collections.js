@@ -524,7 +524,7 @@ function applyDeckGame() {
 // -----------------------------------------------------------------
 function openConfirmDelete(id, name) {
   deleteTargetId = id;
-  els.confirmDeleteText.textContent = `"${name}" and every card in it will be permanently deleted. This can't be undone.`;
+  els.confirmDeleteText.textContent = `Delete "${name}" and every card in it for good.`;
   els.confirmDeleteModal.classList.remove('hidden');
 }
 function closeConfirmDelete() {
