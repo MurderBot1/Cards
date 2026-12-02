@@ -36,23 +36,24 @@
       <div class="market">
         <div class="market-top">
           <div class="market-search-row">
-            <div class="search-bar market-search">
+            <label class="search-bar search-bar--large market-search">
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-              <input type="search" id="market-search" placeholder="Search all cards&hellip;" autocomplete="off" enterkeyhint="search">
-            </div>
-            <button class="icon-btn market-sell-btn hidden" id="market-sell" type="button" aria-label="Sell a card">
+              <input type="search" id="market-search" placeholder="Search for a card" aria-label="Search for a card" autocomplete="off" enterkeyhint="search">
+              <button class="search-clear hidden" id="market-clear" type="button" aria-label="Clear the search"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            </label>
+            <button class="icon-btn market-sell-btn hidden" id="market-sell" type="button" aria-label="Sell a card" title="Sell a card">
               <svg viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
             </button>
           </div>
         </div>
-        <p class="market-heading" id="market-heading">For sale on Binder</p>
-        <div class="market-list" id="market-list"></div>
+        <p class="market-heading" id="market-heading">Just listed</p>
+        <div class="market-list market-grid" id="market-list"></div>
         <div class="empty-state hidden" id="market-empty">
           <div class="empty-icon">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
           </div>
-          <h2 id="market-empty-title">Nothing is for sale yet</h2>
-          <p id="market-empty-text">Search for any card above to see its price, or who is selling it.</p>
+          <h2 id="market-empty-title">Nothing for sale yet</h2>
+          <p id="market-empty-text">Search for a card to see who sells it.</p>
         </div>
       </div>
     </section>
