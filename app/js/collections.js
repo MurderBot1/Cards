@@ -672,14 +672,21 @@ function renderCardList(filter) {
       const head = document.createElement('div');
       head.className = 'card-group-head';
       head.innerHTML = `<span>${escapeHtml(section.title)}</span><span class="card-group-count">${section.count}</span>`;
+      if (section.key === 'Commander' && !section.emptySlot) {
+        const change = document.createElement('button');
+        change.type = 'button';
+        change.className = 'link-btn';
+        change.textContent = 'Change';
+        change.addEventListener('click', () => openCommanderPicker({ replace: true }));
+        head.insertBefore(change, head.lastElementChild);
+      }
       els.cardList.appendChild(head);
       if (section.emptySlot) {
         const slot = document.createElement('button');
         slot.type = 'button';
         slot.className = 'commander-slot';
-        slot.textContent = activeCollection.cards.length ? 'Choose a commander' : 'Add cards, then choose a commander';
-        slot.disabled = activeCollection.cards.length === 0;
-        slot.addEventListener('click', openCommanderPicker);
+        slot.textContent = 'Choose a commander';
+        slot.addEventListener('click', () => openCommanderPicker());
         els.cardList.appendChild(slot);
       }
       section.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
@@ -829,28 +836,91 @@ async function setCommander(card, on) {
   return true;
 }
 
-// the slot's "Choose a commander": every card of the deck, filtered as the person types
-function openCommanderPicker() {
+// the slot's "Choose a commander" (and "Change" on a commander): the deck's own cards first, then every card of the deck's game from the catalog,
+// which is added to the deck as it is chosen. `replace` takes the commander mark off the current commander(s) first.
+function openCommanderPicker({ replace = false } = {}) {
   if (!activeCollection) return;
-  const sheet = openSheet({ title: 'Choose a commander' });
-  sheet.body.innerHTML = '<input class="field-input" type="search" placeholder="Search this deck&hellip;" autocomplete="off" data-role="q"><div class="commander-pick" data-role="list"></div>';
+  const game = deckGame() || 'mtg';
+  const sheet = openSheet({ title: replace ? 'Change commander' : 'Choose a commander' });
+  sheet.body.innerHTML = `<input class="field-input" type="search" placeholder="Search for a commander&hellip;" autocomplete="off" data-role="q">
+    <div class="commander-pick" data-role="list"></div>`;
   const list = sheet.body.querySelector('[data-role="list"]');
   const q = sheet.body.querySelector('[data-role="q"]');
-  const draw = () => {
-    const needle = q.value.trim().toLowerCase();
-    const cards = activeCollection.cards.filter((c) => c.commander !== true && c.name.toLowerCase().includes(needle)).sort((a, b) => a.name.localeCompare(b.name));
-    list.innerHTML = cards.length ? '' : '<p class="setting-hint">No card matches.</p>';
-    for (const card of cards) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'commander-pick-item';
-      b.textContent = card.name;
-      b.addEventListener('click', async () => { if (await setCommander(card, true)) sheet.close(); });
-      list.appendChild(b);
+  let asked = 0;
+
+  const clearOld = async (keepId) => {
+    for (const old of activeCollection.cards.filter((c) => c.commander === true && c.id !== keepId)) {
+      activeCollection = await api.setCardCommander(activeCollection.id, old.id, false);
     }
   };
-  q.addEventListener('input', draw);
+  const choose = async (card) => {
+    try {
+      if (replace) await clearOld(card.id);
+    } catch (err) {
+      showToast(err.message || 'Could not save that', 3500);
+      return;
+    }
+    if (await setCommander(card, true)) sheet.close();
+  };
+  const chooseFromCatalog = async (result) => {
+    const card = { ...result, game, condition: DEFAULT_CONDITION };
+    try {
+      activeCollection = await api.addCardToCollection(activeCollection.id, card);
+    } catch (err) {
+      showToast(err.message || `Could not add ${card.name}`, 3500);
+      return;
+    }
+    const row = findCardRow(activeCollection, card);
+    if (!row) { renderCardList(els.detailSearch.value); return; }
+    await choose(row);
+    refreshPrices(activeCollection);
+  };
+  const button = (text, meta, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'commander-pick-item';
+    b.innerHTML = `${escapeHtml(text)}${meta ? ` <span class="cart-line-meta">${escapeHtml(meta)}</span>` : ''}`;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const heading = (text) => {
+    const h = document.createElement('p');
+    h.className = 'commander-pick-head';
+    h.textContent = text;
+    return h;
+  };
+  const draw = async () => {
+    const needle = q.value.trim().toLowerCase();
+    const mine = activeCollection.cards.filter((c) => c.commander !== true && c.name.toLowerCase().includes(needle)).sort((a, b) => a.name.localeCompare(b.name));
+    list.innerHTML = '';
+    if (mine.length) {
+      list.appendChild(heading('In this deck'));
+      mine.slice(0, 30).forEach((card) => list.appendChild(button(card.name, card.set || '', () => choose(card))));
+    }
+    if (needle.length < 2) {
+      if (!mine.length) list.appendChild(Object.assign(document.createElement('p'), { className: 'setting-hint', textContent: 'Type a card name.' }));
+      return;
+    }
+    const mineAsked = ++asked;
+    const wait = Object.assign(document.createElement('div'), { className: 'skeleton cart-skel' });
+    list.appendChild(wait);
+    let found = [];
+    try {
+      found = await api.searchCards(game, q.value.trim(), { limit: 12 });
+    } catch (err) { /* the deck's own cards still show */ }
+    if (mineAsked !== asked) return;   // a newer search took over
+    wait.remove();
+    if (found.length) {
+      list.appendChild(heading('All cards'));
+      found.forEach((result) => list.appendChild(button(result.name, [result.set, result.rarity].filter(Boolean).join(' · '), () => chooseFromCatalog(result))));
+    } else if (!mine.length) {
+      list.appendChild(Object.assign(document.createElement('p'), { className: 'setting-hint', textContent: 'No card matches.' }));
+    }
+  };
+  let timer = null;
+  q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 200); });
   draw();
+  setTimeout(() => q.focus(), 50);
 }
 
 function toggleOwned(card) {
