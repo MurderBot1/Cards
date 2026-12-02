@@ -18,12 +18,24 @@ let cart = null;   // the last cart the service sent: { items, groups, itemsCent
 
 const badge = () => document.getElementById('header-cart-count');
 
+let shownCount = null;   // (null until the first cart arrives: loading the app with items in the cart is not an "added")
+
 function updateBadge() {
   const el = badge();
   if (!el) return;
   const n = cartCount();
   el.textContent = n > 99 ? '99+' : String(n);
   el.classList.toggle('hidden', n === 0);
+  if (shownCount !== null && n > shownCount) {   // something was added: the badge pops and the cart button gives a little bump
+    for (const target of [el, document.getElementById('header-cart')]) {
+      if (!target) continue;
+      const cls = target === el ? 'pop' : 'bump';
+      target.classList.remove(cls);
+      void target.offsetWidth;
+      target.classList.add(cls);
+    }
+  }
+  shownCount = n;
 }
 
 /** How many cards are in the cart that can still be bought. */

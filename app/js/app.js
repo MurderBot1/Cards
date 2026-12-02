@@ -31,7 +31,18 @@ let activeTab = 'shop';
 let lastTab = 'shop';   // the tab to go back to from the cart page
 let shopReady = false;  // the Shop tab and the Settings sections that belong to it are set up
 
+const tabBar = document.getElementById('tab-bar');
+const viewRoot = document.getElementById('view-root');
+const appHeader = document.getElementById('app-header');
+const cartButton = document.getElementById('header-cart');
+const TAB_ORDER = [...tabButtons].map((b) => b.dataset.tab);
+
 function setHeader(title, subtitle) {
+  if (headerTitle.textContent !== title) {   // a new title eases in
+    headerTitle.classList.remove('swap');
+    void headerTitle.offsetWidth;
+    headerTitle.classList.add('swap');
+  }
   headerTitle.textContent = title;
   if (subtitle) {
     headerSubtitle.textContent = subtitle;
@@ -42,11 +53,24 @@ function setHeader(title, subtitle) {
 }
 
 function showTab(tab) {
+  const before = activeTab;
   activeTab = tab;
   if (tab !== 'cart') lastTab = tab;
 
-  views.forEach((v) => v.classList.toggle('is-active', v.dataset.view === tab));
-  tabButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.tab === lastTab));
+  // the cart is a page you go into: it slides in from the right and fades back out
+  views.forEach((v) => {
+    v.dataset.enter = v.dataset.view === 'cart' ? 'push' : before === 'cart' ? 'pop' : '';
+    v.classList.toggle('is-active', v.dataset.view === tab);
+  });
+  tabButtons.forEach((b) => {
+    const current = b.dataset.tab === lastTab;
+    b.classList.toggle('is-active', current);
+    if (current) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  tabBar.style.setProperty('--tab-active', String(Math.max(0, TAB_ORDER.indexOf(lastTab))));
+  if (cartButton) { if (tab === 'cart') cartButton.setAttribute('aria-current', 'page'); else cartButton.removeAttribute('aria-current'); }
+  viewRoot.scrollTop = 0;
+  appHeader.classList.remove('is-scrolled');
 
   // leaving the collection tab always resets back to its list sub-view, and so does tapping it while a list is open
   // (the tab is already the active one, so that tap means "back to my lists")
@@ -69,6 +93,8 @@ function showTab(tab) {
 tabButtons.forEach((btn) => {
   btn.addEventListener('click', () => showTab(btn.dataset.tab));
 });
+// the header's bottom line shows once the page has scrolled under it
+viewRoot.addEventListener('scroll', () => appHeader.classList.toggle('is-scrolled', viewRoot.scrollTop > 2), { passive: true });
 
 // other modules ask to go somewhere: { tab, section } (e.g. back from paying -> Settings, Orders)
 window.addEventListener('binder:goto', (e) => {
