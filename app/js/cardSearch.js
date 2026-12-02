@@ -9,7 +9,7 @@
  * the catalog id the app stores for a card (mtg-<scryfall id>, pkm-<id>, ygo-<passcode>), which prices are looked up by.
  * An empty query lists nothing (the sites have no "everything" to page through).
  */
-const TIMEOUT_MS = 10000;
+const TIMEOUT_MS = 8000;
 const SCRYFALL_PAGE = 175;
 
 const titleCase = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '');
@@ -73,6 +73,7 @@ export function yugiohResult(card) {
 // ---- looking up one window of results ----------------------------------------------------------------------
 
 const pages = new Map();  // recent Scryfall pages, so scrolling through one doesn't ask again
+const answers = new Map();  // recent answers of any game, by search and window
 
 async function searchMtg(fetchFn, query, limit, offset) {
   const first = Math.floor(offset / SCRYFALL_PAGE) + 1;
@@ -120,5 +121,12 @@ export async function searchCardsWeb(game, query, { limit = 30, offset = 0 } = {
   const q = String(query || '').trim();
   const search = SEARCHES[game];
   if (!q || !search) return [];
-  return search(fetchFn, q, limit, offset);
+  // the same search again (backspacing, coming back to it) is answered from memory
+  const key = `${game}|${q.toLowerCase()}|${limit}|${offset}`;
+  const hit = answers.get(key);
+  if (hit) return hit;
+  const found = await search(fetchFn, q, limit, offset);
+  if (answers.size >= 60) answers.delete(answers.keys().next().value);
+  answers.set(key, found);
+  return found;
 }
