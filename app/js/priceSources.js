@@ -54,7 +54,7 @@ export function yugiohPasscode(uid) {
 
 // ---- looking cards up ----------------------------------------------------------------------------
 
-async function getJson(fetchFn, url, init = {}) {
+export async function getJson(fetchFn, url, init = {}) {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), TIMEOUT_MS) : null;
   try {

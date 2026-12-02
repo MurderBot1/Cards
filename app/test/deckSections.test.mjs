@@ -55,3 +55,16 @@ test('only Magic Commander and Brawl decks have a commander slot', () => {
   assert.equal(hasCommanderSlot({}), false);
   assert.equal(hasCommanderSlot(null), false);
 });
+
+test('a Pokémon deck goes by Pokémon, Trainer and Energy, a Yu-Gi-Oh! deck by Monster, Spell, Trap and Extra Deck', () => {
+  const pk = [{ id: 'a', name: 'Fire Energy', game: 'pokemon', quantity: 12 }, { id: 'b', name: 'Bill', game: 'pokemon', quantity: 4 }, { id: 'c', name: 'Charizard', game: 'pokemon', quantity: 2 }, { id: 'd', name: 'Mystery', game: 'pokemon', quantity: 1 }];
+  const pkInfo = (c) => ({ a: { type: 'Energy' }, b: { type: 'Trainer' }, c: { type: 'Pokémon' } })[c.id] || null;
+  const sections = deckSections(pk, pk, pkInfo, { game: 'pokemon' });
+  assert.deepEqual(sections.map((s) => [s.title, s.count]), [['Pokémon', 2], ['Trainer', 4], ['Energy', 12], ['Other', 1]]);
+
+  const yg = ['Dark Magician', 'Pot of Greed', 'Mirror Force', 'Stardust Dragon'].map((name) => ({ id: name, name, game: 'yugioh', quantity: 1 }));
+  const ygInfo = (c) => ({ 'Dark Magician': { type: 'Monster' }, 'Pot of Greed': { type: 'Spell' }, 'Mirror Force': { type: 'Trap' }, 'Stardust Dragon': { type: 'Extra Deck' } })[c.id];
+  assert.deepEqual(deckSections([...yg].reverse(), yg, ygInfo, { game: 'yugioh' }).map((s) => s.title), ['Monster', 'Spell', 'Trap', 'Extra Deck']);
+  // another game's type names mean nothing here
+  assert.deepEqual(deckSections(yg, yg, () => ({ type: 'Creature' }), { game: 'yugioh' }).map((s) => s.title), ['Other']);
+});
