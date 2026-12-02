@@ -28,8 +28,12 @@ export function openSheet({ title = '', full = false, onClose } = {}) {
     if (closed) return;
     closed = true;
     document.removeEventListener('keydown', onKey);
-    overlay.remove();
     if (onClose) onClose();
+    // slide out first (a person who asked for less motion gets none)
+    const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { overlay.remove(); return; }
+    overlay.classList.add('is-closing');
+    setTimeout(() => overlay.remove(), 150);
   }
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
   overlay.querySelector('[data-close]').addEventListener('click', close);
