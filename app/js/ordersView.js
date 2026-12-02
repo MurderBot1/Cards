@@ -90,7 +90,7 @@ function saleHtml(s) {
 function draw() {
   if (!root) return;
   if (!getSession()) { root.innerHTML = '<p class="setting-hint">Sign in to see your orders.</p>'; return; }
-  if (state === 'loading' && !orders.length && !sales.length) { root.innerHTML = '<p class="setting-hint">Loading your orders…</p>'; return; }
+  if (state === 'loading' && !orders.length && !sales.length) { root.innerHTML = '<div class="skeleton cart-skel"></div><div class="skeleton cart-skel"></div>'; return; }
   if (state === 'error') { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(errorText)}</p>`; return; }
   const bought = orders.length
     ? orders.map(orderHtml).join('')
@@ -122,7 +122,7 @@ export async function refreshOrders() {
 function openTrackingSheet(groupId) {
   const sheet = openSheet({ title: 'Add tracking' });
   sheet.body.innerHTML = `
-    <p class="field-hint">Post it with a carrier, then enter the tracking number. The buyer sees it, and you are paid when it is delivered.</p>
+    <p class="field-hint">Post it, then add the tracking number. You&rsquo;re paid on delivery.</p>
     <label class="field-label">Carrier</label>
     <select class="field-input" data-f="carrier"><option>USPS</option><option>UPS</option><option>FedEx</option><option>DHL</option><option value="">Other…</option></select>
     <input class="field-input hidden" data-f="other" type="text" maxlength="40" placeholder="Carrier name">

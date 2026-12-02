@@ -54,7 +54,7 @@ export async function openMyListings() {
     draw();
     return true;
   };
-  sheet.body.innerHTML = '<p class="setting-hint">Loading…</p>';
+  sheet.body.innerHTML = '<div class="skeleton cart-skel"></div>';
   await reload();
   sheet.body.addEventListener('click', async (e) => {
     const button = e.target.closest('[data-act]');

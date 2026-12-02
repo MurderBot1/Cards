@@ -22,7 +22,7 @@ function draw() {
   if (!root) return;
   if (!getSession()) { root.innerHTML = '<p class="setting-hint">Sign in to save an address and cards.</p>'; return; }
   if (error) { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(error)}</p>`; return; }
-  if (!buyer) { root.innerHTML = '<p class="setting-hint">Loading…</p>'; return; }
+  if (!buyer) { root.innerHTML = '<div class="skeleton cart-skel"></div>'; return; }
   const cards = buyer.methods.length
     ? buyer.methods.map((m) => `
         <div class="saved-card"><span class="saved-card-name">${escapeHtml(brandName(m.brand))} ending ${escapeHtml(m.last4)}</span><span class="cart-line-meta">expires ${String(m.expMonth).padStart(2, '0')}/${String(m.expYear).slice(-2)}</span>
@@ -30,7 +30,7 @@ function draw() {
     : '<p class="setting-hint">No saved cards. You can save one when you pay.</p>';
   root.innerHTML = `
     <div class="setting-row">
-      <div class="setting-label"><span>Shipping address</span><span class="setting-hint">${buyer.address ? escapeHtml(addressLine(buyer.address)) : 'None saved yet. It is saved when you check out.'}</span></div>
+      <div class="setting-label"><span>Shipping address</span><span class="setting-hint">${buyer.address ? escapeHtml(addressLine(buyer.address)) : 'None yet. Saved at checkout.'}</span></div>
       <div class="setting-actions">
         <button class="btn btn-secondary btn-small" type="button" data-act="edit-address">${buyer.address ? 'Change' : 'Add an address'}</button>
         ${buyer.address ? '<button class="link-btn link-btn--danger" type="button" data-act="remove-address">Delete</button>' : ''}
