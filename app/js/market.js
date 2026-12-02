@@ -1,13 +1,13 @@
 /**
  * market.js
- * The Shop tab: a search of ALL cards, in every game at once (the catalog search the "add a card" sheet uses, asked of each game), where each result shows the lowest price
- * any Binder seller is asking, or "Unavailable" when nobody is selling it. With nothing typed it shows what was listed most recently.
- * Tapping a card lists every offer for it (condition, seller, price) with a way to put it in the cart; a seller can list the same card.
+ * The Shop tab: a search of ALL cards, in every game at once (the catalog search the "add a card" sheet uses, asked of each game), shown as a grid of cards where
+ * each one carries the lowest price any Binder seller is asking, or a quiet "No sellers" when nobody is selling it. With nothing typed it shows what was listed
+ * most recently. Tapping a card lists every offer for it (condition, seller, price) with a way to put it in the cart; a seller can list the same card.
  */
 import { api } from './api.js';
 import { createCrossSearch } from './catalogSearch.js';
 import { artHtml, escapeHtml, gameName, usd } from './dom.js';
-import { cartQty, changeCart, initCart, openCart, refreshCart, requireSignIn } from './cartView.js';
+import { cartCount, cartQty, changeCart, initCart, openCart, refreshCart, requireSignIn } from './cartView.js';
 import { openListingEditor } from './listingsView.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
@@ -33,41 +33,49 @@ let observer = null;
 
 // ---- the list ---------------------------------------------------------------------------------------------------------------
 
+let rendered = 0;   // how many tiles are already on screen: only the ones after them fade in
+
 function itemHtml(card, index) {
   const p = prices[card.id];
   const price = p
-    ? `<span class="market-price">From ${usd(p.fromCents)}</span><span class="market-sub">${p.count} offer${p.count === 1 ? '' : 's'} · ${p.quantity} available</span>`
-    : '<span class="market-price market-price--none">Unavailable</span>';
-  const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
+    ? `<span class="market-price">${usd(p.fromCents)}</span><span class="market-sub">${p.count} ${p.count === 1 ? 'seller' : 'sellers'}</span>`
+    : '<span class="market-nosellers">No sellers</span>';
+  const meta = [card.set, card.number].filter(Boolean).map(escapeHtml).join(' · ');
+  const fresh = index >= rendered;
   return `
-    <button class="market-item" type="button" data-index="${index}">
+    <button class="market-item${p ? '' : ' is-unavailable'}${fresh ? ' is-new' : ''}" type="button" data-index="${index}"${fresh ? ` style="--i:${Math.min(index - rendered, 11)}"` : ''}>
       <span class="market-art">${artHtml(card.image, card.name)}</span>
       <span class="market-body">
         <span class="market-name">${escapeHtml(card.name)}</span>
-        ${price}
-        <span class="market-meta"><span class="game-dot game-dot--${escapeHtml(card.game)}"></span>${meta}</span>
+        <span class="market-meta"><span class="game-dot game-dot--${escapeHtml(card.game)}" title="${escapeHtml(gameName(card.game))}"></span>${meta}</span>
+        <span class="market-priceline">${price}</span>
       </span>
     </button>`;
 }
 
+const skeletonTile = () => '<div class="market-skel" aria-hidden="true"><span class="skeleton market-skel-art"></span><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>';
+
 function render() {
-  els.list.innerHTML = results.map(itemHtml).join('');
-  els.heading.textContent = query ? `Results for “${query}”` : 'For sale on Binder';
-  els.heading.classList.toggle('hidden', results.length === 0 && !loading);
+  const waiting = loading && results.length === 0;
+  els.list.innerHTML = waiting ? Array.from({ length: 8 }, skeletonTile).join('') : results.map(itemHtml).join('');
+  rendered = results.length;
+  els.list.setAttribute('aria-busy', String(waiting));
+  els.heading.textContent = query ? `Results for “${query}”` : 'Just listed';
+  els.heading.classList.toggle('hidden', results.length === 0);
   const none = results.length === 0 && !loading;
   els.empty.classList.toggle('hidden', !none);
-  els.emptyTitle.textContent = query ? 'No cards found' : 'Nothing is for sale yet';
-  els.emptyText.textContent = query ? 'No card in any game matches that name.' : 'Search for any card above to see its price, or who is selling it.';
+  els.emptyTitle.textContent = query ? 'No cards found' : 'Nothing for sale yet';
+  els.emptyText.textContent = query ? 'Try another name.' : 'Search for a card to see who sells it.';
   watchEnd();
 }
 
-/** Prices for a batch of cards: asks the service, and a failure just leaves them "Unavailable". */
+/** Prices for a batch of cards: asks the service, and a failure just leaves them without a price. */
 async function priceBatch(cards) {
   if (!cards.length) return;
   try {
     const { prices: found } = await shopApi.prices(cards.map((c) => c.id));
     Object.assign(prices, found);
-  } catch (e) { /* the cards show as Unavailable */ }
+  } catch (e) { /* the cards show as having no sellers */ }
 }
 
 async function load(reset) {
@@ -79,6 +87,7 @@ async function load(reset) {
     exhausted = false;
     loading = false;
     cross = query ? createCrossSearch((g, q, o) => api.searchCards(g, q, o), query) : null;
+    rendered = 0;
   }
   if (loading || exhausted) return;
   const mine = token;
@@ -139,46 +148,60 @@ function offerHtml(l) {
   const mine = cartQty(l.id);
   const control = mine > 0
     ? `<span class="stepper"><button type="button" data-act="dec" aria-label="One fewer">&minus;</button><span>${mine}</span><button type="button" data-act="inc" aria-label="One more">+</button></span>`
-    : '<button class="btn btn-primary btn-small" type="button" data-act="inc">Add to cart</button>';
+    : '<button class="btn btn-primary btn-small" type="button" data-act="inc">Add</button>';
+  const detail = [l.language !== 'English' ? l.language : '', `${l.quantity} left`].filter(Boolean).map(escapeHtml).join(' · ');
   return `
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
-        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? ' <span class="foil-badge">FOIL</span>' : ''} ${escapeHtml(l.condition)} · ${escapeHtml(l.language)}</p>
-        <p class="offer-sub">Sold by <strong>${escapeHtml(l.seller)}</strong> · ${l.quantity} available</p>
-        ${l.note ? `<p class="offer-sub">“${escapeHtml(l.note)}”</p>` : ''}
+        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<span class="offer-seller">${escapeHtml(l.seller)}</span></p>
+        <p class="offer-sub">${detail}${l.note ? ` · “${escapeHtml(l.note)}”` : ''}</p>
       </div>
       <div class="offer-buy"><span class="offer-price">${usd(l.priceCents)}</span>${control}</div>
     </div>`;
 }
 
+const offerSkeleton = () => '<div class="offer offer--skel" aria-hidden="true"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>';
+
 async function openOffers(card) {
-  const sheet = openSheet({ title: card.name });
+  const sheet = openSheet({ title: '' });
   const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
   sheet.body.innerHTML = `
-    <div class="offers-head"><span class="market-art">${artHtml(card.image, card.name)}</span><div><p class="market-name">${escapeHtml(card.name)}</p><p class="market-meta">${meta}</p></div></div>
-    <div class="offers-list"><p class="setting-hint">Looking for sellers…</p></div>
-    <div class="sheet-actions sheet-actions--stack">
-      <button class="btn btn-secondary" type="button" data-act="cart">Open cart</button>
-      <button class="btn btn-secondary" type="button" data-act="sell">Sell this card</button>
-    </div>`;
+    <div class="offers-head"><span class="market-art">${artHtml(card.image, card.name)}</span><div class="offers-title"><p class="offers-name">${escapeHtml(card.name)}</p><p class="market-meta">${meta}</p><p class="offers-from" data-role="from"></p></div></div>
+    <div class="offers-list" aria-busy="true">${offerSkeleton()}${offerSkeleton()}</div>
+    <div class="sheet-actions sheet-actions--stack" data-role="actions"></div>`;
   const list = sheet.body.querySelector('.offers-list');
+  const from = sheet.body.querySelector('[data-role="from"]');
+  const actions = sheet.body.querySelector('[data-role="actions"]');
   let offers = [];
-  const draw = () => {
-    list.innerHTML = offers.length
-      ? offers.map(offerHtml).join('')
-      : '<div class="offers-none"><p class="market-price market-price--none">Unavailable</p><p class="setting-hint">Nobody is selling this card right now.</p></div>';
+  const drawActions = () => {
+    const n = cartCount();
+    actions.innerHTML = `${n > 0 ? `<button class="btn btn-primary" type="button" data-act="cart">View cart (${n})</button>` : ''}<button class="btn btn-secondary" type="button" data-act="sell">Sell this card</button>`;
   };
+  const draw = () => {
+    list.setAttribute('aria-busy', 'false');
+    if (offers.length) {
+      from.textContent = `From ${usd(Math.min(...offers.map((o) => o.priceCents)))}`;
+      list.innerHTML = offers.map(offerHtml).join('');
+      list.classList.add('stagger');
+      [...list.children].forEach((el, i) => el.style.setProperty('--i', String(Math.min(i, 8))));
+    } else {
+      list.classList.remove('stagger');
+      list.innerHTML = '<div class="offers-none"><p class="offers-none-title">No sellers yet</p><p class="setting-hint">Be the first to list it.</p></div>';
+    }
+  };
+  drawActions();
   try {
     offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
+    draw();
   } catch (err) {
+    list.setAttribute('aria-busy', 'false');
     list.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(err.message || "Couldn't load the offers")}</p>`;
   }
-  if (offers.length || !list.querySelector('.field-hint--error')) draw();
   sheet.body.addEventListener('click', async (e) => {
     const button = e.target.closest('[data-act]');
     if (!button) return;
     const act = button.dataset.act;
-    if (act === 'cart') { openCart(); return; }
+    if (act === 'cart') { sheet.close(); openCart(); return; }
     if (act === 'sell') {
       if (!requireSignIn('sell a card')) return;
       const state = getSellerState();
@@ -200,6 +223,7 @@ async function openOffers(card) {
       await changeCart(id, next);
       const offer = offers.find((o) => o.id === id);
       row.outerHTML = offerHtml(offer);
+      drawActions();
     } catch (err) {
       showToast(err.message || "Couldn't change the cart", 3200);
     }
@@ -215,13 +239,21 @@ function updateSellButton() {
 export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
-    empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'),
+    empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
   let timer = null;
   els.search.addEventListener('input', () => {
+    els.clear.classList.toggle('hidden', !els.search.value);
     clearTimeout(timer);
     timer = setTimeout(() => { query = els.search.value.trim(); load(true); }, 250);
+  });
+  els.clear.addEventListener('click', () => {
+    els.search.value = '';
+    els.clear.classList.add('hidden');
+    els.search.focus();
+    clearTimeout(timer);
+    if (query) { query = ''; load(true); }
   });
   els.list.addEventListener('click', (e) => {
     const item = e.target.closest('.market-item');

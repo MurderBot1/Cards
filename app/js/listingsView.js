@@ -42,8 +42,7 @@ export async function openMyListings() {
       <div class="sheet-actions"><button class="btn btn-primary" type="button" data-act="add">Add a listing</button></div>
       ${listings.length
         ? `<div class="my-listings">${listings.map(listingRow).join('')}</div>`
-        : '<div class="empty-state"><h2>Nothing listed yet</h2><p>Add a card to put it on the market. Buyers pay Binder, and you are paid when the parcel is delivered.</p></div>'}
-      <p class="field-hint">Binder keeps a small fee from each sale, and is paid shipping separately by the buyer. You see the buyer's name and address only once they have paid.</p>`;
+        : '<div class="empty-state"><h2>Nothing listed yet</h2><p>Add a card to start selling.</p></div>'}`;
   };
   const reload = async () => {
     try {
@@ -93,7 +92,7 @@ export function openListingEditor({ card, listing, onSaved } = {}) {
   const pickStage = () => {
     sheet.setTitle('Find the card to sell');
     sheet.body.innerHTML = `
-      <div class="search-bar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input type="search" data-role="q" placeholder="Search all cards by name&hellip;" autocomplete="off"></div>
+      <div class="search-bar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input type="search" data-role="q" placeholder="Search for the card" autocomplete="off"></div>
       <div class="pick-list" data-role="results"></div>`;
     const input = sheet.body.querySelector('[data-role="q"]');
     const results = sheet.body.querySelector('[data-role="results"]');
@@ -103,8 +102,8 @@ export function openListingEditor({ card, listing, onSaved } = {}) {
     const run = async () => {
       const mine = ++counter;
       const q = input.value.trim();
-      if (!q) { results.innerHTML = '<p class="setting-hint">Type a card name.</p>'; return; }
-      results.innerHTML = '<p class="setting-hint">Searching…</p>';
+      if (!q) { results.innerHTML = ''; return; }
+      results.innerHTML = '<div class="pick-row" aria-hidden="true"><span class="skeleton cart-art"></span><span class="cart-line-main"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></span></div>';
       try {
         found = await createCrossSearch((g, text, o) => api.searchCards(g, text, o), q, { perGame: PICK_PAGE }).more();
       } catch (err) {
@@ -114,7 +113,7 @@ export function openListingEditor({ card, listing, onSaved } = {}) {
       if (mine !== counter) return;
       results.innerHTML = found.length
         ? found.map((r, i) => `<button class="pick-row" type="button" data-i="${i}"><span class="cart-art">${artHtml(r.image, r.name)}</span><span class="cart-line-main"><span class="cart-line-name">${escapeHtml(r.name)}</span><span class="cart-line-meta">${escapeHtml(gameName(r.game))} · ${escapeHtml(r.set || '')} ${escapeHtml(r.number || '')} ${r.rarity ? `· ${escapeHtml(r.rarity)}` : ''}</span></span></button>`).join('')
-        : '<p class="setting-hint">No cards found.</p>';
+        : '<p class="setting-hint">No cards found. Try another name.</p>';
     };
     input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
     results.addEventListener('click', (e) => {

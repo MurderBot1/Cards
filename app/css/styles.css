@@ -1522,34 +1522,64 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 /* ===================================================================
    The market (market.js): search results, offers, cart, checkout
 =================================================================== */
-.market { padding: 12px 16px 28px; display: flex; flex-direction: column; gap: 12px; max-width: 760px; margin: 0 auto; }
+.market { padding: 8px 16px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 1100px; margin: 0 auto; }
 .market-top { display: flex; flex-direction: column; gap: 10px; }
-.market-search-row { display: flex; gap: 8px; align-items: center; }
+.market-search-row { display: flex; gap: 10px; align-items: center; }
 .market-search { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
-.market-sell-btn { position: relative; flex-shrink: 0; }
+.market-sell-btn { position: relative; flex-shrink: 0; width: 52px; height: 52px; background: var(--surface-2); border-radius: 16px; }
+.search-bar--large {
+  min-height: 52px; padding: 0 16px; gap: 10px; border-radius: 16px;
+  background: var(--surface-2); border-color: transparent;
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
+}
+.search-bar--large:focus-within { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+.search-bar--large input { font-size: var(--text-md); min-height: 50px; }
+/* our own clear button replaces the browser's, and the box (not the input inside it) shows focus */
+.search-bar input[type="search"]::-webkit-search-cancel-button,
+.search-bar input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.search-bar--large input:focus-visible { outline: none; }
+.search-clear { flex: none; width: 28px; height: 28px; border: none; border-radius: 50%; background: var(--surface-3); color: var(--text-dim); display: grid; place-items: center; }
+.search-clear svg { width: 14px; height: 14px; stroke-width: 2.2; }
+.search-clear:hover { color: var(--text); }
 .cart-badge {
   position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: var(--accent); color: var(--on-accent); font-size: 0.68rem; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
 }
 .cart-page { padding: 12px 16px 28px; max-width: 760px; margin: 0 auto; }
-.market-heading { font-size: var(--text-sm); font-weight: 600; color: var(--text-dim); }
-.market-list { display: flex; flex-direction: column; gap: 12px; }
-/* a result: the card's art on the left, filling the height; its name on top, its price under it */
+.market-heading { font-size: var(--text-md); font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+
+/* the results: a grid of cards, art first */
+.market-list { display: block; }
+.market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
+@media (min-width: 540px) { .market-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 28px 18px; } }
 .market-item {
-  display: flex; align-items: stretch; gap: 14px; width: 100%; text-align: left; padding: 10px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 0; text-align: left;
+  background: none; border: none; color: var(--text); cursor: pointer; border-radius: var(--radius-md);
 }
-.market-item:hover, .market-item:focus-visible { border-color: var(--accent-text); }
-.market-art { flex: 0 0 96px; aspect-ratio: 5 / 7; border-radius: 6px; overflow: hidden; background: var(--surface-3); display: block; }
+.market-item.is-new { animation: rise-in var(--dur-slow) var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+.market-item .market-art { flex: none; width: 100%; transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out); }
+.market-item:hover .market-art, .market-item:focus-visible .market-art { transform: translateY(-4px); box-shadow: var(--shadow-card); }
+.market-item:active .market-art { transform: scale(0.97); }
+.market-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.market-item.is-unavailable .market-art img { opacity: 0.5; filter: grayscale(0.5); }
+.market-art { flex: 0 0 96px; aspect-ratio: 5 / 7; border-radius: 10px; overflow: hidden; background: var(--surface-2); display: block; }
 .market-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.market-art-blank { display: block; width: 100%; height: 100%; background: var(--surface-3); }
-.market-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; padding: 2px 2px 2px 0; }
-.market-name { font-family: var(--font-display); font-weight: 600; font-size: 1.02rem; line-height: 1.25; overflow-wrap: anywhere; }
-.market-price { font-size: 1.05rem; font-weight: 700; color: var(--accent-text); }
-.market-price--none { color: var(--text-faint); font-weight: 600; }
-.market-sub, .market-meta { font-size: 0.75rem; color: var(--text-dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.market-meta { margin-top: auto; }
+.market-art-blank { display: block; width: 100%; height: 100%; background: linear-gradient(160deg, var(--surface-3), var(--surface-2)); }
+.market-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.market-name {
+  font-weight: 600; font-size: var(--text-base); line-height: 1.25; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.market-meta { font-size: var(--text-xs); color: var(--text-dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.market-priceline { display: flex; align-items: baseline; gap: 6px; margin-top: 3px; }
+.market-price { font-size: var(--text-md); font-weight: 700; color: var(--text); }
+.market-sub { font-size: var(--text-xs); color: var(--text-dim); }
+.market-nosellers { font-size: var(--text-xs); font-weight: 600; color: var(--text-faint); background: var(--surface-2); padding: 3px 9px; border-radius: var(--radius-pill); }
+.market-skel { display: flex; flex-direction: column; gap: 10px; }
+.market-skel-art { aspect-ratio: 5 / 7; border-radius: 10px; }
+.market-skel-line { display: block; height: 12px; border-radius: 6px; }
+.market-skel-line--short { width: 55%; }
 
 .sheet--shop { display: flex; flex-direction: column; max-height: 92%; padding-bottom: 16px; }
 .sheet--shop .sheet-header { flex-shrink: 0; }
@@ -1559,19 +1589,27 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .sheet-actions--stack { flex-direction: column; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; margin-bottom: 8px; }
 
-.offers-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 14px; }
-.offers-head .market-art { flex-basis: 84px; }
-.offers-list { display: flex; flex-direction: column; gap: 10px; }
-.offers-none { text-align: center; padding: 18px 8px; }
-.offer { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.offers-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+.offers-head .market-art { flex: 0 0 104px; box-shadow: var(--shadow-card); }
+.offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.offers-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.offers-from { font-size: var(--text-md); font-weight: 650; color: var(--accent-text); margin-top: 6px; }
+.offers-list { display: flex; flex-direction: column; gap: 8px; }
+.offers-none { text-align: center; padding: 24px 8px; }
+.offers-none-title { font-weight: 650; margin-bottom: 2px; }
+.offer { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--surface-2); border-radius: var(--radius-md); }
+.offer--skel { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; min-height: 68px; }
 .offer-main { min-width: 0; }
-.offer-line { font-size: 0.9rem; font-weight: 500; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.offer-sub { font-size: 0.75rem; color: var(--text-dim); margin-top: 2px; }
-.offer-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
-.offer-price { font-size: 1.05rem; font-weight: 700; }
-.stepper { display: inline-flex; align-items: center; gap: 10px; background: var(--surface-3); border-radius: var(--radius-sm); padding: 3px 6px; }
-.stepper button { width: 28px; height: 28px; border: none; border-radius: 6px; background: var(--surface); color: var(--text); font-size: 1.1rem; font-weight: 600; cursor: pointer; }
-.stepper span { min-width: 18px; text-align: center; font-weight: 600; }
+.offer-line { font-size: var(--text-base); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.offer-seller { font-weight: 600; overflow-wrap: anywhere; }
+.offer-sub { font-size: var(--text-xs); color: var(--text-dim); margin-top: 3px; }
+.offer-buy { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.offer-price { font-size: var(--text-md); font-weight: 700; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-3); border-radius: 12px; padding: 3px; }
+.stepper button { width: 32px; height: 32px; border: none; border-radius: 9px; background: var(--surface); color: var(--text); font-size: 1.1rem; font-weight: 600; cursor: pointer; transition: transform var(--dur-fast) var(--ease-out), background-color var(--dur) var(--ease-out); }
+.stepper button:hover { background: var(--surface-2); }
+.stepper button:active { transform: scale(0.9); }
+.stepper span { min-width: 22px; text-align: center; font-weight: 650; }
 
 .cart-group { margin-bottom: 14px; }
 .cart-seller { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 6px; }
