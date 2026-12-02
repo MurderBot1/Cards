@@ -10,7 +10,7 @@
 import { matchMagicRows } from './importMatch.js';
 import { lookUpPokemonTypes, lookUpYugiohTypes, pokemonId, yugiohPasscode } from './cardTypeSources.js';
 
-const CACHE_KEY = 'binder_cardinfo_v2';   // v2: each entry also has its card type
+const CACHE_KEY = 'binder_cardinfo_v3';   // v3: each entry also has its color identity and whether it can lead a deck
 const FRESH_MS = 14 * 24 * 60 * 60 * 1000;
 const MISSING_MS = 24 * 60 * 60 * 1000;
 const MAX_ENTRIES = 3000;
@@ -31,7 +31,20 @@ export function magicTypeOf(typeLine) {
   return 'Other';
 }
 
-/** { mv, colors, land, type, legal } out of a Scryfall card: colors as letters ("WU", "" for colorless), legal by format ("l", "n", "b", "r"). */
+/**
+ * Whether a card can be a commander, from its type line and rules text: 'both' (a Commander and a Brawl commander: a legendary creature, a Background,
+ * a vehicle with a power, or a card that says it can be your commander), 'brawl' (a legendary planeswalker, which only Brawl allows) or ''.
+ */
+export function commanderKind(typeLine, oracleText = '', hasPower = false) {
+  const front = String(typeLine || '').split(' // ')[0];
+  const legendary = /\bLegendary\b/.test(front);
+  if (/can be your commander/i.test(oracleText)) return 'both';
+  if (legendary && (/\bCreature\b/.test(front) || /\bBackground\b/.test(front) || (hasPower && /\b(Vehicle|Spacecraft)\b/.test(front)))) return 'both';
+  if (legendary && /\bPlaneswalker\b/.test(front)) return 'brawl';
+  return '';
+}
+
+/** { mv, colors, identity, land, type, cmdr, legal } out of a Scryfall card: colors and identity as letters ("WU", "" for colorless), legal by format ("l", "n", "b", "r"). */
 export function infoFromScryfall(card) {
   const faces = Array.isArray(card.card_faces) ? card.card_faces : [];
   const typeLine = String(card.type_line || (faces[0] && faces[0].type_line) || '');
@@ -40,9 +53,13 @@ export function infoFromScryfall(card) {
   if (!Array.isArray(colors) && faces[0]) colors = faces[0].colors;
   const legal = {};
   for (const [format, status] of Object.entries(card.legalities || {})) if (LEGAL[status]) legal[format] = LEGAL[status];
+  const face = faces[0] || {};
+  const oracle = String(card.oracle_text || face.oracle_text || '');
   return {
     mv: Number.isFinite(card.cmc) ? card.cmc : 0,
     colors: Array.isArray(colors) ? colors.filter((c) => 'WUBRG'.includes(c)).join('') : '',
+    identity: Array.isArray(card.color_identity) ? card.color_identity.filter((c) => 'WUBRG'.includes(c)).join('') : '',
+    cmdr: commanderKind(typeLine, oracle, card.power !== undefined || face.power !== undefined),
     land: /\bLand\b/.test(front),
     type: magicTypeOf(typeLine),
     legal,

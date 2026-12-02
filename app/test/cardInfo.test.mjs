@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CARD_TYPES, createCardInfo, infoFromScryfall, infoKey, magicTypeOf } from '../js/cardInfo.js';
+import { commanderKind, CARD_TYPES, createCardInfo, infoFromScryfall, infoKey, magicTypeOf } from '../js/cardInfo.js';
 
 test('what a deck wants out of a Scryfall card', () => {
   assert.deepEqual(
     infoFromScryfall({ cmc: 1, colors: ['R'], type_line: 'Instant', legalities: { modern: 'legal', standard: 'not_legal', vintage: 'restricted', legacy: 'banned', weird: 'surprise' } }),
-    { mv: 1, colors: 'R', land: false, type: 'Instant', legal: { modern: 'l', standard: 'n', vintage: 'r', legacy: 'b' } });
-  assert.deepEqual(infoFromScryfall({ cmc: 0, colors: [], type_line: 'Basic Land — Island', legalities: {} }), { mv: 0, colors: '', land: true, type: 'Land', legal: {} });
+    { mv: 1, colors: 'R', identity: '', cmdr: '', land: false, type: 'Instant', legal: { modern: 'l', standard: 'n', vintage: 'r', legacy: 'b' } });
+  assert.deepEqual(infoFromScryfall({ cmc: 0, colors: [], type_line: 'Basic Land — Island', legalities: {} }), { mv: 0, colors: '', identity: '', cmdr: '', land: true, type: 'Land', legal: {} });
   assert.equal(infoFromScryfall({ cmc: 3, colors: ['W', 'U'], type_line: 'Instant' }).colors, 'WU');
   // a two-faced card: the colors and type of its front
   const mdfc = infoFromScryfall({ cmc: 2, type_line: 'Sorcery // Land', card_faces: [{ colors: ['G'], type_line: 'Sorcery' }, { colors: [], type_line: 'Land' }] });
@@ -196,4 +196,19 @@ test('Magic and the other games are looked up together without disturbing each o
   assert.deepEqual([service.get(mixed[0]).type, service.get(mixed[1]).type, service.get(mixed[2]).type], ['Instant', 'Pokémon', 'Monster']);
   assert.equal(service.get(mixed[0]).mv, 1, 'a Magic card keeps its mana value and legality');
   assert.deepEqual([...new Set(requests)].sort(), ['api.pokemontcg.io', 'api.scryfall.com', 'db.ygoprodeck.com']);
+});
+
+test('color identity and who may lead a deck come from Scryfall', () => {
+  const atraxa = infoFromScryfall({ cmc: 4, colors: ['W', 'U', 'B', 'G'], color_identity: ['W', 'U', 'B', 'G'], type_line: 'Legendary Creature — Phyrexian Angel Horror', oracle_text: 'Flying' });
+  assert.equal(atraxa.identity, 'WUBG');
+  assert.equal(atraxa.cmdr, 'both');
+  assert.equal(commanderKind('Legendary Planeswalker — Jace'), 'brawl');
+  assert.equal(commanderKind('Creature — Bear'), '');
+  assert.equal(commanderKind('Legendary Enchantment — Background'), 'both');
+  assert.equal(commanderKind('Legendary Planeswalker — Teferi', 'Teferi can be your commander.'), 'both');
+  assert.equal(commanderKind('Legendary Artifact — Vehicle', '', true), 'both');
+  assert.equal(commanderKind('Legendary Artifact', ''), '');
+  // a card with another card on its back is judged by its front face
+  const mdfc = infoFromScryfall({ cmc: 2, color_identity: ['G'], type_line: 'Legendary Creature — Elf // Land', card_faces: [{ colors: ['G'], type_line: 'Legendary Creature — Elf' }, { type_line: 'Land' }] });
+  assert.equal(mdfc.cmdr, 'both');
 });
