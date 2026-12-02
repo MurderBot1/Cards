@@ -6,7 +6,7 @@
  */
 import { artHtml, escapeHtml, usd } from './dom.js';
 import { openLink } from './links.js';
-import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, sellerNextStep, trackingText } from './orderText.js';
+import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, sellerNextStep, statusTone, trackingText } from './orderText.js';
 import { getSession } from './session.js';
 import { openSheet } from './sheet.js';
 import { shopApi } from './shopApi.js';
@@ -21,7 +21,7 @@ let errorText = '';
 const stepsHtml = (group) => {
   const steps = progressSteps(group);
   return steps.length
-    ? `<ol class="steps">${steps.map((s) => `<li class="${s.done ? 'is-done' : ''}">${escapeHtml(s.label)}</li>`).join('')}</ol>`
+    ? `<ol class="steps">${steps.map((s) => `<li class="${s.done ? 'is-done' : ''}${s.linked ? ' is-linked' : ''}">${escapeHtml(s.label)}</li>`).join('')}</ol>`
     : '';
 };
 
@@ -44,8 +44,8 @@ function trackingHtml(g, { seller = false } = {}) {
 
 function orderHtml(o) {
   const groups = o.groups.map((g) => `
-    <div class="order-group" data-gid="${escapeHtml(g.id)}">
-      <div class="order-group-head"><span>From <strong>${escapeHtml(g.seller)}</strong></span><span class="pill">${escapeHtml(groupStatusText(g))}</span></div>
+    <section class="order-group" data-gid="${escapeHtml(g.id)}">
+      <div class="order-group-head"><span class="order-seller">From <strong>${escapeHtml(g.seller)}</strong></span><span class="pill" data-tone="${statusTone(g)}">${escapeHtml(groupStatusText(g))}</span></div>
       ${stepsHtml(g)}
       ${linesHtml(g.lines)}
       ${trackingHtml(g)}
@@ -53,13 +53,13 @@ function orderHtml(o) {
         ${g.canConfirm ? '<button class="btn btn-secondary btn-small" type="button" data-act="received">I received it</button>' : ''}
         ${g.canCancel ? '<button class="btn btn-secondary btn-small" type="button" data-act="cancel">Cancel &amp; refund</button>' : ''}
       </div>
-    </div>`).join('');
+    </section>`).join('');
   return `
-    <div class="order">
-      <div class="order-head"><span>${escapeHtml(dateText(o.createdAt))} · ${escapeHtml(orderStatusText(o))}</span><strong>${usd(o.totalCents)}</strong></div>
+    <article class="order">
+      <header class="order-head"><span class="order-date">${escapeHtml(dateText(o.createdAt))}<span class="order-state">${escapeHtml(orderStatusText(o))}</span></span><strong class="order-total">${usd(o.totalCents)}</strong></header>
       ${groups}
-      <p class="field-hint">Ships to ${escapeHtml(o.shipTo.name)}, ${escapeHtml(o.shipTo.line1)}, ${escapeHtml(o.shipTo.city)} ${escapeHtml(o.shipTo.region)}. Items ${usd(o.itemsCents)} + shipping ${usd(o.shippingCents)}.</p>
-    </div>`;
+      <p class="order-foot">Ships to ${escapeHtml(o.shipTo.name)}, ${escapeHtml(o.shipTo.city)} ${escapeHtml(o.shipTo.region)} · Items ${usd(o.itemsCents)} + shipping ${usd(o.shippingCents)}</p>
+    </article>`;
 }
 
 // ---- as a seller ----------------------------------------------------------------------------------------------------------------
@@ -73,16 +73,16 @@ function saleHtml(s) {
   }
   if (s.canRefund) actions.push('<button class="btn btn-secondary btn-small" type="button" data-act="refund">Refund buyer</button>');
   return `
-    <div class="order sale" data-gid="${escapeHtml(s.id)}">
-      <div class="order-head"><span>${escapeHtml(dateText(s.paidAt))} · to ${escapeHtml(s.buyer)}</span><span class="pill">${escapeHtml(saleStatusText(s))}</span></div>
+    <article class="order sale" data-gid="${escapeHtml(s.id)}">
+      <header class="order-head"><span class="order-date">${escapeHtml(dateText(s.paidAt))}<span class="order-state">to ${escapeHtml(s.buyer)}</span></span><span class="pill" data-tone="${statusTone(s)}">${escapeHtml(saleStatusText(s))}</span></header>
       ${stepsHtml(s)}
       ${linesHtml(s.lines)}
       <div class="ship-to"><p class="ship-to-title">Ship to</p>
         <p>${escapeHtml(to.name)}<br>${escapeHtml(to.line1)}${to.line2 ? `<br>${escapeHtml(to.line2)}` : ''}<br>${escapeHtml(to.city)} ${escapeHtml(to.region)} ${escapeHtml(to.postal)}${to.phone ? `<br>${escapeHtml(to.phone)}` : ''}</p></div>
       ${trackingHtml(s, { seller: true })}
-      <p class="field-hint">${escapeHtml(sellerNextStep(s))} You receive <strong>${usd(s.payoutCents)}</strong> ${s.shipMode === 'flat' && s.trackingMode !== 'shippo' ? '(including the shipping the buyer paid, if you post it yourself)' : '(Binder\'s fee taken out)'}.</p>
+      <p class="order-foot">${escapeHtml(sellerNextStep(s))} You receive <strong>${usd(s.payoutCents)}</strong>${s.shipMode === 'flat' && s.trackingMode !== 'shippo' ? ' including shipping' : ''}.</p>
       <div class="order-actions">${actions.join('')}</div>
-    </div>`;
+    </article>`;
 }
 
 // ---- drawing and acting ---------------------------------------------------------------------------------------------------------
