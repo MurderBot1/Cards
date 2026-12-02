@@ -12,6 +12,7 @@ import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
+import { gameName } from './dom.js';
 import { openSheet } from './sheet.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
@@ -22,7 +23,7 @@ import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
 import { manaCurve } from './manaCurve.js';
 import { curveHtml } from './curveView.js';
-import { deckFormatOf, deckFormatText, formatsOf, gameOfCards } from './deckFormats.js';
+import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } from './deckFormats.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
@@ -218,6 +219,18 @@ function wireGamePicker(container, onChange) {
 // -----------------------------------------------------------------
 // rendering: collection list
 // -----------------------------------------------------------------
+let gridEnter = true;   // the next draw of the list's tiles fades them in
+
+/** Up to three different pictures from a list's cards (https only), for the cover of its tile. */
+function coverImages(cards) {
+  const seen = new Set();
+  for (const card of cards) {
+    if (seen.size === 3) break;
+    if (typeof card.image === 'string' && /^https:\/\//.test(card.image)) seen.add(card.image);
+  }
+  return [...seen];
+}
+
 function renderCollectionGrid() {
   const shown = listsOfKind(collections, activeKind);
   const words = kindWords(activeKind);
@@ -228,32 +241,36 @@ function renderCollectionGrid() {
   els.emptyListText.textContent = words.emptyText;
   els.countLabel.textContent = listCountText(activeKind, shown.length);
 
-  shown.forEach((c) => {
-    const gamesPresent = GAMES.filter((g) => c.cards.some((card) => card.game === g));
-    const dots = gamesPresent.length
-      ? `<div class="game-dots">${gamesPresent.map((g) => `<span class="game-dot game-dot--${g}" title="${GAME_LABELS[g]}"></span>`).join('')}</div>`
-      : `<span class="game-dots-empty">No cards yet</span>`;
-
+  const enter = gridEnter;   // the tiles rise in when the list is first shown, not each time something about them changes
+  gridEnter = false;
+  shown.forEach((c, index) => {
+    const covers = coverImages(c.cards);
+    const game = GAMES.find((g) => c.cards.some((card) => card.game === g)) || '';
+    const count = `${c.cards.length} card${c.cards.length === 1 ? '' : 's'}${valueSuffix(c.cards)}`;
+    const totals = kindOf(c) === 'deck' && c.cards.length ? deckTotals(c.cards) : null;
+    const progress = totals && totals.needed > 0
+      ? `<span class="tile-progress" title="You have ${totals.owned} of ${totals.needed}"><span style="width:${Math.round((totals.owned / totals.needed) * 100)}%"></span></span>`
+      : '';
     const btn = document.createElement('button');
-    btn.className = 'collection-card';
+    btn.type = 'button';
+    btn.className = `collection-card${enter ? ' is-new' : ''}`;
+    if (enter) btn.style.setProperty('--i', String(Math.min(index, 11)));
     btn.innerHTML = `
-      <button class="collection-card-delete" data-action="delete-collection" aria-label="Delete ${escapeHtml(c.name)}">
-        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
-      </button>
-      ${dots}
-      <h3>${escapeHtml(c.name)}</h3>
-      <p class="card-count">${c.cards.length} card${c.cards.length === 1 ? '' : 's'}${kindOf(c) === 'deck' && c.cards.length ? ` · have ${deckTotals(c.cards).owned} of ${deckTotals(c.cards).needed}` : ''}${valueSuffix(c.cards)}</p>
-    `;
+      <span class="cover" data-game="${game}">${covers.length
+        ? covers.map((src, i) => `<img class="cover-img cover-img--${i}" src="${escapeHtml(src)}" alt="" loading="lazy">`).join('')
+        : `<span class="cover-blank">${escapeHtml((c.name || '?').trim().charAt(0).toUpperCase())}</span>`}</span>
+      <span class="tile-body">
+        <span class="tile-name">${escapeHtml(c.name)}</span>
+        <span class="tile-meta">${escapeHtml(count)}</span>
+        ${progress}
+      </span>`;
     btn.addEventListener('click', () => openCollection(c.id));
-    btn.querySelector('[data-action="delete-collection"]').addEventListener('click', (e) => {
-      e.stopPropagation();
-      openConfirmDelete(c.id, c.name);
-    });
     els.grid.appendChild(btn);
   });
 
   if (atListLimit(activeKind, shown.length)) return;  // no "New" tile when no more can be made
   const addBtn = document.createElement('button');
+  addBtn.type = 'button';
   addBtn.className = 'collection-card collection-card--new';
   addBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New ${words.singular}</span>`;
   addBtn.addEventListener('click', () => openNewCollectionModal());
@@ -355,6 +372,10 @@ export async function reloadCollections() {
   renderCollectionGrid();
   loadGridPrices();
 }
+// showing the Collection tab: the list's tiles rise in again
+window.addEventListener('binder:tab', (e) => {
+  if (e.detail === 'collection' && !activeCollection) { gridEnter = true; renderCollectionGrid(); }
+});
 window.addEventListener('binder:collections-changed', () => { reloadCollections().catch(() => {}); });
 
 // -----------------------------------------------------------------
@@ -564,6 +585,7 @@ async function openCollection(id) {
 
 export function closeCollectionDetail() {
   activeCollection = null;
+  gridEnter = true;
   els.detailSubview.classList.add('hidden');
   els.listSubview.classList.remove('hidden');
   els.fab.classList.add('hidden');
@@ -588,8 +610,10 @@ function renderCardList(filter) {
   const isDeckList = kindOf(activeCollection) === 'deck';
   const totals = isDeckList ? deckTotals(activeCollection.cards) : null;
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
-  const formatText = isDeckList && deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · ` : '';
-  els.detailCount.textContent = `${formatText}${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  const picked = isDeckList ? deckFormatOf(activeCollection) : null;
+  const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
+  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
   if (isDeckList) {
@@ -1229,6 +1253,18 @@ async function copyShareLink() {
   showToast(done ? 'Link copied' : 'Press and hold the link to copy it');
 }
 els.shareBtn.addEventListener('click', openShare);
+
+// the "more" menu (import, export, share, delete): opens under its button, closes on a pick, a tap elsewhere, or Escape
+const moreBtn = document.getElementById('more-btn');
+const moreMenu = document.getElementById('more-menu');
+function setMoreMenu(open) {
+  moreMenu.classList.toggle('hidden', !open);
+  moreBtn.setAttribute('aria-expanded', String(open));
+}
+moreBtn.addEventListener('click', (e) => { e.stopPropagation(); setMoreMenu(moreMenu.classList.contains('hidden')); });
+moreMenu.addEventListener('click', () => setMoreMenu(false));
+document.addEventListener('click', (e) => { if (!e.target.closest('.more-wrap')) setMoreMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreMenu.classList.contains('hidden')) { setMoreMenu(false); moreBtn.focus(); } });
 els.shareClose.addEventListener('click', closeShare);
 els.shareModal.addEventListener('click', (e) => { if (e.target === els.shareModal) closeShare(); });
 els.shareMake.addEventListener('click', () => changeShare('make'));
@@ -1254,6 +1290,7 @@ els.kindTabs.querySelectorAll('button').forEach((btn) => {
   btn.addEventListener('click', async () => {
     activeKind = btn.dataset.value;
     try { localStorage.setItem(KIND_KEY, activeKind); } catch (e) { /* not remembered */ }
+    gridEnter = true;
     renderCollectionGrid();
     if (isSingleList(activeKind)) await openSingleList(activeKind);
   });

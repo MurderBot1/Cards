@@ -86,38 +86,31 @@
       <!-- collection detail sub-view -->
       <div class="subview hidden" id="subview-collection-detail">
         <div class="detail-toolbar">
-          <div class="search-bar">
+          <label class="search-bar">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="search" id="collection-search-input" placeholder="Search this collection&hellip;">
-          </div>
+            <input type="search" id="collection-search-input" placeholder="Search this list" aria-label="Search this list">
+          </label>
           <button class="icon-btn icon-btn--tool" id="filter-toggle-btn" aria-label="Filter and sort" aria-expanded="false" aria-controls="filter-panel" title="Filter and sort">
             <svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></svg>
             <span class="filter-badge hidden" id="filter-badge">0</span>
           </button>
-          <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections">
-            <svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format">
-            <svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Mana curve" title="Mana curve" aria-expanded="false" aria-controls="deck-curve-panel">
-            <svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel">
-            <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool" id="import-collection-btn" aria-label="Import cards from a file" title="Import cards from a file">
-            <svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool" id="export-collection-btn" aria-label="Export this collection as CSV" title="Export this collection as CSV">
-            <svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--tool" id="share-collection-btn" aria-label="Share this list with a link" title="Share this list with a link">
-            <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>
-          </button>
-          <button class="icon-btn icon-btn--danger" id="delete-collection-btn" aria-label="Delete collection">
-            <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
-          </button>
+          <div class="more-wrap">
+            <button class="icon-btn icon-btn--tool" id="more-btn" type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">
+              <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
+            </button>
+            <div class="more-menu hidden" id="more-menu" role="menu">
+              <button class="more-item" id="import-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Import cards</span></button>
+              <button class="more-item" id="export-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export as CSV</span></button>
+              <button class="more-item" id="share-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><span>Share with a link</span></button>
+              <button class="more-item more-item--danger" id="delete-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Delete</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="deck-tools">
+          <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Mana curve" title="Mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
         </div>
         <div class="filter-panel hidden" id="filter-panel">
           <label class="filter-field"><span class="field-label">Sort</span>
@@ -173,7 +166,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>
           </div>
           <h2 id="collection-detail-empty-title">This binder is empty</h2>
-          <p id="collection-detail-empty-text">Tap the + button to search the database or scan a card.</p>
+          <p id="collection-detail-empty-text">Tap + to add cards.</p>
         </div>
       </div>
 

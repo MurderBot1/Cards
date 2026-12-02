@@ -71,6 +71,7 @@ function showTab(tab) {
   if (cartButton) { if (tab === 'cart') cartButton.setAttribute('aria-current', 'page'); else cartButton.removeAttribute('aria-current'); }
   viewRoot.scrollTop = 0;
   appHeader.classList.remove('is-scrolled');
+  window.dispatchEvent(new CustomEvent('binder:tab', { detail: tab }));   // (a screen may want to play its entrance now that it is on show)
 
   // leaving the collection tab always resets back to its list sub-view, and so does tapping it while a list is open
   // (the tab is already the active one, so that tap means "back to my lists")
