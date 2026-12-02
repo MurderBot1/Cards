@@ -9,6 +9,7 @@ import { createCrossSearch } from './catalogSearch.js';
 import { artHtml, escapeHtml, gameName, usd } from './dom.js';
 import { cartCount, cartQty, changeCart, initCart, openCart, refreshCart, requireSignIn } from './cartView.js';
 import { openListingEditor } from './listingsView.js';
+import { activeCount, applyFilters, defaultFilters } from './marketFilter.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { shopApi } from './shopApi.js';
@@ -23,6 +24,8 @@ let els = null;
 let query = '';
 let cross = null;        // the running search over all games (catalogSearch.js)
 let results = [];        // catalog cards: { id, name, set, number, rarity, image, game }
+let shown = [];          // the ones that pass the filters, in the order drawn
+let filters = defaultFilters();
 let prices = {};         // catalog id -> { fromCents, count, quantity }; a card with no entry is unavailable
 let loaded = 0;          // how much the source (search or feed) has given so far
 let exhausted = false;
@@ -55,17 +58,27 @@ function itemHtml(card, index) {
 
 const skeletonTile = () => '<div class="market-skel" aria-hidden="true"><span class="skeleton market-skel-art"></span><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>';
 
+/** How many placeholder tiles fill the whole window: the grid's columns (2 on a phone, else as many 168px cards as fit) times the rows that fit, plus one. */
+function skeletonCount() {
+  const width = (els.list.clientWidth || window.innerWidth - (window.innerWidth >= 900 ? 280 : 32));
+  const columns = window.innerWidth < 540 ? 2 : Math.max(2, Math.floor((width + 18) / (168 + 18)));
+  return columns * (Math.ceil(window.innerHeight / 300) + 1);
+}
+
 function render() {
   const waiting = loading && results.length === 0;
-  els.list.innerHTML = waiting ? Array.from({ length: 8 }, skeletonTile).join('') : results.map(itemHtml).join('');
-  rendered = results.length;
+  shown = applyFilters(results, prices, filters);
+  els.list.innerHTML = waiting ? Array.from({ length: skeletonCount() }, skeletonTile).join('') : shown.map(itemHtml).join('');
+  rendered = shown.length;
+  drawFilters();
   els.list.setAttribute('aria-busy', String(waiting));
   els.heading.textContent = query ? `Results for “${query}”` : 'Just listed';
-  els.heading.classList.toggle('hidden', results.length === 0);
-  const none = results.length === 0 && !loading;
+  els.heading.classList.toggle('hidden', shown.length === 0);
+  const filteredOut = results.length > 0 && shown.length === 0;
+  const none = shown.length === 0 && !loading && (results.length === 0 || exhausted);
   els.empty.classList.toggle('hidden', !none);
-  els.emptyTitle.textContent = query ? 'No cards found' : 'Nothing for sale yet';
-  els.emptyText.textContent = query ? 'Try another name.' : 'Search for a card to see who sells it.';
+  els.emptyTitle.textContent = filteredOut ? 'Nothing matches' : query ? 'No cards found' : 'Nothing for sale yet';
+  els.emptyText.textContent = filteredOut ? 'Try fewer filters.' : query ? 'Try another name.' : 'Search for a card to see who sells it.';
   watchEnd();
 }
 
@@ -123,6 +136,15 @@ async function load(reset) {
   results = results.concat(batch);
   loading = false;
   render();
+}
+
+/** Shows which filters are on. */
+function drawFilters() {
+  els.filterRow.querySelectorAll('[data-game]').forEach((chip) => chip.classList.toggle('is-on', (chip.dataset.game || '') === filters.game));
+  els.forSale.classList.toggle('is-on', filters.forSale);
+  els.forSale.setAttribute('aria-pressed', String(filters.forSale));
+  els.sort.value = filters.sort;
+  els.clearFilters.classList.toggle('hidden', activeCount(filters) === 0);
 }
 
 function watchEnd() {
@@ -239,6 +261,7 @@ function updateSellButton() {
 export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
+    filterRow: $('market-filters'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
     empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
@@ -257,8 +280,17 @@ export function initMarket() {
   });
   els.list.addEventListener('click', (e) => {
     const item = e.target.closest('.market-item');
-    if (item) openOffers(results[Number(item.dataset.index)]);
+    if (item) openOffers(shown[Number(item.dataset.index)]);
   });
+  els.filterRow.addEventListener('click', (e) => {
+    const chip = e.target.closest('.filter-chip');
+    if (!chip) return;
+    if (chip.id === 'market-forsale') filters.forSale = !filters.forSale;
+    else filters.game = chip.dataset.game || '';
+    render();
+  });
+  els.sort.addEventListener('change', () => { filters.sort = els.sort.value; render(); });
+  els.clearFilters.addEventListener('click', () => { filters = defaultFilters(); render(); });
   els.sell.addEventListener('click', () => openListingEditor({ onSaved: () => load(true) }));
   window.addEventListener('binder:seller', updateSellButton);
   updateSellButton();
