@@ -116,3 +116,84 @@ test('a card goes in one section by its type line', () => {
   assert.equal(t(undefined), 'Other');
   assert.deepEqual(CARD_TYPES, ['Creature', 'Planeswalker', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Battle', 'Land']);
 });
+
+// ---- Pokémon and Yu-Gi-Oh! cards: just their card type, found by catalog id ------------------------------------------------------
+
+function makeOther({ store = new Map(), clock = { now: 1_000_000 }, down = false } = {}) {
+  const requests = [];
+  const service = createCardInfo({
+    storage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) },
+    fetchFn: async (url) => {
+      requests.push(String(url));
+      if (down) throw new Error('offline');
+      const u = new URL(url);
+      if (u.host === 'api.pokemontcg.io') {
+        const ids = [...decodeURIComponent(u.searchParams.get('q')).matchAll(/id:"([^"]+)"/g)].map((m) => m[1]);
+        const types = { 'base1-4': 'Pokémon', 'base1-91': 'Trainer', 'base1-96': 'Energy' };
+        return { ok: true, status: 200, json: async () => ({ data: ids.filter((id) => types[id]).map((id) => ({ id, supertype: types[id] })) }) };
+      }
+      const types = { 46986414: 'Normal Monster', 5318639: 'Spell Card' };
+      const data = u.searchParams.get('id').split(',').filter((id) => types[id]).map((id) => ({ id: Number(id), type: types[id] }));
+      return data.length ? { ok: true, status: 200, json: async () => ({ data }) } : { ok: false, status: 400, json: async () => ({}) };
+    },
+    nowMs: () => clock.now,
+  });
+  return { service, requests, store, clock };
+}
+
+const others = [
+  { game: 'pokemon', name: 'Charizard', uid: 'pkm-base1-4' },
+  { game: 'pokemon', name: 'Bill', uid: 'pkm-base1-91' },
+  { game: 'pokemon', name: 'Fire Energy', uid: 'pkm-base1-96' },
+  { game: 'pokemon', name: 'Mystery', uid: 'pkm-nope-1' },
+  { game: 'pokemon', name: 'Old Import' },
+  { game: 'yugioh', name: 'Dark Magician', uid: 'ygo-46986414-LOB' },
+  { game: 'yugioh', name: 'Mystical Space Typhoon', uid: 'ygo-5318639' },
+  { game: 'yugioh', name: 'Old Import' },
+];
+
+test('a Pokémon or Yu-Gi-Oh! card with a catalog id gets its card type; one without is left alone', async () => {
+  const { service, requests } = makeOther();
+  assert.equal(service.needed(others).length, 6, 'the two cards with no catalog id are not asked about');
+  assert.equal(service.get(others[0]), null, 'not known yet');
+  assert.equal(await service.load(others), true);
+  assert.deepEqual(others.slice(0, 3).map((c) => service.get(c).type), ['Pokémon', 'Trainer', 'Energy']);
+  assert.equal(service.get(others[3]), null, 'the site does not know it');
+  assert.equal(service.get(others[4]), null, 'no catalog id');
+  assert.deepEqual([service.get(others[5]).type, service.get(others[6]).type], ['Monster', 'Spell']);
+  assert.equal(service.get(others[7]), null);
+  assert.equal(requests.length, 2, 'one request per site');
+  assert.equal(service.needed(others).length, 0, 'the unknown one is not asked about again today');
+});
+
+test('card types are kept on the device, and an unreachable site marks nothing as not found', async () => {
+  const first = makeOther();
+  await first.service.load(others);
+  const second = makeOther({ store: first.store, clock: first.clock });
+  assert.equal(second.service.get(others[0]).type, 'Pokémon', 'known straight away on the next visit');
+  assert.equal(await second.service.load(others), false);
+  assert.equal(second.requests.length, 0);
+
+  const offline = makeOther({ down: true });
+  assert.equal(await offline.service.load(others), false);
+  assert.equal(offline.service.needed(others).length, 6, 'still to be asked about');
+});
+
+test('Magic and the other games are looked up together without disturbing each other', async () => {
+  const mixed = [cards[0], others[0], others[5]];
+  const requests = [];
+  const service = createCardInfo({
+    storage: { getItem: () => null, setItem: () => {} },
+    fetchFn: async (url, init) => {
+      requests.push(new URL(url).host);
+      const u = new URL(url);
+      if (u.host === 'api.scryfall.com') return { ok: true, status: 200, json: async () => ({ data: [DB[0]], not_found: [] }) };
+      if (u.host === 'api.pokemontcg.io') return { ok: true, status: 200, json: async () => ({ data: [{ id: 'base1-4', supertype: 'Pokémon' }] }) };
+      return { ok: true, status: 200, json: async () => ({ data: [{ id: 46986414, type: 'Effect Monster' }] }) };
+    },
+  });
+  assert.equal(await service.load(mixed), true);
+  assert.deepEqual([service.get(mixed[0]).type, service.get(mixed[1]).type, service.get(mixed[2]).type], ['Instant', 'Pokémon', 'Monster']);
+  assert.equal(service.get(mixed[0]).mv, 1, 'a Magic card keeps its mana value and legality');
+  assert.deepEqual([...new Set(requests)].sort(), ['api.pokemontcg.io', 'api.scryfall.com', 'db.ygoprodeck.com']);
+});

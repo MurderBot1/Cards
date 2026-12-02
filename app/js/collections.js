@@ -639,10 +639,11 @@ function renderCardList(filter) {
     return row;
   };
 
-  // a Magic deck is laid out by card type (and a Commander deck starts with its commander); anything else stays one list
-  if (isDeckList && deckWithMagic()) {
-    askCardInfo();   // the types come from Scryfall; the list is drawn again when they arrive
-    const sections = deckSections(cards, activeCollection.cards, (card) => cardInfo.get(card), { commanderSlot: hasCommanderSlot(deckFormatOf(activeCollection)) });
+  // a deck is laid out by card type (and a Commander deck starts with its commander)
+  const sectionGame = isDeckList ? deckGame() : '';
+  if (sectionGame) {
+    askCardInfo();   // the types come from the card sites; the list is drawn again when they arrive
+    const sections = deckSections(cards, activeCollection.cards, (card) => cardInfo.get(card), { commanderSlot: hasCommanderSlot(deckFormatOf(activeCollection)), game: sectionGame });
     for (const section of sections) {
       const head = document.createElement('div');
       head.className = 'card-group-head';
@@ -689,6 +690,14 @@ function askCardInfo() {
 }
 
 const isOpen = (toggle) => toggle.getAttribute('aria-expanded') === 'true';
+// the game a deck is laid out for: the one it was made for, else (an older deck with no game) the one all its cards are from, else
+// Magic when it holds Magic cards; '' when there is none (a deck that mixes other games stays one list)
+function deckGame() {
+  if (!activeCollection || kindOf(activeCollection) !== 'deck') return '';
+  const have = deckFormatOf(activeCollection);
+  if (have) return have.game;
+  return gameOfCards(activeCollection.cards) || (activeCollection.cards.some((c) => c.game === 'mtg') ? 'mtg' : '');
+}
 // a Magic deck: one made for Magic, or (an older deck with no game) one that holds Magic cards
 const deckWithMagic = () => {
   if (!activeCollection || kindOf(activeCollection) !== 'deck') return false;

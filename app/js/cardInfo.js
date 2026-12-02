@@ -4,9 +4,11 @@
  * (Creature, Instant, ...) and where it is legal. Cards don't carry this (they carry only what a person adds them with); it is looked up by the card's
  * catalog id (or, for older cards, name and set), a batch of up to 75 at a time, and kept on this device for two
  * weeks, never in the collections or in sync. A card Scryfall can't find is remembered as not found for a day, so the
- * look-up isn't repeated every time a deck is opened. Other games have none of this and are left out.
+ * look-up isn't repeated every time a deck is opened. Pokémon and Yu-Gi-Oh! cards (found by their catalog id, cardTypeSources.js) have
+ * just their card type, for laying a deck out by type; the rest is Magic only.
  */
 import { matchMagicRows } from './importMatch.js';
+import { lookUpPokemonTypes, lookUpYugiohTypes, pokemonId, yugiohPasscode } from './cardTypeSources.js';
 
 const CACHE_KEY = 'binder_cardinfo_v2';   // v2: each entry also has its card type
 const FRESH_MS = 14 * 24 * 60 * 60 * 1000;
@@ -56,6 +58,18 @@ export function infoKey(card) {
  * The look-up for one device. Everything it touches is passed in so it can be tested:
  *   storage: { getItem, setItem }, fetchFn, nowMs, onChange(): called when something new was learnt.
  */
+// the games that are looked up besides Magic, and the look-up of each (what a card must have to be asked about is its catalog id)
+const TYPE_LOOKUPS = { pokemon: lookUpPokemonTypes, yugioh: lookUpYugiohTypes };
+
+// whether a card can be looked up: any Magic card (by id, set or name), a Pokémon or Yu-Gi-Oh! card that has its catalog id
+function canLookUp(card) {
+  if (!card) return false;
+  if (card.game === 'mtg') return true;
+  if (card.game === 'pokemon') return !!pokemonId(card.uid);
+  if (card.game === 'yugioh') return !!yugiohPasscode(card.uid);
+  return false;
+}
+
 export function createCardInfo({ storage, fetchFn, nowMs = Date.now, onChange = () => {} }) {
   let cache = {};
   try {
@@ -72,18 +86,18 @@ export function createCardInfo({ storage, fetchFn, nowMs = Date.now, onChange = 
   let pending = null;
 
   const service = {
-    /** What is known of this card ({ mv, colors, land, type, legal }), or null (another game, not looked up yet, not found). */
+    /** What is known of this card ({ mv, colors, land, type, legal } for Magic, just { type } for the other games), or null (not looked up yet, not found, no catalog id). */
     get(card) {
-      if (!card || card.game !== 'mtg') return null;
+      if (!canLookUp(card)) return null;
       const entry = cache[infoKey(card)];
       return entry && !entry.missing ? entry : null;
     },
-    /** The Magic cards of this list that need a look-up (none known, an old answer, or not found a day ago). */
+    /** The cards of this list that need a look-up (none known, an old answer, or not found a day ago). */
     needed(cards) {
       const now = nowMs();
       const wanted = new Map();
       for (const card of cards || []) {
-        if (card.game !== 'mtg') continue;
+        if (!canLookUp(card)) continue;
         const key = infoKey(card);
         const entry = cache[key];
         const fresh = entry && now - entry.at < (entry.missing ? MISSING_MS : FRESH_MS);
@@ -97,16 +111,36 @@ export function createCardInfo({ storage, fetchFn, nowMs = Date.now, onChange = 
       if (list.length === 0) return Promise.resolve(false);
       if (pending) return pending.then(() => service.load(cards));
       pending = (async () => {
-        const rows = list.map(([, card]) => ({ name: card.name, setCode: card.set || '', setName: '', number: card.number || '', binderId: card.uid || '', scryfallId: '' }));
-        let found = new Map();
-        try {
-          found = await matchMagicRows(rows, { fetchFn, convert: infoFromScryfall });
-        } catch (e) { /* offline: nothing learnt */ }
-        if (found.size === 0 && list.length > 0) return false;  // (a failed look-up must not mark cards as not found)
-        const at = nowMs();
-        list.forEach(([key], i) => {
-          cache[key] = found.has(i) ? { ...found.get(i), at } : { missing: true, at };
-        });
+        let learnt = false;
+        // Magic: by id, set and number, or name and set (importMatch.js asks Scryfall)
+        const magic = list.filter(([, card]) => card.game === 'mtg');
+        if (magic.length) {
+          const rows = magic.map(([, card]) => ({ name: card.name, setCode: card.set || '', setName: '', number: card.number || '', binderId: card.uid || '', scryfallId: '' }));
+          let found = new Map();
+          try {
+            found = await matchMagicRows(rows, { fetchFn, convert: infoFromScryfall });
+          } catch (e) { /* offline: nothing learnt */ }
+          if (found.size > 0) {   // (a failed look-up must not mark cards as not found)
+            const at = nowMs();
+            magic.forEach(([key], i) => {
+              cache[key] = found.has(i) ? { ...found.get(i), at } : { missing: true, at };
+            });
+            learnt = true;
+          }
+        }
+        // the other games: one request per site, only their card type
+        for (const game of Object.keys(TYPE_LOOKUPS)) {
+          const group = list.filter(([, card]) => card.game === game);
+          if (!group.length) continue;
+          let found;
+          try {
+            found = await TYPE_LOOKUPS[game](fetchFn, group.map(([key, card]) => ({ key, uid: card.uid })));
+          } catch (e) { continue; }   // the site could not be asked: nothing is marked as not found
+          const at = nowMs();
+          for (const [key] of group) cache[key] = found.has(key) ? { ...found.get(key), at } : { missing: true, at };
+          learnt = true;
+        }
+        if (!learnt) return false;
         save();
         onChange();
         return true;
