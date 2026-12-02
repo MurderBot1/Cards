@@ -1117,8 +1117,7 @@ svg {
     border-right: 1px solid var(--border);
   }
   .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 22px; }
-  .brand-mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
-  .brand-mark svg { width: 20px; height: 20px; stroke-width: 2; }
+  .brand-mark { width: 34px; height: 34px; object-fit: contain; }
   .brand-name { font-size: var(--text-md); font-weight: 700; letter-spacing: -0.02em; }
   .tab-indicator { display: none; }
   .tab-btn {
