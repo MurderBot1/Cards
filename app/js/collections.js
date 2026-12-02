@@ -588,10 +588,15 @@ function renderCardList(filter) {
   const isDeckList = kindOf(activeCollection) === 'deck';
   const totals = isDeckList ? deckTotals(activeCollection.cards) : null;
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
-  els.detailCount.textContent = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  const formatText = isDeckList && deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · ` : '';
+  els.detailCount.textContent = `${formatText}${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
-  if (isDeckList) els.deckFormatBtn.textContent = deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · change` : 'Set the game and format';
+  if (isDeckList) {
+    const label = deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · change the game and format` : 'Set the game and format';
+    els.deckFormatBtn.title = label;
+    els.deckFormatBtn.setAttribute('aria-label', label);
+  }
   updateCurve();
   updateLegality();
   els.cardList.innerHTML = '';
@@ -695,6 +700,7 @@ const deckWithMagic = () => {
 function updateCurve() {
   const show = deckWithMagic();
   els.curveBox.classList.toggle('hidden', !show);
+  els.curveToggle.classList.toggle('hidden', !show);
   if (!show) return;
   els.curvePanel.classList.toggle('hidden', !isOpen(els.curveToggle));
   if (!isOpen(els.curveToggle)) return;
@@ -720,6 +726,7 @@ els.legalFormat.value = legalFormatKey;
 function updateLegality() {
   const show = deckWithMagic();
   els.legalBox.classList.toggle('hidden', !show);
+  els.legalToggle.classList.toggle('hidden', !show);
   if (!show) return;
   const open = isOpen(els.legalToggle);
   els.legalPanel.classList.toggle('hidden', !open);
