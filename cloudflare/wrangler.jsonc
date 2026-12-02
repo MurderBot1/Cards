@@ -17,5 +17,16 @@
       // The ID shown on the database's page in the Cloudflare dashboard (Workers & Pages > D1 > binder-accounts).
       "database_id": "01386511-6c9f-4458-975b-ff4edb2f1096"
     }
-  ]
+  ],
+  // Builds of branches other than main run `npx wrangler preview`, which needs this block (without it the build fails with "missing a
+  // `previews` block"). A preview uses the database below: it is the live one, so a preview of unreviewed code can read and change
+  // real accounts and orders. For a separate test database run `npx wrangler d1 create binder-previews` and put its id here instead.
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "01386511-6c9f-4458-975b-ff4edb2f1096"
+      }
+    ]
+  }
 }
