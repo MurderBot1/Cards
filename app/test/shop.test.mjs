@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as workerInput from '../../cloudflare/src/shopInput.js';
 import { escapeHtml, usd } from '../js/dom.js';
-import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, sellerNextStep, trackingText } from '../js/orderText.js';
+import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, statusTone, sellerNextStep, trackingText } from '../js/orderText.js';
 import { sellerStatus } from '../js/sellerProfile.js';
 import * as appInput from '../js/shopInput.js';
 
@@ -143,4 +143,15 @@ test('a reserved tab is sent to the page, or the fallback is used when there is 
   abandonTab({ closed: false, close: () => { closed++; } });
   abandonTab(null);
   assert.equal(closed, 1);
+});
+
+test('statusTone picks the pill colour and progressSteps links filled steps', () => {
+  const g = (o) => ({ status: 'awaiting_shipment', ...o });
+  assert.equal(statusTone(g()), 'wait');
+  assert.equal(statusTone(g({ status: 'shipped' })), 'go');
+  assert.equal(statusTone(g({ status: 'paid_out' })), 'done');
+  assert.equal(statusTone(g({ status: 'refunded' })), 'bad');
+  assert.equal(statusTone(g({ status: 'shipped', hold: true })), 'hold');
+  assert.deepEqual(progressSteps(g({ status: 'shipped' })).map((s) => s.linked), [true, false, false]);
+  assert.deepEqual(progressSteps(g({ status: 'delivered' })).map((s) => s.linked), [true, true, false]);
 });

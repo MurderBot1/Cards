@@ -41,16 +41,20 @@ export function trackingText(group) {
   return TRACKING[group.trackingStatus] || TRACKING.UNKNOWN;
 }
 
-/** The four steps of an order for a progress strip: [{ label, done }]. */
+/** The colour family of a status pill: 'wait' (nothing has happened yet), 'go' (on its way), 'done', 'bad' (refunded or cancelled) or 'hold'. */
+export function statusTone(group) {
+  if (group.hold && (group.status === 'shipped' || group.status === 'delivered')) return 'hold';
+  return { awaiting_shipment: 'wait', shipped: 'go', delivered: 'done', paid_out: 'done', refunded: 'bad', cancelled: 'bad' }[group.status] || 'wait';
+}
+
+/** The steps of an order for a progress strip: [{ label, done, linked }], `linked` when the line to the next step is filled too. */
 export function progressSteps(group) {
   const rank = { awaiting_shipment: 1, shipped: 2, delivered: 3, paid_out: 3 }[group.status];
   if (rank === undefined) return [];   // refunded or cancelled: no progress to show
-  return [
-    { label: 'Paid', done: rank >= 1 },
-    { label: 'Shipped', done: rank >= 2 },
-    { label: 'Delivered', done: rank >= 3 },
-  ];
+  const steps = [{ label: 'Paid', done: rank >= 1 }, { label: 'Shipped', done: rank >= 2 }, { label: 'Delivered', done: rank >= 3 }];
+  return steps.map((step, i) => ({ ...step, linked: step.done && !!steps[i + 1] && steps[i + 1].done }));
 }
+
 
 /** The overall words for an order. */
 export function orderStatusText(order) {
