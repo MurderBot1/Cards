@@ -513,6 +513,7 @@ test('address suggestions: signed in only, US street addresses with state codes,
     return { ok: true, status: 200, json: async () => ({ features: [
       feature({ countrycode: 'US', housenumber: '1932', street: 'Market Street', city: 'San Francisco', state: 'California', postcode: '94102' }),
       feature({ countrycode: 'US', housenumber: '1932', street: 'Market Street', city: 'San Francisco', state: 'California', postcode: '94102' }),
+      feature({ countrycode: 'US', name: 'The White House', housenumber: '1600', street: 'Pennsylvania Avenue Northwest', city: 'Washington', state: 'District of Columbia', postcode: '20500' }),
       feature({ countrycode: 'CA', housenumber: '1932', street: 'Market Street', city: 'Toronto', state: 'Ontario', postcode: 'M5V' }),
       feature({ countrycode: 'US', name: 'A park', city: 'Austin', state: 'Texas' }),
       feature({ countrycode: 'US', street: 'Lamar Boulevard', city: 'Austin', state: 'Texas', postcode: '78701' }),
@@ -524,9 +525,14 @@ test('address suggestions: signed in only, US street addresses with state codes,
   const found = (await shop.call('GET', '/api/shop/address/suggest?q=1932+market')).data.results;
   assert.deepEqual(found, [
     { line1: '1932 Market Street', city: 'San Francisco', region: 'CA', postal: '94102', country: 'US' },
+    { line1: '1600 Pennsylvania Avenue Northwest', city: 'Washington', region: 'DC', postal: '20500', country: 'US', place: 'The White House' },
     { line1: 'Lamar Boulevard', city: 'Austin', region: 'TX', postal: '78701', country: 'US' },
-  ], 'US only, no repeats, nothing without a street');
+  ], 'US only, no repeats, nothing without a street, a place name when there is one');
   assert.match(asked[0], /^https:\/\/photon\.komoot\.io\/api\/\?/);
   globalThis.fetch = async () => { throw new Error('down'); };
-  assert.deepEqual((await shop.call('GET', '/api/shop/address/suggest?q=1932+market')).data.results, []);
+  const down = (await shop.call('GET', '/api/shop/address/suggest?q=1932+market')).data;
+  assert.deepEqual([down.results, down.unavailable], [[], true], 'the page is told the lookup is down');
+  globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) });
+  assert.equal((await shop.call('GET', '/api/shop/address/suggest?q=1932+market')).data.unavailable, true, 'also when it refuses');
+  assert.equal((await shop.call('GET', '/api/shop/address/suggest?q=19')).data.unavailable, undefined, 'a short search is not an outage');
 });
