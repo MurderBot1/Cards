@@ -4,6 +4,7 @@
  * (a link to the carrier's page); and, for a seller, what they have sold, with what to do next (buy a label through Binder, or type
  * in the tracking number of a parcel they posted themselves). Money is held until a parcel is delivered, then paid to the seller.
  */
+import { openReviewSheet, starsText } from './reviewsView.js';
 import { artHtml, escapeHtml, usd } from './dom.js';
 import { openLink } from './links.js';
 import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, sellerNextStep, statusTone, trackingText } from './orderText.js';
@@ -52,6 +53,8 @@ function orderHtml(o) {
       <div class="order-actions">
         ${g.canConfirm ? '<button class="btn btn-secondary btn-small" type="button" data-act="received">I received it</button>' : ''}
         ${g.canCancel ? '<button class="btn btn-secondary btn-small" type="button" data-act="cancel">Cancel &amp; refund</button>' : ''}
+        ${g.canReview ? '<button class="btn btn-secondary btn-small" type="button" data-act="review">Review the seller</button>' : ''}
+        ${g.review ? `<span class="setting-hint">Your review: <span aria-label="${g.review.rating} out of 5">${starsText(g.review.rating)}</span></span>` : ''}
       </div>
     </section>`).join('');
   return `
@@ -159,6 +162,11 @@ async function onClick(e) {
   const act = button.dataset.act;
   const groupId = (button.closest('[data-gid]') || {}).dataset && button.closest('[data-gid]').dataset.gid;
   if (act === 'retry') { refreshOrders(); return; }
+  if (act === 'review') {
+    const seller = (button.closest('.order-group').querySelector('.order-seller strong') || {}).textContent || 'the seller';
+    openReviewSheet({ groupId, seller, onDone: refreshOrders });
+    return;
+  }
   if (act === 'track' || act === 'label') { openLink(button.dataset.url); return; }
   if (act === 'add-tracking') { openTrackingSheet(groupId); return; }
   const confirm = { cancel: 'Tap again to cancel & refund', refund: 'Tap again to refund the buyer' }[act];

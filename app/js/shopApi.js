@@ -27,6 +27,9 @@ export const shopApi = {
   myListings: () => get('/shop/listings/mine'),
   saveListing: (listing) => post('/shop/listing', listing),
   removeListing: (id) => post('/shop/listing/remove', { id }),
+  // reviews
+  review: (groupId, rating, comment) => post('/shop/review', { groupId, rating, comment }),
+  sellerReviews: (seller, offset) => get(`/shop/seller/reviews${qs({ seller, offset })}`),
   // the cart
   cart: () => get('/shop/cart'),
   setCart: (listingId, qty) => post('/shop/cart/set', { listingId, qty }),
