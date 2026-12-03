@@ -1897,3 +1897,6 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+
+/* a card in a language other than English, in a list row */
+.lang-badge { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: 0.7em; color: var(--text-dim); white-space: nowrap; }
