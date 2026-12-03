@@ -59,6 +59,7 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 53 | Deck tiles name their format | [#143](https://github.com/MurderBot1/Cards/pull/143) | A deck's tile reads "Modern · 60 cards" instead of just the count. Edits the same tile-meta line as #112 (copies on tiles), so a small merge conflict. |
 | 54 | Note on a list | [#144](https://github.com/MurderBot1/Cards/pull/144) | ⋯ menu > Add a note: a private note (500 characters) per list shown under the count. Device-only (localStorage), NOT synced to other devices or the account; a synced version would need store changes in webstore.js, the Worker and the native store. Shares the ⋯ menu with several others. |
 | 55 | Binders' total worth | [#145](https://github.com/MurderBot1/Cards/pull/145) | The list count on the Collection tab reads "5 lists · binders worth $123.45". Counts binders only (decks repeat cards, wishlists are not owned); needs known prices. |
+| 56 | Zoom the card picture | [#146](https://github.com/MurderBot1/Cards/pull/146) | Tap the picture in a card's sheet to see it large on a dark backdrop; tap or Escape puts it away (Escape leaves the sheet open). Mostly independent of the other card-sheet features. |
 
 ## Merge notes (trial merge, 2026-12-03)
 
