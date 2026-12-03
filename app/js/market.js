@@ -27,6 +27,7 @@ let prices = {};         // catalog id -> { fromCents, count, quantity }; a card
 let loaded = 0;          // how much the source (search or feed) has given so far
 let exhausted = false;
 let loading = false;
+let failed = '';         // why the last load failed (shown with a Retry button when nothing is on screen)
 let token = 0;           // bumped by every new search, so a slow answer to an old one is dropped
 let sentinel = null;
 let observer = null;
@@ -63,9 +64,11 @@ function render() {
   els.heading.textContent = query ? `Results for “${query}”` : 'Just listed';
   els.heading.classList.toggle('hidden', results.length === 0);
   const none = results.length === 0 && !loading;
+  const broken = none && !!failed;
   els.empty.classList.toggle('hidden', !none);
-  els.emptyTitle.textContent = query ? 'No cards found' : 'Nothing for sale yet';
-  els.emptyText.textContent = query ? 'Try another name.' : 'Search for a card to see who sells it.';
+  els.retry.classList.toggle('hidden', !broken);
+  els.emptyTitle.textContent = broken ? "Couldn't load the market" : query ? 'No cards found' : 'Nothing for sale yet';
+  els.emptyText.textContent = broken ? failed : query ? 'Try another name.' : 'Search for a card to see who sells it.';
   watchEnd();
 }
 
@@ -86,6 +89,7 @@ async function load(reset) {
     loaded = 0;
     exhausted = false;
     loading = false;
+    failed = '';
     cross = query ? createCrossSearch((g, q, o) => api.searchCards(g, q, o), query) : null;
     rendered = 0;
   }
@@ -114,7 +118,7 @@ async function load(reset) {
     if (mine === token) {
       loading = false;
       exhausted = true;
-      if (!results.length) showToast(err.message || "Couldn't load the market", 3500);
+      failed = err.offline ? "You're offline" : err.message || "Couldn't load the market";
       render();
     }
     return;
@@ -190,13 +194,22 @@ async function openOffers(card) {
     }
   };
   drawActions();
-  try {
-    offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
-    draw();
-  } catch (err) {
-    list.setAttribute('aria-busy', 'false');
-    list.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(err.message || "Couldn't load the offers")}</p>`;
-  }
+  const loadOffers = async () => {
+    try {
+      offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
+      draw();
+    } catch (err) {
+      list.setAttribute('aria-busy', 'false');
+      const why = err.offline ? "You're offline" : err.message || "Couldn't load the offers";
+      list.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(why)}</p><button class="btn btn-secondary" type="button" data-role="retry-offers">Try again</button>`;
+      list.querySelector('[data-role="retry-offers"]').addEventListener('click', () => {
+        list.setAttribute('aria-busy', 'true');
+        list.innerHTML = offerSkeleton() + offerSkeleton();
+        loadOffers();
+      });
+    }
+  };
+  loadOffers();
   sheet.body.addEventListener('click', async (e) => {
     const button = e.target.closest('[data-act]');
     if (!button) return;
@@ -239,7 +252,7 @@ function updateSellButton() {
 export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
-    empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
+    empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
   let timer = null;
@@ -259,6 +272,9 @@ export function initMarket() {
     const item = e.target.closest('.market-item');
     if (item) openOffers(results[Number(item.dataset.index)]);
   });
+  const retry = () => { if (failed && !results.length) load(true); };
+  els.retry.addEventListener('click', retry);
+  window.addEventListener('binder:retry', retry);
   els.sell.addEventListener('click', () => openListingEditor({ onSaved: () => load(true) }));
   window.addEventListener('binder:seller', updateSellButton);
   updateSellButton();

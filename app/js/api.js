@@ -131,6 +131,11 @@ function webRequest(path, options) {
 // account service (Cloudflare Pages, see /cloudflare). The app talks to it directly rather than through the local
 // backend, and authenticates with a session token in an Authorization header.
 // ---------------------------------------------------------------
+// tells offline.js whether a request to the service got through
+function announceNetwork(ok) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('binder:network', { detail: { ok } }));
+}
+
 export async function accountRequest(path, { method = 'POST', body, token } = {}) {
   if (!AUTH_URL) throw new Error("Accounts aren't set up yet");
   const headers = {};
@@ -142,8 +147,10 @@ export async function accountRequest(path, { method = 'POST', body, token } = {}
   } catch (e) {
     const err = new Error("Can't reach the account service \u2014 check your connection");
     err.offline = true;
+    announceNetwork(false);
     throw err;
   }
+  announceNetwork(true);
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const err = new Error((data && data.error) || `Account service error (${res.status})`);

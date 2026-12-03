@@ -14,6 +14,7 @@ import { IS_WEB } from './env.js';
 import { initCurrencySetting } from './currency.js';
 import { initShop, refreshShop } from './shop.js';
 import { initMarket, refreshMarket } from './market.js';
+import { initOffline } from './offline.js';
 import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
 import { initPayment } from './paymentView.js';
@@ -138,6 +139,7 @@ async function boot() {
       setHeader(title, '');
     },
   });
+  initOffline();
   initShop();
   initOrders();
   initPayment();

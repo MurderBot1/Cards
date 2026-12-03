@@ -91,7 +91,7 @@ function draw() {
   if (!root) return;
   if (!getSession()) { root.innerHTML = '<p class="setting-hint">Sign in to see your orders.</p>'; return; }
   if (state === 'loading' && !orders.length && !sales.length) { root.innerHTML = '<div class="skeleton cart-skel"></div><div class="skeleton cart-skel"></div>'; return; }
-  if (state === 'error') { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(errorText)}</p>`; return; }
+  if (state === 'error') { root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(errorText)}</p><button class="btn btn-secondary" type="button" data-act="retry">Try again</button>`; return; }
   const bought = orders.length
     ? orders.map(orderHtml).join('')
     : '<p class="setting-hint">No orders yet.</p>';
@@ -158,6 +158,7 @@ async function onClick(e) {
   if (!button) return;
   const act = button.dataset.act;
   const groupId = (button.closest('[data-gid]') || {}).dataset && button.closest('[data-gid]').dataset.gid;
+  if (act === 'retry') { refreshOrders(); return; }
   if (act === 'track' || act === 'label') { openLink(button.dataset.url); return; }
   if (act === 'add-tracking') { openTrackingSheet(groupId); return; }
   const confirm = { cancel: 'Tap again to cancel & refund', refund: 'Tap again to refund the buyer' }[act];
@@ -192,6 +193,7 @@ export function initOrders() {
   root = document.getElementById('orders-root');
   if (!root) return;
   root.addEventListener('click', onClick);
+  window.addEventListener('binder:retry', () => { if (state === 'error') refreshOrders(); });
   window.addEventListener('binder:session', () => { orders = []; sales = []; draw(); });
   window.addEventListener('binder:settings-open', (e) => { if (e.detail === 'orders') refreshOrders(); });
   // coming back to the app (from the browser, after paying or shipping) while the orders are on screen
