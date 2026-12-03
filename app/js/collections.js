@@ -47,11 +47,22 @@ const CONDITION_ABBR = {
 let collections = [];
 // which kind of list the Collection tab is showing (collections, decks, tradelist or wishlist), kept between launches
 const KIND_KEY = 'binder_list_kind';
-let activeKind = DEFAULT_KIND;
+let activeKind = DEFAULT_KIND;   // the section last used: what "New", and importing from a file, make
+// which sections are open (each kind of list is a section that folds away), kept between launches
+const OPEN_KEY = 'binder_list_open';
+let openKinds = ['collection', 'deck'];
 try {
   const saved = localStorage.getItem(KIND_KEY);
   if (KINDS.includes(saved)) activeKind = saved;
-} catch (e) { /* no storage: start on collections */ }
+  const open = JSON.parse(localStorage.getItem(OPEN_KEY) || 'null');
+  if (Array.isArray(open)) openKinds = open.filter((k) => KINDS.includes(k));
+} catch (e) { /* no storage: start with collections and decks open */ }
+function rememberSections() {
+  try {
+    localStorage.setItem(KIND_KEY, activeKind);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(openKinds));
+  } catch (e) { /* not remembered */ }
+}
 let activeCollection = null;
 let mediaStream = null;
 let onNavigate = null; // callback set by app.js to update header/tab chrome
@@ -62,10 +73,6 @@ let detailCard = null; // card currently shown in the lightbox
 
 const els = {
   grid: document.getElementById('collection-grid'),
-  emptyList: document.getElementById('collection-empty'),
-  emptyListTitle: document.getElementById('collection-empty-title'),
-  emptyListText: document.getElementById('collection-empty-text'),
-  kindTabs: document.getElementById('list-kind-tabs'),
   detailEmptyTitle: document.getElementById('collection-detail-empty-title'),
   detailEmptyText: document.getElementById('collection-detail-empty-text'),
   newTitle: document.getElementById('new-collection-title'),
@@ -241,17 +248,47 @@ function coverImages(cards) {
 }
 
 function renderCollectionGrid() {
-  const shown = listsOfKind(collections, activeKind);
-  const words = kindWords(activeKind);
   els.grid.innerHTML = '';
-  setSegmentedValue(els.kindTabs, activeKind);
-  els.emptyList.classList.toggle('hidden', shown.length > 0);
-  els.emptyListTitle.textContent = words.emptyTitle;
-  els.emptyListText.textContent = words.emptyText;
-  els.countLabel.textContent = listCountText(activeKind, shown.length);
-
-  const enter = gridEnter;   // the tiles rise in when the list is first shown, not each time something about them changes
+  els.countLabel.textContent = `${collections.length} list${collections.length === 1 ? '' : 's'}`;
+  const enter = gridEnter;   // the tiles rise in when the lists are first shown, not each time something about them changes
   gridEnter = false;
+  for (const kind of KINDS) els.grid.appendChild(kindSection(kind, enter));
+}
+
+// One section of the Collection tab: a header that opens and closes it, and the lists of that kind inside.
+function kindSection(kind, enter) {
+  const shown = listsOfKind(collections, kind);
+  const words = kindWords(kind);
+  const open = openKinds.includes(kind);
+  const section = document.createElement('section');
+  section.className = `list-section${open ? ' is-open' : ''}`;
+  section.dataset.kind = kind;
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'list-section-head';
+  head.id = `list-section-${kind}`;
+  head.setAttribute('aria-expanded', open ? 'true' : 'false');
+  head.setAttribute('aria-controls', `list-section-body-${kind}`);
+  head.innerHTML = `<svg class="list-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+    <span class="list-section-name">${escapeHtml(words.tab)}</span>
+    <span class="list-section-count">${escapeHtml(listCountText(kind, shown.length))}</span>`;
+  head.addEventListener('click', () => {
+    const nowOpen = !openKinds.includes(kind);
+    openKinds = nowOpen ? [...openKinds, kind] : openKinds.filter((k) => k !== kind);
+    if (nowOpen) activeKind = kind;
+    rememberSections();
+    section.classList.toggle('is-open', nowOpen);
+    head.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+    body.hidden = !nowOpen;
+  });
+  const body = document.createElement('div');
+  body.className = 'list-section-body collection-grid';
+  body.id = `list-section-body-${kind}`;
+  body.setAttribute('role', 'region');
+  body.setAttribute('aria-labelledby', head.id);
+  body.hidden = !open;
+  section.append(head, body);
+
   shown.forEach((c, index) => {
     const covers = coverImages(c.cards);
     const game = GAMES.find((g) => c.cards.some((card) => card.game === g)) || '';
@@ -273,7 +310,7 @@ function renderCollectionGrid() {
         <span class="tile-meta">${escapeHtml(count)}</span>
         ${progress}
       </span>`;
-    btn.addEventListener('click', () => openCollection(c.id));
+    btn.addEventListener('click', () => { activeKind = kind; openCollection(c.id); });
     const wrap = document.createElement('div');
     wrap.className = 'collection-tile';
     const edit = document.createElement('button');
@@ -282,18 +319,21 @@ function renderCollectionGrid() {
     edit.setAttribute('aria-label', `Rename ${c.name}`);
     edit.title = 'Rename';
     edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
-    edit.addEventListener('click', () => openRename(c));
+    edit.addEventListener('click', () => { activeKind = kind; openRename(c); });
     wrap.append(btn, edit);
-    els.grid.appendChild(wrap);
+    body.appendChild(wrap);
   });
 
-  if (atListLimit(activeKind, shown.length)) return;  // no "New" tile when no more can be made
-  const addBtn = document.createElement('button');
-  addBtn.type = 'button';
-  addBtn.className = 'collection-card collection-card--new';
-  addBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New ${words.singular}</span>`;
-  addBtn.addEventListener('click', () => openNewCollectionModal());
-  els.grid.appendChild(addBtn);
+  if (!atListLimit(kind, shown.length)) {   // no "New" tile when no more can be made
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'collection-card collection-card--new';
+    addBtn.innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New ${words.singular}</span>`;
+    // the tradelist and the wishlist are one list each: this makes it (quietly) and opens it
+    addBtn.addEventListener('click', () => { activeKind = kind; rememberSections(); if (isSingleList(kind)) openSingleList(kind); else openNewCollectionModal(); });
+    body.appendChild(addBtn);
+  }
+  return section;
 }
 
 async function refreshCollections() {
@@ -1483,17 +1523,7 @@ function setSegmentedValue(group, value) {
   });
 }
 
-els.kindTabs.querySelectorAll('button').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    activeKind = btn.dataset.value;
-    try { localStorage.setItem(KIND_KEY, activeKind); } catch (e) { /* not remembered */ }
-    gridEnter = true;
-    renderCollectionGrid();
-    if (isSingleList(activeKind)) await openSingleList(activeKind);
-  });
-});
-
-// The wishlist and the tradelist are one list each, so their tab opens that list rather than offering to make one.
+// The wishlist and the tradelist are one list each, so "New" in their section opens that list rather than asking for a name.
 // It is made quietly the first time (with the kind's own name as its id, so two devices that each make theirs before
 // syncing end up with one list). When there are several from before the limit existed, the oldest opens.
 let openingSingle = false;
@@ -1507,7 +1537,7 @@ async function openSingleList(kind) {
       if (!collections.some((c) => c.id === list.id)) collections.push(list);
       renderCollectionGrid();
     }
-    if (activeKind === kind) await openCollection(list.id);  // (not if another tab was tapped meanwhile)
+    await openCollection(list.id);
   } catch (err) {
     showToast(err.message || `Could not open the ${kindWords(kind).singular}`, 3500);
   } finally {
