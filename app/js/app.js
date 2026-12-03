@@ -15,6 +15,7 @@ import { initCurrencySetting } from './currency.js';
 import { initShop, refreshShop } from './shop.js';
 import { initMarket, refreshMarket } from './market.js';
 import { initOffline } from './offline.js';
+import { initA11y } from './a11y.js';
 import { initShortcuts } from './shortcuts.js';
 import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
@@ -141,6 +142,7 @@ async function boot() {
     },
   });
   initOffline();
+  initA11y();
   initShortcuts();
   initShop();
   initOrders();

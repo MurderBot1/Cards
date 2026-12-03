@@ -6,7 +6,7 @@ import { cleanPhone } from './sellerInput.js';
 export const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
 export const MAX_PRICE_CENTS = 1000000;   // $10,000 a card
 export const MAX_QUANTITY = 999;
-export const MAX_ACTIVE_LISTINGS = 500;
+export const MAX_ACTIVE_LISTINGS = 1000;
 export const MAX_CART_LINES = 100;
 export const SHIP_TO_COUNTRIES = ['US'];  // shipping labels and rates are US-domestic for now
 
