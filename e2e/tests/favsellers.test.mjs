@@ -22,7 +22,7 @@ test('a starred seller comes first in the offers, and the star is kept', async (
   const page = await openPage(app, { routes });
   await page.waitForSelector('.market-name');
   await page.click('.market-item');
-  await page.waitForSelector('.offer');
+  await page.waitForSelector('.offer:not(.offer--skel)');
   const sellers = () => page.locator('.offer .offer-seller').allTextContents();
   assert.deepEqual(await sellers(), ['Cheapo', 'Mid', 'Pricey']);
   await page.locator('.offer:has-text("Pricey") [data-act="fav"]').click();
@@ -31,7 +31,7 @@ test('a starred seller comes first in the offers, and the star is kept', async (
   await page.reload({ waitUntil: 'load' });
   await page.waitForSelector('.market-name');
   await page.click('.market-item');
-  await page.waitForSelector('.offer');
+  await page.waitForSelector('.offer:not(.offer--skel)');
   assert.deepEqual(await sellers(), ['Pricey', 'Cheapo', 'Mid'], 'still starred after a reload');
   assert.deepEqual(page.errors, []);
 });
