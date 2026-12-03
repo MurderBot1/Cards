@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { alsoIn, alsoInText } from './alsoIn.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -1201,6 +1202,11 @@ function openCardDetail(card) {
   const metaParts = [GAME_LABELS[card.game] || card.game, card.set, card.rarity].filter(Boolean);
   els.cardDetailMeta.textContent = metaParts.join(' · ');
   updateCardDetailPrice();
+  // "Also in: Burn × 4, Wishlist × 1": the other lists holding this card
+  const also = document.getElementById('card-detail-also');
+  const alsoText = alsoInText(alsoIn(card, collections, activeCollection ? activeCollection.id : ''));
+  also.textContent = alsoText;
+  also.classList.toggle('hidden', !alsoText);
   setSegmentedValue(els.cardDetailCondition, card.condition || DEFAULT_CONDITION);
   els.cardDetailQty.textContent = card.quantity;
   showCardDetailOwned(card);
