@@ -51,6 +51,18 @@
               <svg viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
             </button>
           </div>
+          <div class="filter-row" id="market-filters" role="group" aria-label="Filter the results">
+            <button class="filter-chip is-on" type="button" data-game="">All games</button>
+            <button class="filter-chip" type="button" data-game="mtg">Magic</button>
+            <button class="filter-chip" type="button" data-game="pokemon">Pok&eacute;mon</button>
+            <button class="filter-chip" type="button" data-game="yugioh">Yu-Gi-Oh!</button>
+            <span class="filter-sep" aria-hidden="true"></span>
+            <button class="filter-chip" type="button" id="market-forsale" aria-pressed="false">For sale</button>
+            <label class="filter-sort"><span class="sr-only">Sort by</span>
+              <select id="market-sort"><option value="best">Best match</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="name">Name A to Z</option></select>
+            </label>
+            <button class="link-btn hidden" type="button" id="market-clearfilters">Clear</button>
+          </div>
         </div>
         <p class="market-heading" id="market-heading">Just listed</p>
         <div class="market-list market-grid" id="market-list"></div>
@@ -107,6 +119,8 @@
             <div class="more-menu hidden" id="more-menu" role="menu">
               <button class="more-item" id="import-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Import cards</span></button>
               <button class="more-item" id="export-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export as CSV</span></button>
+              <button class="more-item" id="export-moxfield-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export for Moxfield</span></button>
+              <button class="more-item" id="export-archidekt-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export for Archidekt</span></button>
               <button class="more-item" id="share-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><span>Share with a link</span></button>
               <button class="more-item more-item--danger" id="delete-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Delete</span></button>
             </div>
@@ -115,7 +129,7 @@
         <div class="deck-tools">
           <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Mana curve" title="Mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
         </div>
         <div class="filter-panel hidden" id="filter-panel">
@@ -405,11 +419,12 @@
       </div>
     </div>
     <p class="field-hint" id="import-summary"></p>
+    <div class="import-preview hidden" id="import-preview" aria-live="polite"></div>
     <p class="field-hint field-hint--error hidden" id="import-error"></p>
     <progress class="setup-bar hidden" id="import-bar" max="1" value="0"></progress>
     <div class="sheet-actions">
       <button class="btn btn-secondary" id="import-cancel">Cancel</button>
-      <button class="btn btn-primary" id="import-go" disabled>Import</button>
+      <button class="btn btn-primary" id="import-go" disabled>Preview</button>
     </div>
   </div>
 </div>

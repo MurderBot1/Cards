@@ -27,6 +27,8 @@ import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } fro
 import { makeQuantityEditable } from './qtyEdit.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
+import { deckStats } from './deckStats.js';
+import { deckStatsHtml } from './deckStatsView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
 import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limitsOf, listCountText, listsOfKind } from './listKinds.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
@@ -749,7 +751,10 @@ function updateCurve() {
   els.curvePanel.classList.toggle('hidden', !isOpen(els.curveToggle));
   if (!isOpen(els.curveToggle)) return;
   askCardInfo();
-  els.curvePanel.innerHTML = curveHtml(manaCurve(activeCollection.cards.filter((c) => c.board !== 'side' && c.board !== 'maybe'), (card) => cardInfo.get(card)), { loading: infoLoading });
+  const info = (card) => cardInfo.get(card);
+  const mainDeck = activeCollection.cards.filter((c) => c.board !== 'side' && c.board !== 'maybe');   // the sideboard and maybeboard are not part of the stats
+  const stats = deckStats(mainDeck, info, pricesEnabled() ? collectionValue(mainDeck) : null);
+  els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(mainDeck, info), { loading: infoLoading });
 }
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
