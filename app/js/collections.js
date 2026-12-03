@@ -32,6 +32,7 @@ import { deckStats } from './deckStats.js';
 import { deckStatsHtml } from './deckStatsView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
 import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limitsOf, listCountText, listsOfKind } from './listKinds.js';
+import { loadListSorts, saveListSorts, withListSort } from './listSorts.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
 
 const GAME_LABELS = { mtg: 'Magic: The Gathering', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
@@ -669,6 +670,7 @@ export async function openCollection(id) {
   els.detailEmptyText.textContent = words.listEmptyText;
   els.detailSearch.value = '';
   resetFilters();
+  cardFilter.sort = loadListSorts(SORTS.map((x) => x.value))[activeCollection.id] || '';   // the order this list was left in
   els.curveToggle.setAttribute('aria-expanded', 'false');
   els.legalToggle.setAttribute('aria-expanded', 'false');
   els.missingToggle.setAttribute('aria-expanded', 'false');
@@ -1149,6 +1151,13 @@ function updateFilterControls() {
   els.filterClear.disabled = !isCustomView(cardFilter) && els.filterMin.value === '' && els.filterMax.value === '';
 }
 
+// keeps this list's card order for next time (only the order: filters start fresh each time a list opens)
+function rememberSort() {
+  if (!activeCollection) return;
+  const allowed = SORTS.map((x) => x.value);
+  saveListSorts(withListSort(loadListSorts(allowed), activeCollection.id, cardFilter.sort));
+}
+
 function readFilterControls() {
   cardFilter = {
     sort: els.filterSort.value,
@@ -1160,6 +1169,7 @@ function readFilterControls() {
     minPrice: els.filterMin.value,
     maxPrice: els.filterMax.value,
   };
+  rememberSort();
   renderCardList(els.detailSearch.value);
 }
 
@@ -1177,6 +1187,7 @@ els.filterClear.addEventListener('click', () => {
   els.filterMin.value = '';
   els.filterMax.value = '';
   cardFilter = emptyFilter();
+  rememberSort();
   renderCardList(els.detailSearch.value);
 });
 
