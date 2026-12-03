@@ -27,3 +27,4 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 21 | Copy the card name | [#111](https://github.com/MurderBot1/Cards/pull/111) | A "Copy card name" button in a card's detail sheet copies its name to the clipboard. |
 | 22 | Copies on list tiles | [#112](https://github.com/MurderBot1/Cards/pull/112) | A list tile says "2 cards · 4 copies" when some cards are held more than once (it only counted different cards before). |
 | 23 | Random card | [#113](https://github.com/MurderBot1/Cards/pull/113) | "Random card" in a list's ⋯ menu opens the sheet of a card picked by chance from the list. Adds a ⋯ menu item (shared with #94/#96/#97/#106/#107). |
+| 24 | Reset appearance | [#114](https://github.com/MurderBot1/Cards/pull/114) | A "Reset appearance" row in Settings > Appearance puts back the dark theme and medium text in one tap. |
