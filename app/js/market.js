@@ -32,6 +32,7 @@ let prices = {};         // catalog id -> { fromCents, count, quantity }; a card
 let loaded = 0;          // how much the source (search or feed) has given so far
 let exhausted = false;
 let loading = false;
+let failed = '';         // why the last load failed (shown with a Retry button when nothing is on screen)
 let token = 0;           // bumped by every new search, so a slow answer to an old one is dropped
 let sentinel = null;
 let observer = null;
@@ -78,9 +79,11 @@ function render() {
   els.heading.classList.toggle('hidden', shown.length === 0);
   const filteredOut = results.length > 0 && shown.length === 0;
   const none = shown.length === 0 && !loading && (results.length === 0 || exhausted);
+  const broken = none && results.length === 0 && !!failed;
   els.empty.classList.toggle('hidden', !none);
-  els.emptyTitle.textContent = filteredOut ? 'Nothing matches' : query ? 'No cards found' : 'Nothing for sale yet';
-  els.emptyText.textContent = filteredOut ? 'Try fewer filters.' : query ? 'Try another name.' : 'Search for a card to see who sells it.';
+  els.retry.classList.toggle('hidden', !broken);
+  els.emptyTitle.textContent = broken ? "Couldn't load the market" : filteredOut ? 'Nothing matches' : query ? 'No cards found' : 'Nothing for sale yet';
+  els.emptyText.textContent = broken ? failed : filteredOut ? 'Try fewer filters.' : query ? 'Try another name.' : 'Search for a card to see who sells it.';
   watchEnd();
 }
 
@@ -120,6 +123,7 @@ async function load(reset) {
     loaded = 0;
     exhausted = false;
     loading = false;
+    failed = '';
     cross = query ? createCrossSearch((g, q, o) => api.searchCards(g, q, o), query) : null;
     rendered = 0;
   }
@@ -148,7 +152,7 @@ async function load(reset) {
     if (mine === token) {
       loading = false;
       exhausted = true;
-      if (!results.length) showToast(err.message || "Couldn't load the market", 3500);
+      failed = err.offline ? "You're offline" : err.message || "Couldn't load the market";
       render();
     }
     return;
@@ -238,13 +242,22 @@ async function openOffers(card) {
     }
   };
   drawActions();
-  try {
-    offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
-    draw();
-  } catch (err) {
-    list.setAttribute('aria-busy', 'false');
-    list.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(err.message || "Couldn't load the offers")}</p>`;
-  }
+  const loadOffers = async () => {
+    try {
+      offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
+      draw();
+    } catch (err) {
+      list.setAttribute('aria-busy', 'false');
+      const why = err.offline ? "You're offline" : err.message || "Couldn't load the offers";
+      list.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(why)}</p><button class="btn btn-secondary" type="button" data-role="retry-offers">Try again</button>`;
+      list.querySelector('[data-role="retry-offers"]').addEventListener('click', () => {
+        list.setAttribute('aria-busy', 'true');
+        list.innerHTML = offerSkeleton() + offerSkeleton();
+        loadOffers();
+      });
+    }
+  };
+  loadOffers();
   sheet.body.addEventListener('click', async (e) => {
     const button = e.target.closest('[data-act]');
     if (!button) return;
@@ -298,7 +311,7 @@ export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
     filterRow: $('market-filters'), condition: $('market-condition'), foil: $('market-foil'), language: $('market-language'), min: $('market-min'), max: $('market-max'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
-    empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
+    empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
   let timer = null;
@@ -318,6 +331,9 @@ export function initMarket() {
     const item = e.target.closest('.market-item');
     if (item) openOffers(shown[Number(item.dataset.index)]);
   });
+  const retry = () => { if (failed && !results.length) load(true); };
+  els.retry.addEventListener('click', retry);
+  window.addEventListener('binder:retry', retry);
   // "Find in shop" from a deck: search the shop for that card
   window.addEventListener('binder:shop-search', (e) => {
     const text = String((e.detail && e.detail.query) || '').trim();

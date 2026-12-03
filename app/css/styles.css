@@ -1046,6 +1046,18 @@ svg {
 /* ===================================================================
    Toast
 =================================================================== */
+/* "You're offline" banner (offline.js) */
+.offline-banner {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 16px; font-size: var(--text-sm); font-weight: 600;
+  background: var(--surface-2, #2a2a33); color: var(--text, #fff); border-bottom: 1px solid var(--border, rgba(255,255,255,.15));
+}
+.offline-banner.hidden { display: none; }
+.offline-retry {
+  min-height: 32px; padding: 0 14px; border-radius: 999px; font: inherit; font-weight: 650; cursor: pointer;
+  background: transparent; color: inherit; border: 1px solid currentColor;
+}
 /* reporting and the admin's reports (reportsView.js) */
 .offer-report { font-size: var(--text-xs); margin-left: 4px; color: var(--text-dim); }
 .report-card { padding: 12px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
