@@ -12,7 +12,7 @@ import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
-import { gameName } from './dom.js';
+import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
@@ -922,11 +922,11 @@ function openCommanderPicker({ replace = false } = {}) {
     await choose(row);
     refreshPrices(activeCollection);
   };
-  const button = (text, meta, onClick) => {
+  const button = (text, meta, onClick, image) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'commander-pick-item';
-    b.innerHTML = `${escapeHtml(text)}${meta ? ` <span class="cart-line-meta">${escapeHtml(meta)}</span>` : ''}`;
+    b.innerHTML = `<span class="market-art commander-thumb">${artHtml(image, text)}</span><span class="commander-pick-text">${escapeHtml(text)}${meta ? ` <span class="cart-line-meta">${escapeHtml(meta)}</span>` : ''}</span>`;
     b.addEventListener('click', onClick);
     return b;
   };
@@ -942,7 +942,7 @@ function openCommanderPicker({ replace = false } = {}) {
     list.innerHTML = '';
     if (mine.length) {
       list.appendChild(heading('In this deck'));
-      mine.slice(0, 30).forEach((card) => list.appendChild(button(card.name, card.set || '', () => choose(card))));
+      mine.slice(0, 30).forEach((card) => list.appendChild(button(card.name, card.set || '', () => choose(card), card.image)));
     }
     if (needle.length < 2) {
       if (!mine.length) list.appendChild(Object.assign(document.createElement('p'), { className: 'setting-hint', textContent: 'Type a card name.' }));
@@ -959,7 +959,7 @@ function openCommanderPicker({ replace = false } = {}) {
     wait.remove();
     if (found.length) {
       list.appendChild(heading('All cards'));
-      found.forEach((result) => list.appendChild(button(result.name, [result.set, result.rarity].filter(Boolean).join(' · '), () => chooseFromCatalog(result))));
+      found.forEach((result) => list.appendChild(button(result.name, [result.set, result.rarity].filter(Boolean).join(' · '), () => chooseFromCatalog(result), result.image)));
     } else if (!mine.length) {
       list.appendChild(Object.assign(document.createElement('p'), { className: 'setting-hint', textContent: 'No card matches.' }));
     }

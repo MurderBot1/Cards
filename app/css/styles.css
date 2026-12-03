@@ -1746,6 +1746,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   text-align: left; padding: 11px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-size: 0.9rem; cursor: pointer;
 }
+.commander-pick-item { display: flex; align-items: center; gap: 12px; }
+.commander-thumb { flex: 0 0 44px; border-radius: 5px; }
+.commander-pick-text { min-width: 0; overflow-wrap: anywhere; }
 .commander-pick-item:hover, .commander-pick-item:focus-visible { border-color: var(--accent-text); }
 
 /* a symbol button that opens a panel (mana curve, legality): outlined while its panel is open */
