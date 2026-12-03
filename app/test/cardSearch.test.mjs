@@ -63,3 +63,12 @@ test('nothing to search for, nothing found, a site that is down', async () => {
   assert.deepEqual(await searchCardsWeb('yugioh', 'zzzz', {}, async () => reply({}, 400)), [], 'YGOPRODeck answers 400 for no matches');
   await assert.rejects(searchCardsWeb('pokemon', 'x', {}, async () => reply({}, 503)), /503/);
 });
+
+test('the same search asked twice is answered from memory', async () => {
+  let asked = 0;
+  const fetchFn = async () => { asked += 1; return { ok: true, status: 200, json: async () => ({ data: [{ id: 1, name: 'Dark Magician', card_sets: [], card_images: [] }] }) }; };
+  const one = await searchCardsWeb('yugioh', 'cache me please', { limit: 12, offset: 0 }, fetchFn);
+  const two = await searchCardsWeb('yugioh', 'Cache Me Please', { limit: 12, offset: 0 }, fetchFn);
+  assert.equal(asked, 1);
+  assert.deepEqual(two, one);
+});
