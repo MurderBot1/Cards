@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { keepPresent, toggle as toggleId, toggleAll } from './selection.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -661,6 +662,10 @@ els.deleteCollectionBtn.addEventListener('click', () => {
 export async function openCollection(id) {
   activeCollection = await api.getCollection(id);
   if (!activeCollection) return;
+  selecting = false;
+  chosen = new Set();
+  removeArmed = false;
+  updateSelectBar();
   els.listSubview.classList.add('hidden');
   els.detailSubview.classList.remove('hidden');
   els.fab.classList.remove('hidden');
@@ -732,8 +737,9 @@ function renderCardList(filter) {
   const makeRow = (card) => {
     const condition = card.condition || DEFAULT_CONDITION;
     const row = document.createElement('div');
-    row.className = 'card-row card-row--owned';
+    row.className = `card-row card-row--owned${selecting ? ' card-row--select' : ''}`;
     row.innerHTML = `
+      ${selecting ? `<input class="select-box" type="checkbox" aria-label="Select ${escapeHtml(card.name)}"${chosen.has(card.id) ? ' checked' : ''}>` : ''}
       <div class="card-thumb" data-action="open-detail">${cardThumb(card)}</div>
       <div class="card-info" data-action="open-detail">
         <p class="card-name">${escapeHtml(card.name)}</p>
@@ -754,6 +760,17 @@ function renderCardList(filter) {
         <button class="qty-btn" data-action="inc" aria-label="Increase quantity"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
     `;
+    if (selecting) {
+      row.querySelector('.card-qty').remove();
+      row.addEventListener('click', (e) => {
+        chosen = toggleId(chosen, card.id);
+        const box = row.querySelector('.select-box');
+        box.checked = chosen.has(card.id);
+        if (e.target === box) e.stopPropagation();
+        updateSelectBar();
+      });
+      return row;
+    }
     const pill = row.querySelector('[data-action="toggle-owned"]');
     if (pill) pill.addEventListener('click', (e) => { e.stopPropagation(); toggleOwned(card); });
     row.querySelector('[data-action="dec"]').addEventListener('click', (e) => { e.stopPropagation(); changeQty(card, -1); });
@@ -1104,6 +1121,49 @@ function syncActiveCollectionIntoList() {
   const count = activeCollection.cards.length;
   if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
 }
+
+// ---- select several cards (selection.js): remove them together ----
+let selecting = false;
+let chosen = new Set();
+let removeArmed = false;
+const bar = document.getElementById('select-bar');
+const removeBtn = document.getElementById('select-remove');
+
+function updateSelectBar() {
+  bar.classList.toggle('hidden', !selecting);
+  document.getElementById('select-count').textContent = `${chosen.size} selected`;
+  removeBtn.disabled = chosen.size === 0;
+  removeBtn.textContent = removeArmed ? `Tap again to remove ${chosen.size}` : 'Remove';
+  if (!chosen.size) removeArmed = false;
+}
+function setSelecting(on) {
+  selecting = on;
+  chosen = new Set();
+  removeArmed = false;
+  updateSelectBar();
+  if (activeCollection) renderCardList(els.detailSearch.value);
+}
+document.getElementById('select-cards-btn').addEventListener('click', () => setSelecting(true));
+document.getElementById('select-done').addEventListener('click', () => setSelecting(false));
+document.getElementById('select-all').addEventListener('click', () => {
+  const shown = filterCards(activeCollection.cards, els.detailSearch.value.trim().toLowerCase(), cardFilter, localUnitPrice, DEFAULT_CONDITION).map((c) => c.id);
+  chosen = toggleAll(chosen, shown);
+  renderCardList(els.detailSearch.value);
+  updateSelectBar();
+});
+removeBtn.addEventListener('click', async () => {
+  if (!chosen.size) return;
+  if (!removeArmed) { removeArmed = true; updateSelectBar(); return; }
+  const ids = [...keepPresent(chosen, activeCollection.cards.map((c) => c.id))];
+  try {
+    for (const id of ids) activeCollection = await api.updateCardQuantity(activeCollection.id, id, 0);
+  } catch (err) {
+    showToast(err.message || 'Could not remove the cards', 3500);
+  }
+  showToast(`Removed ${ids.length} card${ids.length === 1 ? '' : 's'}`);
+  setSelecting(false);
+  syncActiveCollectionIntoList();
+});
 
 // ---- filter and sort (cardFilter.js) -------------------------------------------------------------
 let cardFilter = emptyFilter();
