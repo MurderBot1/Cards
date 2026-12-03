@@ -19,6 +19,7 @@ import { initA11y } from './a11y.js';
 import { initShortcuts } from './shortcuts.js';
 import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
+import { initReports } from './reportsView.js';
 import { initPayment } from './paymentView.js';
 import { closeSettingsPage, initSettingsPages, isInSettingsPage, openSettingsSection, showSettingsHome } from './settingsPages.js';
 
@@ -146,6 +147,7 @@ async function boot() {
   initShortcuts();
   initShop();
   initOrders();
+  initReports();
   initPayment();
   initMarket();
   shopReady = true;

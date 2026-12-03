@@ -1057,6 +1057,13 @@ svg {
 .offline-retry {
   min-height: 32px; padding: 0 14px; border-radius: 999px; font: inherit; font-weight: 650; cursor: pointer;
   background: transparent; color: inherit; border: 1px solid currentColor;
+}
+/* reporting and the admin's reports (reportsView.js) */
+.offer-report { font-size: var(--text-xs); margin-left: 4px; color: var(--text-dim); }
+.report-card { padding: 12px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.report-what { font-weight: 650; overflow-wrap: anywhere; }
+.report-why, .report-note { font-size: var(--text-sm); color: var(--text-dim); margin-top: 2px; overflow-wrap: anywhere; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 /* keyboard shortcuts sheet (shortcuts.js) */
 .shortcut-list { display: grid; gap: 10px; margin: 0; }
 .shortcut-list > div { display: flex; align-items: center; gap: 14px; }

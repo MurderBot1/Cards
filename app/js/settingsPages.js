@@ -8,6 +8,7 @@
  * saved cards) fetch it only when they are looked at.
  */
 import { priceCurrency } from './currency.js';
+import { isAdminUser } from './reportsView.js';
 import { getSession } from './session.js';
 import { getSettings } from './settings.js';
 import { getSellerState } from './shop.js';
@@ -25,6 +26,7 @@ const PAGES = [
   { name: 'selling', title: 'Selling', icon: icon('<path d="M3 9l1.5-5h15L21 9M3 9v10a1 1 0 001 1h16a1 1 0 001-1V9M3 9h18M9 20v-6h6v6"/>'),
     sub: () => { const { seller, ready } = getSellerState(); return ready ? 'Ready to sell' : seller ? 'Finish setting up' : 'Not selling yet'; } },
   { name: 'orders', title: 'Orders', icon: icon('<path d="M6 2l1.5 4.5M18 2l-1.5 4.5M3 6.5h18l-1.7 12.2a2 2 0 01-2 1.8H6.7a2 2 0 01-2-1.8L3 6.5z"/>'), sub: () => 'Purchases and sales' },
+  { name: 'reports', title: 'Reports', adminOnly: true, icon: icon('<path d="M5 21V4m0 0h11l-2 4 2 4H5"/>'), sub: () => 'Listings and sellers people reported' },
   { name: 'payment', title: 'Shipping & cards', icon: icon('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10.5h18M7 15h3"/>'), sub: () => 'Address and saved cards' },
   { name: 'appearance', title: 'Appearance', icon: icon('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'),
     sub: () => { const s = getSettings() || {}; return `${THEMES[s.theme] || 'Dark'} · ${SIZES[s.fontSize] || 'Medium'}`; } },
@@ -45,7 +47,7 @@ let current = '';   // the page that is open ('' is the list, on a phone)
 const titleOf = (name) => (PAGES.find((p) => p.name === name) || {}).title || 'Settings';
 
 function drawRows() {
-  home.innerHTML = PAGES.map((p) => `
+  home.innerHTML = PAGES.filter((p) => !p.adminOnly || isAdminUser()).map((p) => `
     <button class="settings-row" type="button" data-section="${p.name}"${p.appOnly ? ' data-app-only' : ''}>
       <span class="settings-row-icon">${p.icon}</span>
       <span class="settings-row-text"><span class="settings-row-title">${p.title}</span><span class="settings-row-sub">${p.sub()}</span></span>
@@ -114,6 +116,7 @@ export function initSettingsPages(options = {}) {
   const refresh = () => { if (home) drawRows(); };
   window.addEventListener('binder:session', refresh);
   window.addEventListener('binder:seller', refresh);
+  window.addEventListener('binder:admin', refresh);
   window.addEventListener('resize', () => { if (home && current) show(narrow() ? current : current); });
   showSettingsHome();
 }

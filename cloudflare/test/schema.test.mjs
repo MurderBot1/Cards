@@ -10,7 +10,7 @@ test('schema.js applies exactly what schema.sql says', () => {
     .map((s) => s.trim().replace(/;$/, ''))
     .filter(Boolean);
   assert.deepEqual(STATEMENTS, sql);
-  assert.ok(STATEMENTS.every((s) => /^(CREATE (TABLE|INDEX) IF NOT EXISTS|DROP TABLE IF EXISTS) /.test(s)), 'only idempotent statements');
+  assert.ok(STATEMENTS.every((s) => /^(CREATE (TABLE|(UNIQUE )?INDEX) IF NOT EXISTS|DROP TABLE IF EXISTS) /.test(s)), 'only idempotent statements');
 });
 
 function fakeDb({ failFirst = false } = {}) {
