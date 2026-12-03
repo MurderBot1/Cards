@@ -6,3 +6,4 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 |---|---------|----|--------------|
 | 1 | Sample hand | [#91](https://github.com/MurderBot1/Cards/pull/91) | A deck gets a Sample hand button: shuffles the main deck (not commander, sideboard or maybeboard), deals seven with a land count, and offers New hand, Mulligan and Draw a card. |
 | 2 | Add missing cards to wishlist | [#92](https://github.com/MurderBot1/Cards/pull/92) | In a deck's "What am I missing?" panel, one link adds every missing card (with copies still needed) to the wishlist. |
+| 3 | Trade extras | [#93](https://github.com/MurderBot1/Cards/pull/93) | A "Trade extras" link on the Collection tab lists cards you hold beyond a playset (or what any deck needs) across your collections, and adds them all to the tradelist. |
