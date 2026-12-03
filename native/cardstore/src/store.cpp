@@ -432,9 +432,12 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
     json uid = field(body, "uid");
     json owned = field(body, "owned");
     json commander = field(body, "commander");
-    if (quantity.is_null() && condition.is_null() && uid.is_null() && owned.is_null() && commander.is_null())
+    json board = field(body, "board");
+    if (quantity.is_null() && condition.is_null() && uid.is_null() && owned.is_null() && commander.is_null() && board.is_null())
         return error(400, "quantity and/or condition is required");
     if (!commander.is_null() && !commander.is_boolean()) return error(400, "commander must be true or false");
+    if (!board.is_null() && !(board.is_string() && (board == "main" || board == "side" || board == "maybe")))
+        return error(400, "board must be main, side or maybe");
     if (!uid.is_null() && !uid.is_string()) return error(400, "uid must be a string");
     if (!owned.is_null() && whole_copies(owned) < 0) return error(400, "owned must be a whole number of at least 0");
     if (!quantity.is_null() && !quantity.is_number()) return error(400, "quantity must be a number");
@@ -448,6 +451,7 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
 
     if (!owned.is_null() && !is_deck(*collection)) return error(400, "only a deck keeps track of the cards you have");
     if (!commander.is_null() && !is_deck(*collection)) return error(400, "only a deck has a commander");
+    if (!board.is_null() && !is_deck(*collection)) return error(400, "only a deck has a sideboard");
     if (commander.is_boolean() && commander.get<bool>()) {
         int others = 0;  // a commander and a partner, no more
         for (const auto& c : (*collection)["cards"])
@@ -487,6 +491,10 @@ Result Store::update_card(const std::string& collection_id, const std::string& c
             if (commander.is_boolean()) {  // a deck's commander (or partner): only written when true
                 if (commander.get<bool>()) c["commander"] = true;
                 else c.erase("commander");
+            }
+            if (board.is_string()) {  // off the main deck: no longer a commander
+                if (board == "main") c.erase("board");
+                else { c["board"] = board; c.erase("commander"); }
             }
             // (what is had never exceeds what is needed, so lowering the quantity lowers it too)
             if (!owned.is_null()) write_owned(c, whole_copies(owned));

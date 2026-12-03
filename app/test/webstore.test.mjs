@@ -381,3 +381,20 @@ test('a deck can mark its commander (and one partner), nothing else can', () => 
   const inBinder = add(binder, 'Atraxa').body.cards[0].id;
   assert.equal(patch(binder, inBinder, { commander: true }).body.error, 'only a deck has a commander');
 });
+
+test('a deck card can move to the sideboard or maybeboard and back', () => {
+  const { store } = make();
+  const deck = store.handle('POST', '/collections', { name: 'D', kind: 'deck' }).body;
+  const plain = store.handle('POST', '/collections', { name: 'C' }).body;
+  const added = store.handle('POST', `/collections/${deck.id}/cards`, card({ commander: undefined })).body;
+  const cardId = added.cards[0].id;
+  const move = (board) => store.handle('PATCH', `/collections/${deck.id}/cards/${cardId}`, { board });
+  assert.equal(move('nope').status, 400);
+  assert.equal(move('side').body.cards[0].board, 'side');
+  assert.equal(move('maybe').body.cards[0].board, 'maybe');
+  assert.equal('board' in move('main').body.cards[0], false, 'the main deck is the absence of a board');
+  const other = store.handle('POST', `/collections/${plain.id}/cards`, card()).body.cards[0].id;
+  assert.equal(store.handle('PATCH', `/collections/${plain.id}/cards/${other}`, { board: 'side' }).status, 400);
+  store.handle('PATCH', `/collections/${deck.id}/cards/${cardId}`, { commander: true });
+  assert.equal(move('side').body.cards[0].commander, undefined, 'off the main deck, no longer a commander');
+});

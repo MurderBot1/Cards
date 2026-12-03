@@ -258,6 +258,11 @@ export const api = {
     return request(`/collections/${collectionId}/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ commander }) });
   },
 
+  // a deck card to its 'main' deck, 'side'board or 'maybe'board
+  async setCardBoard(collectionId, cardId, board) {
+    return request(`/collections/${collectionId}/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ board }) });
+  },
+
   // Many at once: { card id: copies } -> the updated deck
   async setDeckOwned(collectionId, owned) {
     return request(`/collections/${collectionId}/owned`, { method: 'POST', body: JSON.stringify({ owned }) });

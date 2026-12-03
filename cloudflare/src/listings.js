@@ -10,6 +10,7 @@ import { fail, json, readJson, sessionUser } from './lib.js';
 import { newId, nowSeconds } from './money.js';
 import { ratingOut } from './reviews.js';
 import { sellerCanSell, sellerRow } from './seller.js';
+import { limited } from './rateLimit.js';
 import { MAX_ACTIVE_LISTINGS, cleanListing } from './shopInput.js';
 
 export const listingOut = (r) => ({
@@ -80,6 +81,8 @@ export async function onListingSave({ request, env }) {
   if (!can.ok) return fail(can.reason, 403);
   const at = nowSeconds();
   if (body.id !== undefined) {
+    const slow = await limited(env.DB, user.id, 'listing:change');
+    if (slow) return slow;
     const id = typeof body.id === 'string' ? body.id : '';
     const res = await env.DB
       .prepare("UPDATE listings SET game = ?, card_id = ?, name = ?, name_lower = ?, set_code = ?, number = ?, image = ?, condition = ?, foil = ?, language = ?, price_cents = ?, quantity = ?, note = ?, updated_at = ? WHERE id = ? AND seller_id = ? AND status != 'removed'")
@@ -91,6 +94,8 @@ export async function onListingSave({ request, env }) {
   }
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM listings WHERE seller_id = ? AND status = 'active'").bind(user.id).first();
   if (count.n >= MAX_ACTIVE_LISTINGS) return fail(`You can have ${MAX_ACTIVE_LISTINGS} listings at a time`, 409);
+  const slow = await limited(env.DB, user.id, 'listing:create');
+  if (slow) return slow;
   const id = newId('lst_');
   await env.DB
     .prepare("INSERT INTO listings (id, seller_id, game, card_id, name, name_lower, set_code, number, image, condition, foil, language, price_cents, quantity, note, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)")
@@ -103,6 +108,8 @@ export async function onListingSave({ request, env }) {
 export async function onListingRemove({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'listing:change');
+  if (slow) return slow;
   const body = await readJson(request);
   const id = body && typeof body.id === 'string' ? body.id : '';
   const res = await env.DB.prepare("UPDATE listings SET status = 'removed', updated_at = ? WHERE id = ? AND seller_id = ? AND status != 'removed'").bind(nowSeconds(), id, user.id).run();
