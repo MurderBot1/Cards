@@ -9,7 +9,7 @@ import { createCrossSearch } from './catalogSearch.js';
 import { artHtml, escapeHtml, gameName, usd } from './dom.js';
 import { cartCount, cartQty, changeCart, initCart, openCart, refreshCart, requireSignIn } from './cartView.js';
 import { openListingEditor } from './listingsView.js';
-import { activeCount, applyFilters, defaultFilters } from './marketFilter.js';
+import { activeCount, applyFilters, defaultFilters, offerParams } from './marketFilter.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { shopApi } from './shopApi.js';
@@ -82,13 +82,32 @@ function render() {
   watchEnd();
 }
 
+const offerFilterKey = () => JSON.stringify(offerParams(filters)) !== '{}';
+
+/** The lowest prices for these cards under the current offer filters, asked in pages of 60 (the most the Worker answers at once). A failure leaves those cards out. */
+async function fetchPrices(cards) {
+  const found = {};
+  for (let i = 0; i < cards.length; i += 60) {
+    try {
+      Object.assign(found, (await shopApi.prices(cards.slice(i, i + 60).map((c) => c.id), offerParams(filters))).prices);
+    } catch (e) { /* those cards show as having no sellers */ }
+  }
+  return found;
+}
+
+/** Asks the Worker again for the prices of every card on screen (the offer filters changed). */
+async function repriceAll() {
+  const mine = token;
+  const fresh = await fetchPrices(results.slice());
+  if (mine !== token) return;
+  prices = fresh;
+  render();
+}
+
 /** Prices for a batch of cards: asks the service, and a failure just leaves them without a price. */
 async function priceBatch(cards) {
   if (!cards.length) return;
-  try {
-    const { prices: found } = await shopApi.prices(cards.map((c) => c.id));
-    Object.assign(prices, found);
-  } catch (e) { /* the cards show as having no sellers */ }
+  Object.assign(prices, await fetchPrices(cards));
 }
 
 async function load(reset) {
@@ -112,7 +131,7 @@ async function load(reset) {
       batch = await cross.more();
       exhausted = cross.done;
     } else {
-      const feed = await shopApi.listings({ sort: 'new', limit: PAGE, offset: loaded });
+      const feed = await shopApi.listings({ ...offerParams(filters), sort: 'new', limit: PAGE, offset: loaded });
       loaded += feed.listings.length;
       exhausted = !feed.hasMore;
       const seen = new Set(results.map((c) => c.id));
@@ -144,6 +163,11 @@ function drawFilters() {
   els.forSale.classList.toggle('is-on', filters.forSale);
   els.forSale.setAttribute('aria-pressed', String(filters.forSale));
   els.sort.value = filters.sort;
+  els.condition.value = filters.condition;
+  els.foil.value = filters.foil;
+  els.language.value = filters.language;
+  if (document.activeElement !== els.min) els.min.value = filters.min;
+  if (document.activeElement !== els.max) els.max.value = filters.max;
   els.clearFilters.classList.toggle('hidden', activeCount(filters) === 0);
 }
 
@@ -261,7 +285,7 @@ function updateSellButton() {
 export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
-    filterRow: $('market-filters'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
+    filterRow: $('market-filters'), condition: $('market-condition'), foil: $('market-foil'), language: $('market-language'), min: $('market-min'), max: $('market-max'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
     empty: $('market-empty'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
@@ -290,7 +314,16 @@ export function initMarket() {
     render();
   });
   els.sort.addEventListener('change', () => { filters.sort = els.sort.value; render(); });
-  els.clearFilters.addEventListener('click', () => { filters = defaultFilters(); render(); });
+  // what the offers must be like is decided by the Worker, so a change asks again (the feed, or the prices of what is already shown)
+  const offerChanged = () => { if (query) repriceAll(); else load(true); };
+  for (const [key, el] of [['condition', els.condition], ['foil', els.foil], ['language', els.language]]) {
+    el.addEventListener('change', () => { filters[key] = el.value; offerChanged(); });
+  }
+  let priceTimer = null;
+  for (const [key, el] of [['min', els.min], ['max', els.max]]) {
+    el.addEventListener('input', () => { filters[key] = el.value; clearTimeout(priceTimer); priceTimer = setTimeout(offerChanged, 400); });
+  }
+  els.clearFilters.addEventListener('click', () => { const hadOffers = offerFilterKey(); filters = defaultFilters(); if (hadOffers) offerChanged(); else render(); });
   els.sell.addEventListener('click', () => openListingEditor({ onSaved: () => load(true) }));
   window.addEventListener('binder:seller', updateSellButton);
   updateSellButton();
