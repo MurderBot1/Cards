@@ -1,6 +1,7 @@
 /**
  * shortcuts.js — keyboard shortcuts for the desktop:
  *   /      jumps to the search box of the page you are on (the shop's, or the open list's)
+ *   n      adds a card (the + button of the open list)
  *   Esc    closes the sheet on top: the fixed ones in index.html here (the sheets made in code close themselves, sheet.js)
  *   ?      lists the shortcuts
  */
@@ -18,6 +19,7 @@ export function isTyping(el) {
 
 export const SHORTCUTS = [
   ['/', 'Search'],
+  ['n', 'Add a card to the open list'],
   ['Esc', 'Close the open sheet'],
   ['?', 'Show these shortcuts'],
 ];
@@ -64,6 +66,12 @@ export function initShortcuts() {
     if (isTyping(e.target)) return;
     if (e.key === '/') {
       if (focusSearch()) e.preventDefault();
+    } else if (e.key === 'n' && !e.shiftKey) {
+      const add = document.getElementById('fab-add-card');
+      if (visible(add) && !document.querySelector('.overlay:not(.hidden)')) {
+        e.preventDefault();
+        add.click();
+      }
     } else if (e.key === '?' && !document.querySelector('.overlay:not(.hidden)')) {
       e.preventDefault();
       showHelp();
