@@ -47,3 +47,25 @@ test('a game that fails is skipped, and only every game failing is an error', as
   const all = createCrossSearch(fakeSearch({ mtg: down, pokemon: down, yugioh: down }), 'x');
   await assert.rejects(all.more(), /offline/);
 });
+
+test('a slow game does not hold the others up: its cards arrive with the next call', async () => {
+  const slow = async (game, query, { limit, offset }) => {
+    if (game === 'yugioh') await new Promise((r) => setTimeout(r, 120));
+    return [{ id: `${game}-1`, name: game }].slice(offset, offset + limit);
+  };
+  const search = createCrossSearch(slow, 'x', { perGame: 5, waitMs: 20 });
+  const started = Date.now();
+  const first = await search.more();
+  assert.deepEqual(first.map((c) => c.game).sort(), ['mtg', 'pokemon']);
+  assert.ok(Date.now() - started < 100, 'did not wait for the slow game');
+  assert.equal(search.done, false, 'the slow game is still to come');
+  const second = await search.more();
+  assert.deepEqual(second.map((c) => c.game), ['yugioh']);
+  assert.deepEqual(await search.more(), []);
+  assert.equal(search.done, true);
+});
+
+test('when every game is slow the first answer is waited for', async () => {
+  const search = createCrossSearch(async (game) => { await new Promise((r) => setTimeout(r, 40)); return [{ id: game }]; }, 'x', { perGame: 5, waitMs: 5 });
+  assert.equal((await search.more()).length >= 1, true);
+});
