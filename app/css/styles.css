@@ -1364,6 +1364,16 @@ html.is-web [data-app-only] { display: none !important; }
 .curve-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.78rem; color: var(--text-dim); }
 .curve-legend li { display: flex; align-items: center; gap: 6px; }
 .curve-swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.deck-stats { margin-bottom: 14px; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border); }
+.stat-value { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: var(--text-xs); color: var(--text-dim); font-weight: 600; }
+.stat-note { font-size: var(--text-xs); color: var(--text-faint); }
+.stat-balance { margin-top: 12px; }
+.stat-balance-title { font-size: var(--text-xs); color: var(--text-dim); font-weight: 600; margin-bottom: 6px; }
+.stat-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.stat-bar .curve-seg { min-width: 6px; }
 .curve-table { margin-top: 10px; font-size: 0.78rem; color: var(--text-dim); }
 .curve-table summary { cursor: pointer; padding: 4px 0; }
 .curve-table table { border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
