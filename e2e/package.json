@@ -1,0 +1,8 @@
+{
+  "name": "binder-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests of the Binder web app (cart, checkout, shop filters, commander) against stubbed network answers.",
+  "scripts": { "test": "node --test --test-concurrency=1 tests/*.test.mjs" },
+  "devDependencies": { "playwright": "1.63.0" }
+}
