@@ -351,9 +351,16 @@ function valueSuffix(cards) {
   return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}`;
 }
 
+// the list whose price look-up has finished: only then can "no price" be told from "not looked up yet"
+let pricesSettledFor = '';
+
 function priceBadge(card) {
   const price = unitPrice(card);
-  return price === null ? '' : `<span class="card-price" title="Market price, each">${formatPrice(price)}</span>`;
+  if (price === null) {
+    return pricesEnabled() && activeCollection && pricesSettledFor === activeCollection.id
+      ? '<span class="card-price card-price--none" title="No price found for this card (or the price sites could not be reached)">no price</span>' : '';
+  }
+  return `<span class="card-price" title="Market price, each">${formatPrice(price)}</span>`;
 }
 
 // Looks up prices for the open collection (filling in catalog ids for older cards first) and redraws it.
@@ -371,7 +378,9 @@ async function refreshPrices(collection) {
     }
     const changed = await loadPrices(activeCollection.cards);
     if (!stillOpen()) return;
-    if (changed || updated) {
+    const justSettled = pricesSettledFor !== activeCollection.id;
+    pricesSettledFor = activeCollection.id;
+    if (changed || updated || justSettled) {
       renderCardList(els.detailSearch.value);
       updateCardDetailPrice();
     }
@@ -661,6 +670,7 @@ els.deleteCollectionBtn.addEventListener('click', () => {
 export async function openCollection(id) {
   activeCollection = await api.getCollection(id);
   if (!activeCollection) return;
+  pricesSettledFor = '';
   els.listSubview.classList.add('hidden');
   els.detailSubview.classList.remove('hidden');
   els.fab.classList.remove('hidden');
