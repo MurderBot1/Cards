@@ -1352,6 +1352,10 @@ html.is-web [data-app-only] { display: none !important; }
 .filter-clear { margin-top: 14px; }
 
 /* ---- kinds of list: collections, decks, tradelist, wishlist (js/listKinds.js) ---- */
+.list-toolbar-links { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.extras-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.extras-name { font-weight: 600; overflow-wrap: anywhere; }
+.extras-count { color: var(--text-dim); white-space: nowrap; }
 /* the Collection tab: one section per kind of list, each opening and closing (collections.js) */
 .list-section { margin-bottom: 8px; }
 .list-section-head {

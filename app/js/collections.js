@@ -21,6 +21,7 @@ import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
+import { openTradeExtras } from './extrasView.js';
 import { manaCurve } from './manaCurve.js';
 import { curveHtml } from './curveView.js';
 import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } from './deckFormats.js';
@@ -1084,6 +1085,7 @@ async function checkOwnedFromCollections() {
   showToast(t.owned === before ? `Nothing new found: you have ${t.owned} of ${t.needed}` : `Marked ${t.owned - before} more as owned: you have ${t.owned} of ${t.needed}`, 3500);
 }
 els.ownCheckBtn.addEventListener('click', checkOwnedFromCollections);
+document.getElementById('trade-extras-btn').addEventListener('click', () => openTradeExtras(collections, refreshCollections));
 
 const changeQty = (card, delta) => setQty(card, card.quantity + delta);
 
