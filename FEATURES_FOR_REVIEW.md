@@ -63,6 +63,7 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 57 | Esc goes back | [#147](https://github.com/MurderBot1/Cards/pull/147) | Desktop: with no sheet or menu open, Esc presses the header Back button when it shows (out of a list, out of a settings page); a sheet still closes first. Shares shortcuts.js with #110 and #135. |
 | 58 | Language badge in list rows | [#148](https://github.com/MurderBot1/Cards/pull/148) | A card that is not English gets a small badge with its language in its list row. Goes well with #133 (language filter). |
 | 59 | Move selected cards | [#149](https://github.com/MurderBot1/Cards/pull/149) | A "Move…" button in the select bar: pick several cards, choose another list, and all their copies move there. **Stacked on #107 (Select several cards)** — merge #107 first, then retarget this PR to main. |
+| 60 | Sort by condition | [#150](https://github.com/MurderBot1/Cards/pull/150) | "Condition best–worst" in a list's Filter and sort menu. Shares the sort menu with #131 (copies / set). |
 
 ## Merge notes (trial merge, 2026-12-03)
 
