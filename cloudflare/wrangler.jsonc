@@ -9,7 +9,7 @@
   "keep_vars": true,
   // Hourly sweep of the shop (worker.js: scheduled): expire unpaid orders, follow tracking, pay and refund on time
   "triggers": { "crons": ["17 * * * *"] },
-  "assets": { "directory": "../app" },
+  "assets": { "directory": "../app", "binding": "ASSETS" },
   "d1_databases": [
     {
       "binding": "DB",

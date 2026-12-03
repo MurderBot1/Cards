@@ -91,6 +91,10 @@ export default {
         return fail('Something went wrong on the server', 500);
       }
     }
+    // the app's own addresses (/shop, /collection/deck/<id>, /settings/orders, /cart): the same page, which opens where the address says
+    if (request.method === 'GET' && env.ASSETS && /^\/(shop|collection|settings|cart)(\/|$)/.test(pathname)) {
+      return env.ASSETS.fetch(new Request(new URL('/', request.url), request));
+    }
     if (!pathname.startsWith('/api/')) return fail('Not found', 404);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
 
