@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { tileCount } from './listCounts.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -292,7 +293,7 @@ function kindSection(kind, enter) {
   shown.forEach((c, index) => {
     const covers = coverImages(c.cards);
     const game = GAMES.find((g) => c.cards.some((card) => card.game === g)) || '';
-    const count = `${c.cards.length} card${c.cards.length === 1 ? '' : 's'}${valueSuffix(c.cards)}`;
+    const count = `${tileCount(c.cards)}${valueSuffix(c.cards)}`;
     const totals = kindOf(c) === 'deck' && c.cards.length ? deckTotals(c.cards) : null;
     const progress = totals && totals.needed > 0
       ? `<span class="tile-progress" title="You have ${totals.owned} of ${totals.needed}"><span style="width:${Math.round((totals.owned / totals.needed) * 100)}%"></span></span>`
