@@ -352,6 +352,7 @@ function valueSuffix(cards) {
 }
 
 function priceBadge(card) {
+  if (!pricesEnabled()) return '';
   const price = unitPrice(card);
   return price === null ? '' : `<span class="card-price" title="Market price, each">${formatPrice(price)}</span>`;
 }

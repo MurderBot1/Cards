@@ -24,7 +24,14 @@ function save() {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* storage full or unavailable */ }
 }
 
-export const pricesEnabled = () => true;  // the card sites need no setup
+const SHOW_KEY = 'binder_show_prices';
+/** "Show card prices" in Settings (on unless turned off): when off, no price is looked up or shown in the lists. */
+export function pricesEnabled() {
+  try { return localStorage.getItem(SHOW_KEY) !== '0'; } catch (e) { return true; }  // the card sites need no setup
+}
+export function setPricesEnabled(on) {
+  try { localStorage.setItem(SHOW_KEY, on ? '1' : '0'); } catch (e) { /* not remembered */ }
+}
 
 export function priceKey(card) {
   return card.uid || `${card.game}|${String(card.name).toLowerCase()}|${card.set || ''}`;

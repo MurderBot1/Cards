@@ -8,6 +8,7 @@
 import { api } from './api.js';
 import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
+import { pricesEnabled, setPricesEnabled } from './prices.js';
 import { onSyncStatus, syncNow } from './sync.js';
 
 let currentSettings = null;
@@ -232,6 +233,14 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "Show card prices": On / Off, kept on this device
+  const showPrices = document.getElementById('show-prices');
+  setSegmentedValue(showPrices, pricesEnabled() ? 'on' : 'off');
+  wireSegmented(showPrices, (value) => {
+    setPricesEnabled(value === 'on');
+    window.dispatchEvent(new CustomEvent('binder:currency-changed'));   // lists redraw with or without prices
   });
 
   // keep appearance in sync if the OS theme changes while "system" is selected
