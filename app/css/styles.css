@@ -1070,7 +1070,6 @@ svg {
 /* Tablet / narrow desktop: the app fills the window like on a phone; the content columns are capped so lines stay readable. */
 @media (min-width: 540px) and (max-width: 899px) {
   .app-frame { max-width: none; }
-  .subview, .settings-scroll, .market, .cart-page { max-width: 720px; margin-inline: auto; }
 }
 
 /* Desktop: a real desktop layout — sidebar navigation instead of a
@@ -1144,10 +1143,9 @@ svg {
   }
   .header-title { font-size: var(--text-xl); }
   #view-root { padding-bottom: 40px; }
-  .subview, .settings-scroll { padding: 28px 32px; max-width: 900px; }
+  .subview, .settings-scroll { padding: 28px 32px; }
 
   .collection-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .card-list { max-width: 720px; }
 
   .fab { right: 44px; bottom: 40px; }
   .toast { left: calc(50% + var(--sidebar-width) / 2); }
@@ -1157,7 +1155,7 @@ svg {
   .overlay { left: var(--sidebar-width); align-items: center; justify-content: center; }
   .sheet {
     width: 90%;
-    max-width: 480px;
+    max-width: 640px;
     border-radius: var(--radius-lg);
     box-shadow: 0 30px 70px rgba(0,0,0,0.35);
   }
@@ -1188,7 +1186,6 @@ svg {
 
 @media (min-width: 1800px) {
   .collection-grid { grid-template-columns: repeat(5, 1fr); }
-  .subview, .settings-scroll { max-width: 1100px; }
 }
 /* ===================================================================
    First-run setup screen (js/setup.js)
@@ -1514,7 +1511,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 /* ===================================================================
    The market (market.js): search results, offers, cart, checkout
 =================================================================== */
-.market { padding: 8px 16px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 1100px; margin: 0 auto; }
+.market { padding: 8px 16px 28px; display: flex; flex-direction: column; gap: 16px; }
 .market-top { display: flex; flex-direction: column; gap: 10px; }
 .market-search-row { display: flex; gap: 10px; align-items: center; }
 .market-search { flex: 1 1 auto; min-width: 0; margin-bottom: 0; }
@@ -1538,7 +1535,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   background: var(--accent); color: var(--on-accent); font-size: 0.68rem; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
 }
-.cart-page { padding: 12px 16px 28px; max-width: 760px; margin: 0 auto; }
+.cart-page { padding: 12px 16px 28px; }
 .market-heading { font-size: var(--text-md); font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
 
 /* the results: a grid of cards, art first */
@@ -1688,11 +1685,11 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 @media (min-width: 721px) {
   .settings-scroll { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 0 40px; align-items: start; }
   .settings-home { position: sticky; top: 0; grid-column: 1; grid-row: 1; }
-  .settings-group { grid-column: 2; grid-row: 1 / span 3; max-width: 620px; }
+  .settings-group { grid-column: 2; grid-row: 1 / span 3; }
   .settings-foot { grid-column: 1; }
 }
 @media (min-width: 900px) {
-  .sheet--shop { max-width: 560px; }
+  .sheet--shop { max-width: 720px; }
 }
 
 /* a deck's sections by card type, and the Commander slot */
@@ -1772,6 +1769,30 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .success-check path { stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw-stroke 360ms var(--ease-out) 420ms forwards; }
 @keyframes draw-stroke { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .success-check circle, .success-check path { animation: none; stroke-dashoffset: 0; } }
+
+
+/* ===== Shop search filters ===== */
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 4px; }
+.filter-chip {
+  flex: none; padding: 8px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-dim); font-size: var(--text-sm); font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: background var(--dur) var(--ease-out), color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+}
+.filter-chip:hover { color: var(--text); border-color: var(--text-faint); }
+.filter-chip:active { transform: scale(0.96); }
+.filter-chip:focus-visible, .filter-sort select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter-chip.is-on { background: var(--accent-glow); border-color: var(--accent); color: var(--accent-text); }
+.filter-sep { flex: none; width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.filter-sort { flex: none; margin-left: auto; }
+.filter-sort select {
+  appearance: none; -webkit-appearance: none; padding: 8px 32px 8px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border);
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa0ad' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 14px;
+  color: var(--text); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}
+#market-clearfilters { flex: none; width: auto; padding: 0 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 539px) { .filter-sep { display: none; } }
+
 
 .commander-pick-head { font-size: var(--text-xs); font-weight: 600; color: var(--text-dim); margin: 10px 2px 2px; }
 .card-group-head .link-btn { width: auto; padding: 0 4px; margin-left: auto; margin-right: 8px; }
