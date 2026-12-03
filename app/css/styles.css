@@ -1040,6 +1040,15 @@ svg {
 .report-what { font-weight: 650; overflow-wrap: anywhere; }
 .report-why, .report-note { font-size: var(--text-sm); color: var(--text-dim); margin-top: 2px; overflow-wrap: anywhere; }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+/* keyboard shortcuts sheet (shortcuts.js) */
+.shortcut-list { display: grid; gap: 10px; margin: 0; }
+.shortcut-list > div { display: flex; align-items: center; gap: 14px; }
+.shortcut-list dt { min-width: 3.5em; }
+.shortcut-list dd { margin: 0; color: var(--text-dim, inherit); }
+kbd {
+  display: inline-block; min-width: 1.8em; padding: 2px 8px; text-align: center; font: inherit; font-size: var(--text-sm); font-weight: 650;
+  border: 1px solid var(--border, rgba(255,255,255,.2)); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-2, transparent);
+}
 
 .toast {
   position: absolute;
