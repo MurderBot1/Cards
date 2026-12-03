@@ -336,7 +336,7 @@ function kindSection(kind, enter) {
   return section;
 }
 
-async function refreshCollections() {
+export async function refreshCollections() {
   collections = await api.getCollections();
   renderCollectionGrid();
   loadGridPrices();
