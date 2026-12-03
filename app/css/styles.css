@@ -1897,3 +1897,6 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+
+/* wishlist: a card the shop has for sale */
+.stock-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--radius-pill); font-size: 0.75em; font-weight: 600; background: rgba(80, 160, 255, 0.18); white-space: nowrap; }

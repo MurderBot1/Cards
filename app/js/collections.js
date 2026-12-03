@@ -19,6 +19,8 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { inStock, stockIds, stockText } from './shopStock.js';
+import { shopApi } from './shopApi.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
 import { manaCurve } from './manaCurve.js';
@@ -349,6 +351,25 @@ function valueSuffix(cards) {
   const value = collectionValue(cards);
   if (value.priced === 0) return '';
   return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}`;
+}
+
+// ---- wishlist: which cards the shop has for sale (shopStock.js) ----------------------------------------
+let shopStock = {};            // catalog id -> { fromCents, count }
+const stockAsked = new Set();  // catalog ids the shop was already asked about
+function stockBadge(card) {
+  const text = card.uid ? stockText(shopStock[card.uid], formatPrice) : '';
+  return text ? `<span class="stock-badge" title="Sold by a Binder seller">${escapeHtml(text)}</span>` : '';
+}
+async function refreshStock() {
+  if (!activeCollection || kindOf(activeCollection) !== 'wishlist') return;
+  const listId = activeCollection.id;
+  const ids = stockIds(activeCollection.cards, stockAsked).slice(0, 60);   // the Worker answers 60 at a time
+  if (ids.length === 0) return;
+  ids.forEach((id) => stockAsked.add(id));
+  try {
+    Object.assign(shopStock, inStock((await shopApi.prices(ids)).prices));
+  } catch (err) { ids.forEach((id) => stockAsked.delete(id)); return; }   // offline: ask again next time
+  if (activeCollection && activeCollection.id === listId && Object.keys(shopStock).length) renderCardList(els.detailSearch.value);
 }
 
 function priceBadge(card) {
@@ -728,6 +749,7 @@ function renderCardList(filter) {
   els.detailEmpty.classList.toggle('hidden', total > 0);
   els.noMatches.classList.toggle('hidden', total === 0 || cards.length > 0);
   updateFilterControls();
+  refreshStock();
 
   const makeRow = (card) => {
     const condition = card.condition || DEFAULT_CONDITION;
@@ -744,6 +766,7 @@ function renderCardList(filter) {
           ${card.foil === true ? '<span class="foil-badge" title="Foil">FOIL</span>' : ''}
           ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
           ${priceBadge(card)}
+          ${stockBadge(card)}
           ${isDeckList ? ownPill(card) : ''}
           ${isDeckList ? legalBadge(card) : ''}
         </p>
