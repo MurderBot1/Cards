@@ -15,6 +15,7 @@ import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
 import { shopApi } from './shopApi.js';
+import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
 
 const PAGE = 24;
@@ -44,7 +45,7 @@ let rendered = 0;   // how many tiles are already on screen: only the ones after
 function itemHtml(card, index) {
   const p = prices[card.id];
   const price = p
-    ? `<span class="market-price">${usd(p.fromCents)}</span><span class="market-sub">${p.count} ${p.count === 1 ? 'seller' : 'sellers'}</span>`
+    ? `<span class="market-price">${usd(p.fromCents)}</span><span class="market-sub">${p.count} ${p.count === 1 ? 'seller' : 'sellers'}${Number.isFinite(p.quantity) && stockNote(p.quantity).low ? ` · <span class="low-stock">${escapeHtml(stockNote(p.quantity).text)}</span>` : ''}</span>`
     : '<span class="market-nosellers">No sellers</span>';
   const meta = [card.set, card.number].filter(Boolean).map(escapeHtml).join(' · ');
   const fresh = index >= rendered;
@@ -201,7 +202,8 @@ function offerHtml(l) {
   const control = mine > 0
     ? `<span class="stepper"><button type="button" data-act="dec" aria-label="One fewer">&minus;</button><span>${mine}</span><button type="button" data-act="inc" aria-label="One more">+</button></span>`
     : '<button class="btn btn-primary btn-small" type="button" data-act="inc">Add</button>';
-  const detail = [l.language !== 'English' ? l.language : '', `${l.quantity} left`].filter(Boolean).map(escapeHtml).join(' · ');
+  const stock = stockNote(l.quantity);
+  const detail = [l.language !== 'English' ? escapeHtml(l.language) : '', stock.low ? `<span class="low-stock">${escapeHtml(stock.text)}</span>` : escapeHtml(stock.text)].filter(Boolean).join(' · ');
   return `
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
