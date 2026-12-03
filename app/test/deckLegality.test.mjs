@@ -8,7 +8,13 @@ const INFO = {
   bolt: { legal: { ...ALL_LEGAL, standard: 'n', pauper: 'l' } },
   lotus: { legal: { ...ALL_LEGAL, standard: 'n', pioneer: 'n', modern: 'b', legacy: 'b', vintage: 'r', pauper: 'n', commander: 'b', brawl: 'n' } },
   ring: { legal: { ...ALL_LEGAL, modern: 'b' } },
-  island: { legal: ALL_LEGAL },
+  island: { legal: ALL_LEGAL, identity: 'U' },
+  forest: { legal: ALL_LEGAL, identity: 'G' },
+  ring2: { legal: ALL_LEGAL, identity: '' },
+  atraxa: { legal: ALL_LEGAL, identity: 'WUBG', cmdr: 'both' },
+  bear: { legal: ALL_LEGAL, identity: 'G', cmdr: '' },
+  jace: { legal: ALL_LEGAL, identity: 'U', cmdr: 'brawl' },
+  oldid: { legal: ALL_LEGAL },
   hare: { legal: ALL_LEGAL },
   old: { legal: { modern: 'l' } },  // an old answer that lacks the other formats
 };
@@ -65,15 +71,40 @@ test('restricted: one copy in Vintage, and it is not a banned card', () => {
   assert.equal(one.verdict, 'legal');
 });
 
+const lead = (id, name) => ({ ...card(id, name, 1), commander: true });
+
 test('Commander is exactly 100 cards and singleton; Brawl is exactly 60', () => {
-  const ok = checkFormat(formatByKey('commander'), [card('ring', 'Sol Ring', 1), card('island', 'Island', 99)], infoOf);
+  const ok = checkFormat(formatByKey('commander'), [lead('atraxa', 'Atraxa'), card('ring2', 'Sol Ring', 1), card('island', 'Island', 98)], infoOf);
   assert.equal(ok.verdict, 'legal');
-  assert.match(ok.notes[0], /commander and its color identity/);
-  const bad = checkFormat(formatByKey('commander'), [card('ring', 'Sol Ring', 2), card('island', 'Island', 99)], infoOf);
+  assert.deepEqual(ok.problems, []);
+  const bad = checkFormat(formatByKey('commander'), [lead('atraxa', 'Atraxa'), card('ring2', 'Sol Ring', 2), card('island', 'Island', 98)], infoOf);
   assert.deepEqual(bad.problems.map((p) => p.kind), ['size', 'copies']);
   assert.equal(bad.problems[0].text, 'Needs exactly 100 cards (has 101)');
-  const brawl = checkFormat(formatByKey('brawl'), [card('ring', 'Sol Ring', 1), card('island', 'Island', 50)], infoOf);
+  const brawl = checkFormat(formatByKey('brawl'), [lead('atraxa', 'Atraxa'), card('island', 'Island', 50)], infoOf);
   assert.equal(brawl.problems[0].text, 'Needs exactly 60 cards (has 51)');
+});
+
+test('a Commander deck needs a commander, one that may lead, and cards in its colors', () => {
+  const none = checkFormat(formatByKey('commander'), [card('island', 'Island', 100)], infoOf);
+  assert.deepEqual(none.problems.map((p) => p.text), ['Choose a commander']);
+  const three = checkFormat(formatByKey('commander'), [lead('atraxa', 'A'), lead('jace', 'B'), lead('bear', 'C'), card('island', 'Island', 97)], infoOf);
+  assert.ok(three.problems.some((p) => /At most 2 commanders/.test(p.text)));
+  const cant = checkFormat(formatByKey('commander'), [lead('bear', 'Grizzly Bears'), card('forest', 'Forest', 99)], infoOf);
+  assert.deepEqual(cant.problems.map((p) => p.text), ["Can't be a commander: Grizzly Bears"]);
+  const walker = [lead('jace', 'Jace'), card('island', 'Island', 59)];
+  assert.ok(checkFormat(formatByKey('commander'), walker, infoOf).problems.some((p) => p.kind === 'commander'), 'a planeswalker cannot lead Commander');
+  assert.deepEqual(checkFormat(formatByKey('brawl'), walker, infoOf).problems, [], 'but can lead Brawl');
+  const wrong = checkFormat(formatByKey('commander'), [lead('jace2', 'Jace'), card('forest', 'Forest', 99)], (c) => (c.id === 'jace2' ? { legal: ALL_LEGAL, identity: 'U', cmdr: 'both' } : infoOf(c)));
+  assert.deepEqual(wrong.problems.map((p) => p.text), ['Outside the commander\'s colors (blue): Forest']);
+  const colorless = checkFormat(formatByKey('commander'), [lead('ring2', 'Kozilek'), card('island', 'Island', 99)], infoOf);
+  assert.match(colorless.problems[0].text, /colorless/);
+});
+
+test('a card whose answer lacks the color identity is not checked yet', () => {
+  const deck = [lead('atraxa', 'Atraxa'), card('oldid', 'Old', 1), card('island', 'Island', 98)];
+  const r = checkFormat(formatByKey('commander'), deck, infoOf);
+  assert.equal(r.verdict, 'unchecked');
+  assert.equal(r.unchecked, 1);
 });
 
 test('cards not looked up, other games and empty decks', () => {

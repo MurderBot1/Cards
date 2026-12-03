@@ -24,6 +24,7 @@ import { cardInfo } from './cardInfo.js';
 import { manaCurve } from './manaCurve.js';
 import { curveHtml } from './curveView.js';
 import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } from './deckFormats.js';
+import { makeQuantityEditable } from './qtyEdit.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
@@ -657,6 +658,7 @@ function renderCardList(filter) {
     if (pill) pill.addEventListener('click', (e) => { e.stopPropagation(); toggleOwned(card); });
     row.querySelector('[data-action="dec"]').addEventListener('click', (e) => { e.stopPropagation(); changeQty(card, -1); });
     row.querySelector('[data-action="inc"]').addEventListener('click', (e) => { e.stopPropagation(); changeQty(card, 1); });
+    makeQuantityEditable(row.querySelector('.card-qty span'), { getValue: () => card.quantity, onCommit: (n) => setQty(card, n) });
     row.querySelectorAll('[data-action="open-detail"]').forEach((el) => {
       el.addEventListener('click', () => openCardDetail(card));
     });
@@ -948,8 +950,9 @@ async function checkOwnedFromCollections() {
 }
 els.ownCheckBtn.addEventListener('click', checkOwnedFromCollections);
 
-async function changeQty(card, delta) {
-  const newQty = card.quantity + delta;
+const changeQty = (card, delta) => setQty(card, card.quantity + delta);
+
+async function setQty(card, newQty) {
   try {
     activeCollection = await api.updateCardQuantity(activeCollection.id, card.id, Math.max(0, newQty));
   } catch (err) {
@@ -1400,11 +1403,13 @@ els.cardDetailCondition.querySelectorAll('button').forEach((btn) => {
   });
 });
 
+// the detail sheet's quantity: the - and + buttons, and a double-click on the number to type one
+let setDetailQty = null;
 els.cardDetailModal.querySelectorAll('.card-qty [data-action="inc"], .card-qty [data-action="dec"]').forEach((btn) => {
-  btn.addEventListener('click', async () => {
+  btn.addEventListener('click', () => setDetailQty(Math.max(0, (detailCard ? detailCard.quantity : 0) + (btn.dataset.action === 'inc' ? 1 : -1))));
+});
+setDetailQty = async (newQty) => {
     if (!detailCard || !activeCollection) return;
-    const delta = btn.dataset.action === 'inc' ? 1 : -1;
-    const newQty = Math.max(0, detailCard.quantity + delta);
     try {
       activeCollection = await api.updateCardQuantity(activeCollection.id, detailCard.id, newQty);
     } catch (err) {
@@ -1423,8 +1428,8 @@ els.cardDetailModal.querySelectorAll('.card-qty [data-action="inc"], .card-qty [
       showCardDetailOwned(detailCard);
       updateCardDetailPrice();
     }
-  });
-});
+};
+makeQuantityEditable(els.cardDetailQty, { getValue: () => (detailCard ? detailCard.quantity : 0), onCommit: (n) => setDetailQty(n) });
 
 // -----------------------------------------------------------------
 // "+" action sheet: search or scan

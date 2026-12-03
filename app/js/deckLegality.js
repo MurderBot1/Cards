@@ -4,8 +4,8 @@
  * "l" legal, "n" not legal, "b" banned, "r" restricted); the deck's size and copy limits are the format's rules. Pure:
  * what is known of each card is passed in.
  *
- * Two things are not tracked, and the results say so: sideboards (the whole list is checked as a main deck) and a
- * Commander deck's commander and color identity.
+ * Sideboards are not tracked, and the results say so (the whole list is checked as a main deck). A Commander or Brawl deck is checked for having a
+ * commander (cards marked `commander`), that each one is allowed to lead, and that no card is outside the commanders' color identity.
  */
 
 export const FORMATS = [
@@ -56,6 +56,48 @@ function copyLimit(format, card, info) {
 
 const listNames = (names, max = 6) => (names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} and ${names.length - max} more`);
 
+const IDENTITY_NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
+const identityWords = (letters) => (letters ? [...letters].map((l) => IDENTITY_NAMES[l]).join(', ') : 'colorless');
+
+/**
+ * The Commander / Brawl checks, adding to `problems`: a commander is chosen (at most two), each may lead a deck, and every other card fits the commanders'
+ * color identity. Returns how many cards could not be checked because they have not been looked up.
+ */
+function commanderChecks(format, magic, infoOf, problems) {
+  const commanders = magic.filter((c) => c.commander === true);
+  if (commanders.length === 0) {
+    problems.push({ kind: 'commander', text: 'Choose a commander' });
+    return 0;
+  }
+  if (commanders.length > 2) problems.push({ kind: 'commander', text: `At most 2 commanders (has ${commanders.length})` });
+  // a card with no answer yet is counted by the caller; one whose old answer lacks the color identity is counted here
+  const lacks = (info) => !!info && typeof info.identity !== 'string';
+  let unknown = 0;
+  const cannot = [];
+  let allowed = '';
+  let identityKnown = true;
+  for (const c of commanders) {
+    const info = infoOf(c);
+    if (!info || lacks(info)) { identityKnown = false; if (lacks(info)) unknown += copiesOf(c); continue; }
+    allowed += info.identity;
+    const kind = info.cmdr;
+    if (kind !== undefined && kind !== 'both' && !(kind === 'brawl' && format.key === 'brawl')) cannot.push(c.name);
+  }
+  if (cannot.length) problems.push({ kind: 'commander', text: `Can't be a commander: ${listNames(cannot)}` });
+  if (!identityKnown) return unknown;   // can't tell the colors yet: the rest of the deck waits for it
+
+  const outside = new Set();
+  for (const c of magic) {
+    if (c.commander === true) continue;
+    const info = infoOf(c);
+    if (!info) continue;
+    if (lacks(info)) { unknown += copiesOf(c); continue; }
+    if ([...info.identity].some((l) => !allowed.includes(l))) outside.add(c.name);
+  }
+  if (outside.size) problems.push({ kind: 'identity', text: `Outside the commander's colors (${identityWords([...new Set(allowed)].join(''))}): ${listNames([...outside])}` });
+  return unknown;
+}
+
 /**
  * Checks a deck against one format: { format, verdict, problems: [{ kind, text }], notes, unchecked }.
  *   verdict: "legal", "illegal" (problems say why) or "unchecked" (nothing wrong so far, but some cards aren't known yet).
@@ -101,8 +143,7 @@ export function checkFormat(format, cards, infoOf) {
   if (over.length) problems.push({ kind: 'copies', text: `Too many copies: ${listNames(over, 5)}` });
 
   const notes = [];
-  if (format.key === 'commander') notes.push("The commander and its color identity aren't checked.");
-  else if (format.key === 'brawl') notes.push("The commander and its color identity aren't checked.");
+  if (format.key === 'commander' || format.key === 'brawl') unchecked += commanderChecks(format, magic, infoOf, problems);
   else notes.push("Sideboards aren't tracked, so the whole list is checked as a main deck.");
   if (other > 0) notes.push(`${plural(other, 'card')} from other games ${other === 1 ? "isn't" : "aren't"} checked.`);
   if (unchecked > 0) notes.push(`${plural(unchecked, 'card')} not looked up yet, so ${unchecked === 1 ? 'it is' : 'they are'} not checked.`);
