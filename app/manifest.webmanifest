@@ -1,0 +1,13 @@
+{
+  "name": "Binder",
+  "short_name": "Binder",
+  "description": "Track, share and trade your trading cards.",
+  "start_url": "/?web=1",
+  "display": "standalone",
+  "background_color": "#0B0C0F",
+  "theme_color": "#0B0C0F",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
