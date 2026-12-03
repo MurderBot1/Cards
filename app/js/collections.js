@@ -99,6 +99,8 @@ const els = {
   legalFormat: document.getElementById('legality-format'),
   legalResult: document.getElementById('legality-result'),
   commanderBtn: document.getElementById('card-detail-commander-btn'),
+  sideBtn: document.getElementById('card-detail-side-btn'),
+  maybeBtn: document.getElementById('card-detail-maybe-btn'),
   moveBtn: document.getElementById('card-detail-move-btn'),
   moveModal: document.getElementById('modal-move-card'),
   moveTitle: document.getElementById('move-card-title'),
@@ -747,7 +749,7 @@ function updateCurve() {
   els.curvePanel.classList.toggle('hidden', !isOpen(els.curveToggle));
   if (!isOpen(els.curveToggle)) return;
   askCardInfo();
-  els.curvePanel.innerHTML = curveHtml(manaCurve(activeCollection.cards, (card) => cardInfo.get(card)), { loading: infoLoading });
+  els.curvePanel.innerHTML = curveHtml(manaCurve(activeCollection.cards.filter((c) => c.board !== 'side' && c.board !== 'maybe'), (card) => cardInfo.get(card)), { loading: infoLoading });
 }
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
@@ -1070,6 +1072,7 @@ function openCardDetail(card) {
   els.cardDetailQty.textContent = card.quantity;
   showCardDetailOwned(card);
   showCardDetailCommander(card);
+  showCardDetailBoard(card);
   els.cardDetailModal.classList.remove('hidden');
 }
 function closeCardDetail() {
@@ -1088,6 +1091,34 @@ function showCardDetailCommander(card) {
   els.commanderBtn.classList.toggle('hidden', !show);
   if (show) els.commanderBtn.textContent = card.commander === true ? 'Remove as commander' : 'Make commander';
 }
+// "Move to sideboard" / "Move to maybeboard" (or back to the main deck) on a deck card
+function showCardDetailBoard(card) {
+  const show = !!activeCollection && kindOf(activeCollection) === 'deck';
+  els.sideBtn.classList.toggle('hidden', !show);
+  els.maybeBtn.classList.toggle('hidden', !show);
+  if (!show) return;
+  els.sideBtn.textContent = card.board === 'side' ? 'Move to main deck' : 'Move to sideboard';
+  els.maybeBtn.textContent = card.board === 'maybe' ? 'Move to main deck' : 'Move to maybeboard';
+}
+async function moveToBoard(target) {
+  if (!detailCard || !activeCollection) return;
+  const board = detailCard.board === target ? 'main' : target;
+  try {
+    activeCollection = await api.setCardBoard(activeCollection.id, detailCard.id, board);
+  } catch (err) {
+    showToast(err.message || 'Could not move that', 3500);
+    return;
+  }
+  detailCard = activeCollection.cards.find((c) => c.id === detailCard.id) || detailCard;
+  renderCardList(els.detailSearch.value);
+  updateLegality();
+  syncActiveCollectionIntoList();
+  showCardDetailBoard(detailCard);
+  showCardDetailCommander(detailCard);
+  showToast(board === 'main' ? 'Moved to the main deck' : `Moved to the ${board === 'side' ? 'sideboard' : 'maybeboard'}`);
+}
+els.sideBtn.addEventListener('click', () => moveToBoard('side'));
+els.maybeBtn.addEventListener('click', () => moveToBoard('maybe'));
 els.commanderBtn.addEventListener('click', async () => {
   if (!detailCard || !activeCollection) return;
   if (await setCommander(detailCard, detailCard.commander !== true)) {

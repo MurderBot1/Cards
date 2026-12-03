@@ -40,7 +40,7 @@ test('a legal 60-card deck, with basics and a full playset', () => {
   const r = checkFormat(MODERN, deck, infoOf);
   assert.equal(r.verdict, 'legal');
   assert.deepEqual(r.problems, []);
-  assert.match(r.notes[0], /Sideboards/);
+  assert.deepEqual(r.notes, []);
 });
 
 test('banned and not-legal cards, too few cards, too many copies', () => {
@@ -123,4 +123,19 @@ test('cards not looked up, other games and empty decks', () => {
   // long lists are cut
   const many = Array.from({ length: 9 }, (_, i) => card('lotus', `Banned Card ${i}`, 1));
   assert.match(checkFormat(MODERN, many, infoOf).problems[0].text, /Banned: Banned Card 0, .*Banned Card 5 and 3 more$/);
+});
+
+test('a sideboard counts toward copies but not size; a maybeboard is ignored', () => {
+  const side = (id, name, q) => ({ ...card(id, name, q), board: 'side' });
+  const maybe = (id, name, q) => ({ ...card(id, name, q), board: 'maybe' });
+  const main = [card('island', 'Island', 56), card('bolt', 'Lightning Bolt', 3), card('ring2', 'Mind Stone', 1)];
+  const ok = checkFormat(MODERN, [...main, side('bolt', 'Lightning Bolt', 1), maybe('lotus', 'Black Lotus', 1)], infoOf);
+  assert.equal(ok.verdict, 'legal', 'the maybeboard banned card is not checked');
+  assert.match(ok.notes[0], /sideboard card counted/);
+  const over = checkFormat(MODERN, [...main, side('bolt', 'Lightning Bolt', 2)], infoOf);
+  assert.ok(over.problems.some((p) => p.kind === 'copies'), '3 + 2 copies across main and side');
+  const big = checkFormat(MODERN, [...main, side('island', 'Island', 16)], infoOf);
+  assert.ok(big.problems.some((p) => p.kind === 'sideboard'));
+  const banned = checkFormat(MODERN, [...main, side('lotus', 'Black Lotus', 1)], infoOf);
+  assert.ok(banned.problems.some((p) => p.kind === 'banned'), 'a sideboard card must be legal too');
 });

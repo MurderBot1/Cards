@@ -68,3 +68,14 @@ test('a Pokémon deck goes by Pokémon, Trainer and Energy, a Yu-Gi-Oh! deck by 
   // another game's type names mean nothing here
   assert.deepEqual(deckSections(yg, yg, () => ({ type: 'Creature' }), { game: 'yugioh' }).map((s) => s.title), ['Other']);
 });
+
+test('sideboard and maybeboard cards get sections of their own, last', () => {
+  const cards = [
+    { id: 'a', name: 'Bolt', quantity: 4, game: 'mtg' },
+    { id: 'b', name: 'Negate', quantity: 2, game: 'mtg', board: 'side' },
+    { id: 'c', name: 'Maybe Card', quantity: 1, game: 'mtg', board: 'maybe' },
+  ];
+  const info = () => ({ type: 'Instant' });
+  const out = deckSections(cards, cards, info);
+  assert.deepEqual(out.map((s) => [s.title, s.count]), [['Instant', 4], ['Sideboard', 2], ['Maybeboard', 1]]);
+});
