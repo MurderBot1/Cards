@@ -7,6 +7,7 @@
  * is announced with a 'binder:settings-open' event (detail: its name), so the pages that load their own data (selling, orders,
  * saved cards) fetch it only when they are looked at.
  */
+import { newCondition } from './newCondition.js';
 import { priceCurrency } from './currency.js';
 import { isAdminUser } from './reportsView.js';
 import { getSession } from './session.js';
@@ -31,6 +32,7 @@ const PAGES = [
   { name: 'appearance', title: 'Appearance', icon: icon('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'),
     sub: () => { const s = getSettings() || {}; return `${THEMES[s.theme] || 'Dark'} · ${SIZES[s.fontSize] || 'Medium'}`; } },
   { name: 'prices', title: 'Prices', icon: icon('<circle cx="12" cy="12" r="9"/><path d="M14.5 9.2c-.4-.8-1.4-1.2-2.5-1.2-1.4 0-2.5.7-2.5 1.8 0 2.5 5 1.4 5 3.9 0 1.1-1.1 1.8-2.5 1.8-1.2 0-2.2-.5-2.6-1.4M12 6.5V8m0 8v1.5"/>'), sub: () => priceCurrency() },
+  { name: 'cards', title: 'Adding cards', icon: icon('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M12 9v6M9 12h6"/>'), sub: () => `New cards are ${newCondition()}` },
   { name: 'scanner', title: 'Scanner', appOnly: true, icon: icon('<path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2M4 12h16"/>'), sub: () => 'Camera and scan quality' },
   { name: 'updates', title: 'Updates', appOnly: true, icon: icon('<path d="M12 4v11M8 11l4 4 4-4M4 19h16"/>'), sub: () => 'Keep Binder up to date' },
 ];

@@ -6,6 +6,7 @@
  * scanning a physical card. A collection can hold cards from any
  * mix of games — the game is chosen per search/scan, not per collection.
  */
+import { newCondition } from './newCondition.js';
 import { api, accountRequest, CONDITIONS, DEFAULT_CONDITION } from './api.js';
 import { getSession } from './session.js';
 import { syncNow } from './sync.js';
@@ -1000,7 +1001,7 @@ function openCommanderPicker({ replace = false } = {}) {
     if (await setCommander(card, true)) sheet.close();
   };
   const chooseFromCatalog = async (result) => {
-    const card = { ...result, game, condition: DEFAULT_CONDITION };
+    const card = { ...result, game, condition: newCondition() };
     try {
       activeCollection = await api.addCardToCollection(activeCollection.id, card);
     } catch (err) {
@@ -1712,7 +1713,7 @@ function watchSearchEnd() {
 
 function appendSearchResults(results) {
   results.forEach((result) => {
-    const card = { ...result, game: selectedSearchGame, condition: DEFAULT_CONDITION };
+    const card = { ...result, game: selectedSearchGame, condition: newCondition() };
     const row = document.createElement('button');
     row.className = 'card-row card-row--result';
     row.innerHTML = `
@@ -2119,7 +2120,7 @@ async function performCapture() {
     const { bbox, image_width, image_height, ...result } = await api.scanCard(blob, selectedScanGame);
 
     // added as Near Mint straight away; the session list below the camera is where it can be corrected
-    const card = { ...result, game: selectedScanGame, condition: DEFAULT_CONDITION };
+    const card = { ...result, game: selectedScanGame, condition: newCondition() };
     await addScannedCard(card, capturedFrameGray);
     capturingFrame = false;
     autoGoodStreak = 0;
