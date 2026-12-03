@@ -1257,6 +1257,13 @@ html.is-web [data-app-only] { display: none !important; }
 .import-paste summary { cursor: pointer; padding: 4px 0; }
 .import-paste textarea { margin-top: 6px; font-size: 0.78rem; resize: vertical; }
 #import-summary { margin-top: 12px; white-space: pre-line; }
+.import-preview { margin-top: 8px; }
+.import-preview-title { font-size: var(--text-sm); font-weight: 600; margin-bottom: 6px; }
+.import-preview-title--ok { color: var(--success); }
+.import-unmatched { list-style: none; padding: 0; margin: 0; max-height: 180px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.import-unmatched li { padding: 8px 10px; font-size: var(--text-sm); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.import-unmatched li:last-child { border-bottom: none; }
+.import-flag { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--danger); color: #fff; font-size: 0.65rem; font-weight: 700; margin-right: 4px; }
 .foil-badge {
   display: inline-block;
   margin-left: 4px;

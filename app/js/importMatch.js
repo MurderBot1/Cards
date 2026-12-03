@@ -140,3 +140,16 @@ export function buildCards(rows, matches, defaultGame = 'mtg') {
     return card;
   });
 }
+
+/**
+ * What an import will do, to show before anything is saved: { total, matched, unmatched: [{ index, name, set, quantity }] }.
+ *   `magicIndexes` are the rows looked up at Scryfall; `matches` is what matchMagicRows found (by row index). Rows of other games are not looked up,
+ *   so they are never "unmatched": they go in as written. An unmatched row is still added as written, but the person is told first.
+ */
+export function importPreview(rows, matches, magicIndexes) {
+  const unmatched = [];
+  for (const i of magicIndexes) {
+    if (!matches.has(i)) unmatched.push({ index: i, name: rows[i].name, set: rows[i].setCode || rows[i].setName || '', quantity: rows[i].quantity });
+  }
+  return { total: rows.length, matched: magicIndexes.length - unmatched.length, unmatched };
+}
