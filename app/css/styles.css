@@ -1897,3 +1897,8 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+
+/* the card picture shown large (tap the picture in a card's sheet) */
+.card-detail-image img { cursor: zoom-in; }
+.image-zoom { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.85); cursor: zoom-out; }
+.image-zoom img { max-width: min(92vw, 520px); max-height: 92vh; width: auto; height: auto; border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
