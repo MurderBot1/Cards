@@ -28,3 +28,26 @@ test('sorts by price with unsold cards last, and by name', () => {
   assert.equal(ids(applyFilters(cards, prices, { ...defaultFilters(), sort: 'high' })), 'dabc');
   assert.equal(ids(applyFilters(cards, prices, { ...defaultFilters(), sort: 'name' })), 'cbda');
 });
+
+import { hasOfferFilters, offerParams, priceToCents } from '../js/marketFilter.js';
+
+test('prices typed by a person become cents', () => {
+  assert.equal(priceToCents('12.5'), 1250);
+  assert.equal(priceToCents('$1,234.56'), 123456);
+  assert.equal(priceToCents(' 3 '), 300);
+  for (const bad of ['', 'abc', '-1', '1.234', null, undefined]) assert.equal(priceToCents(bad), null, String(bad));
+});
+
+test('offer filters become the Worker query, and count as filters', () => {
+  assert.deepEqual(offerParams(defaultFilters()), {});
+  assert.equal(hasOfferFilters(defaultFilters()), false);
+  const f = { ...defaultFilters(), condition: 'Near Mint', foil: 'plain', language: 'Japanese', min: '5', max: '20.50' };
+  assert.deepEqual(offerParams(f), { condition: 'Near Mint', foil: 0, language: 'Japanese', minCents: 500, maxCents: 2050 });
+  assert.deepEqual(offerParams({ ...defaultFilters(), foil: 'foil', max: 'lots' }), { foil: 1 });
+  assert.equal(activeCount(f), 5);
+});
+
+test('with an offer filter, a card shows only when a matching offer gave it a price', () => {
+  const f = { ...defaultFilters(), condition: 'Near Mint' };
+  assert.equal(ids(applyFilters(cards, prices, f)), 'abd');
+});

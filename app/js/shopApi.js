@@ -21,7 +21,7 @@ const qs = (params) => {
 
 export const shopApi = {
   // the market (public)
-  prices: (ids) => get(`/shop/prices${qs({ ids: ids.join(',') })}`),
+  prices: (ids, filters = {}) => get(`/shop/prices${qs({ ...filters, ids: ids.join(',') })}`),
   listings: (params) => get(`/shop/listings${qs(params)}`),
   // a seller's listings
   myListings: () => get('/shop/listings/mine'),

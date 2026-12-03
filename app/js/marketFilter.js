@@ -1,6 +1,7 @@
 /**
  * marketFilter.js
- * The filters on the Shop search: which game, only cards somebody is selling, and the order. Pure, so it can be tested; market.js draws the chips.
+ * The filters on the Shop search: which game, only cards somebody is selling, the order, and what the offers must be like (condition, foil, language,
+ * price range: those are applied by the Worker, which only counts the listings that match, so a card with none has no price). Pure, so it can be tested; market.js draws the chips.
  */
 
 export const SORTS = [
@@ -10,16 +11,41 @@ export const SORTS = [
   { id: 'name', label: 'Name A to Z' },
 ];
 
-export const defaultFilters = () => ({ game: '', forSale: false, sort: 'best' });
+export const defaultFilters = () => ({ game: '', forSale: false, sort: 'best', condition: '', foil: '', language: '', min: '', max: '' });
+
+/** "12.5" or "$12" -> cents, or null when it isn't a price. */
+export function priceToCents(text) {
+  const t = String(text === undefined || text === null ? '' : text).replace(/[$,\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const cents = Math.round(Number(t) * 100);
+  return cents <= 100000000 ? cents : null;
+}
+
+/** The offer filters as the query the Worker takes (condition, foil=1|0, language, minCents, maxCents); only what is set. */
+export function offerParams(filters) {
+  const out = {};
+  if (filters.condition) out.condition = filters.condition;
+  if (filters.foil === 'foil') out.foil = 1;
+  if (filters.foil === 'plain') out.foil = 0;
+  if (filters.language) out.language = filters.language;
+  const min = priceToCents(filters.min);
+  const max = priceToCents(filters.max);
+  if (min !== null) out.minCents = min;
+  if (max !== null) out.maxCents = max;
+  return out;
+}
+
+/** True when any offer filter is set (such cards are only shown if a matching offer exists). */
+export const hasOfferFilters = (filters) => Object.keys(offerParams(filters)).length > 0;
 
 /** How many filters are changed from the default (for the badge and the "Clear" link). */
 export function activeCount(filters) {
-  return (filters.game ? 1 : 0) + (filters.forSale ? 1 : 0) + (filters.sort !== 'best' ? 1 : 0);
+  return (filters.game ? 1 : 0) + (filters.forSale ? 1 : 0) + (filters.sort !== 'best' ? 1 : 0) + Object.keys(offerParams(filters)).length;
 }
 
 /** The cards that pass the filters, in the chosen order. `prices` maps a card id to { fromCents }; a card with no entry has no sellers. */
 export function applyFilters(cards, prices, filters) {
-  let out = cards.filter((c) => (!filters.game || c.game === filters.game) && (!filters.forSale || !!prices[c.id]));
+  let out = cards.filter((c) => (!filters.game || c.game === filters.game) && ((!filters.forSale && !hasOfferFilters(filters)) || !!prices[c.id]));
   if (filters.sort === 'name') out = out.slice().sort((a, b) => a.name.localeCompare(b.name));
   if (filters.sort === 'low' || filters.sort === 'high') {
     const dir = filters.sort === 'low' ? 1 : -1;

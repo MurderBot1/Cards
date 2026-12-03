@@ -536,3 +536,25 @@ test('address suggestions: signed in only, US street addresses with state codes,
   assert.equal((await shop.call('GET', '/api/shop/address/suggest?q=1932+market')).data.unavailable, true, 'also when it refuses');
   assert.equal((await shop.call('GET', '/api/shop/address/suggest?q=19')).data.unavailable, undefined, 'a short search is not an outage');
 });
+
+test('prices and listings can be filtered by condition, foil, language and price range, in the Worker', async () => {
+  const shop = await createShop();
+  shop.world = fakeWorld();
+  shop.makeSeller('bob');
+  const make = (change) => shop.call('POST', '/api/shop/listing', listing(change), 'bob');
+  await make({ condition: 'Near Mint', priceCents: 1000 });
+  await make({ condition: 'Lightly Played', priceCents: 500, foil: true });
+  await make({ condition: 'Heavily Played', priceCents: 300, language: 'Japanese' });
+  const price = async (qs) => (await shop.call('GET', `/api/shop/prices?ids=mtg-abc${qs}`, undefined, null)).data.prices['mtg-abc'];
+  const names = async (qs) => (await shop.call('GET', `/api/shop/listings?cardId=mtg-abc${qs}`, undefined, null)).data.listings.map((l) => l.priceCents).sort((a, b) => a - b);
+
+  assert.deepEqual([(await price('')).count, (await price('')).fromCents], [3, 300]);
+  assert.deepEqual(await names('&condition=Near%20Mint'), [1000]);
+  assert.deepEqual(await names('&foil=1'), [500]);
+  assert.deepEqual(await names('&foil=0'), [300, 1000]);
+  assert.deepEqual(await names('&language=Japanese'), [300]);
+  assert.deepEqual(await names('&minCents=400&maxCents=900'), [500]);
+  assert.deepEqual([(await price('&condition=Lightly%20Played')).fromCents, (await price('&minCents=400')).fromCents], [500, 500]);
+  assert.equal(await price('&condition=Damaged'), undefined, 'no matching listing: no price');
+  assert.deepEqual(await names('&condition=Nonsense&minCents=abc'), [300, 500, 1000], 'what is not understood is ignored');
+});

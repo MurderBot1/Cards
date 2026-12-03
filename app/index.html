@@ -63,6 +63,18 @@
             </label>
             <button class="link-btn hidden" type="button" id="market-clearfilters">Clear</button>
           </div>
+          <div class="filter-row filter-row--offers" id="market-offer-filters" role="group" aria-label="What the offers must be like">
+            <label class="filter-sort filter-select"><span class="sr-only">Condition</span>
+              <select id="market-condition"><option value="">Any condition</option><option>Near Mint</option><option>Lightly Played</option><option>Moderately Played</option><option>Heavily Played</option><option>Damaged</option></select>
+            </label>
+            <label class="filter-sort filter-select"><span class="sr-only">Foil</span>
+              <select id="market-foil"><option value="">Foil or not</option><option value="foil">Foil only</option><option value="plain">Non-foil only</option></select>
+            </label>
+            <label class="filter-sort filter-select"><span class="sr-only">Language</span>
+              <select id="market-language"><option value="">Any language</option><option>English</option><option>Japanese</option><option>German</option><option>French</option><option>Spanish</option><option>Italian</option><option>Portuguese</option><option>Korean</option><option>Chinese (Simplified)</option><option>Chinese (Traditional)</option><option>Russian</option></select>
+            </label>
+            <span class="filter-price"><label class="sr-only" for="market-min">Lowest price in dollars</label><input id="market-min" type="text" inputmode="decimal" placeholder="Min $" autocomplete="off"><span aria-hidden="true">&ndash;</span><label class="sr-only" for="market-max">Highest price in dollars</label><input id="market-max" type="text" inputmode="decimal" placeholder="Max $" autocomplete="off"></span>
+          </div>
         </div>
         <p class="market-heading" id="market-heading">Just listed</p>
         <div class="market-list market-grid" id="market-list"></div>
