@@ -4,7 +4,7 @@
  * sync with whatever is on screen, and initializes the collection
  * and settings modules.
  */
-import { initCollections, closeCollectionDetail, isInCollectionDetail } from './collections.js';
+import { initCollections, closeCollectionDetail, isInCollectionDetail, openCollection, openListRef } from './collections.js';
 import { initSettings } from './settings.js';
 import { initSync } from './sync.js';
 import { initUpdates, launchUpdateCheck } from './updates.js';
@@ -21,7 +21,8 @@ import { handleCheckoutReturn, renderCartPage } from './cartView.js';
 import { initOrders } from './ordersView.js';
 import { initReports } from './reportsView.js';
 import { initPayment } from './paymentView.js';
-import { closeSettingsPage, initSettingsPages, isInSettingsPage, openSettingsSection, showSettingsHome } from './settingsPages.js';
+import { buildPath, parseRoute } from './router.js';
+import { closeSettingsPage, currentSettingsPage, initSettingsPages, isInSettingsPage, openSettingsSection, showSettingsHome } from './settingsPages.js';
 
 const TAB_TITLES = { shop: 'Shop', collection: 'Collection', settings: 'Settings', cart: 'Your cart' };   // the cart is a page, not a tab
 
@@ -39,6 +40,35 @@ const tabBar = document.getElementById('tab-bar');
 const viewRoot = document.getElementById('view-root');
 const appHeader = document.getElementById('app-header');
 const cartButton = document.getElementById('header-cart');
+// ---- addresses (router.js): the website keeps the address in step with the page, so a reload or a shared link opens the same place
+let urlPending = false;
+let routing = false;    // an address is being opened: the address is not rewritten until it has been
+let urlMode = 'push';   // the next update replaces the current history entry instead of adding one (the first page, a place that was not found)
+function syncUrl() {
+  if (!IS_WEB || urlPending || routing) return;
+  urlPending = true;
+  queueMicrotask(() => {   // wait for the whole move (a tab change closes a list, opens a page...) to settle
+    urlPending = false;
+    const open = openListRef();
+    const path = buildPath({ tab: activeTab, kind: open && open.kind, id: open && open.id, section: activeTab === 'settings' ? currentSettingsPage() : '' });
+    if (path === window.location.pathname) { urlMode = 'push'; return; }
+    try { window.history[urlMode === 'replace' ? 'replaceState' : 'pushState'](null, '', path + window.location.search + window.location.hash); } catch (e) { /* the address stays as it was */ }
+    urlMode = 'push';
+  });
+}
+// go to the place an address names (the first page, and the back and forward buttons)
+async function applyRoute(route) {
+  routing = true;
+  try {
+    showTab(route.tab);
+    if (route.tab === 'collection' && route.id) await openCollection(route.id);
+    if (route.tab === 'settings' && route.section) openSettingsSection(route.section);
+  } finally {
+    routing = false;
+    syncUrl();
+  }
+}
+
 const TAB_ORDER = [...tabButtons].map((b) => b.dataset.tab);
 
 function setHeader(title, subtitle) {
@@ -86,6 +116,7 @@ function showTab(tab) {
   headerBackBtn.classList.toggle('hidden', !((tab === 'collection' && isInCollectionDetail()) || tab === 'cart'));
   setHeader(TAB_TITLES[tab], '');
   if (tab === 'cart') renderCartPage();
+  syncUrl();
   if (shopReady) {
     if (tab === 'shop') refreshMarket();
     if (tab === 'settings') {
@@ -122,6 +153,7 @@ headerBackBtn.addEventListener('click', () => {
 function onCollectionNavigate({ inDetail, title, subtitle }) {
   headerBackBtn.classList.toggle('hidden', !inDetail);
   setHeader(title, subtitle);
+  syncUrl();
 }
 
 async function boot() {
@@ -140,6 +172,7 @@ async function boot() {
       if (activeTab !== 'settings') return;
       headerBackBtn.classList.toggle('hidden', !inPage);
       setHeader(title, '');
+      syncUrl();
     },
   });
   initOffline();
@@ -152,7 +185,13 @@ async function boot() {
   initMarket();
   shopReady = true;
   if (!IS_WEB) initUpdates({ onToast: showToast });
-  showTab('shop');
+  if (IS_WEB) {
+    window.addEventListener('popstate', () => { urlMode = 'replace'; applyRoute(parseRoute(window.location.pathname)); });
+    urlMode = 'replace';   // opening the page is not a step to go back to
+    await applyRoute(parseRoute(window.location.pathname));   // (an address that names nothing, or a list that is gone, is tidied to where the app ended up)
+  } else {
+    showTab('shop');
+  }
   handleCheckoutReturn();  // back from paying? say what happened and show the order
 }
 

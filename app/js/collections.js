@@ -658,7 +658,7 @@ els.deleteCollectionBtn.addEventListener('click', () => {
 // -----------------------------------------------------------------
 // collection detail
 // -----------------------------------------------------------------
-async function openCollection(id) {
+export async function openCollection(id) {
   activeCollection = await api.getCollection(id);
   if (!activeCollection) return;
   els.listSubview.classList.add('hidden');
@@ -678,7 +678,7 @@ async function openCollection(id) {
   renderCardList('');
   const count = activeCollection.cards.length;
   if (onNavigate) {
-    onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}` });
+    onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
   }
   refreshPrices(activeCollection);
 }
@@ -1102,7 +1102,7 @@ function syncActiveCollectionIntoList() {
   const idx = collections.findIndex((c) => c.id === activeCollection.id);
   if (idx !== -1) collections[idx] = activeCollection;
   const count = activeCollection.cards.length;
-  if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}` });
+  if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
 }
 
 // ---- filter and sort (cardFilter.js) -------------------------------------------------------------
@@ -2281,6 +2281,11 @@ export async function initCollections(navigateCallback) {
     },
   });
   await refreshCollections();
+}
+
+/** The open list as { kind, id }, or null at the list of lists (for the address). */
+export function openListRef() {
+  return activeCollection ? { kind: kindOf(activeCollection), id: activeCollection.id } : null;
 }
 
 export function isInCollectionDetail() {

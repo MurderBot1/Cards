@@ -70,7 +70,7 @@ function show(name) {
   const root = scroller();
   if (root) root.dataset.mode = name ? 'page' : 'home';
   markCurrent();
-  if (onNavigate) onNavigate({ inPage: !!name && narrow(), title: name && narrow() ? titleOf(name) : 'Settings' });
+  if (onNavigate) onNavigate({ inPage: !!name && narrow(), title: name && narrow() ? titleOf(name) : 'Settings', name });
   if (name) announce(name);
 }
 
@@ -88,6 +88,11 @@ export function showSettingsHome() {
   if (!home) return;
   drawRows();
   show(narrow() ? '' : (current || 'account'));
+}
+
+/** The page that is open ('' is the list, on a phone). */
+export function currentSettingsPage() {
+  return current;
 }
 
 /** True while a page is open over the list on a phone (the header's back arrow is then showing). */
