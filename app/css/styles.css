@@ -1897,3 +1897,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+.top-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.top-name { font-weight: 600; overflow-wrap: anywhere; }
+.top-count { color: var(--text-dim); white-space: nowrap; }
+.top-note { margin: 12px 0 0; color: var(--text-dim); font-size: var(--text-sm); }

@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { openTopCards } from './topCardsView.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -1490,6 +1491,7 @@ async function copyShareLink() {
   showToast(done ? 'Link copied' : 'Press and hold the link to copy it');
 }
 els.shareBtn.addEventListener('click', openShare);
+document.getElementById('top-cards-btn').addEventListener('click', () => { if (activeCollection) openTopCards(activeCollection); });
 
 // the "more" menu (import, export, share, delete): opens under its button, closes on a pick, a tap elsewhere, or Escape
 const moreBtn = document.getElementById('more-btn');
