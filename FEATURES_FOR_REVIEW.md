@@ -32,3 +32,4 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 26 | Highlight the search in shop results | [#116](https://github.com/MurderBot1/Cards/pull/116) | In shop search results the searched words are highlighted in card names. |
 | 27 | Back to the top (shop) | [#117](https://github.com/MurderBot1/Cards/pull/117) | Scrolling far down shop results shows a round back-to-top button above the tab bar; one tap scrolls smoothly up. |
 | 28 | "no price" badge | [#118](https://github.com/MurderBot1/Cards/pull/118) | After a list's price look-up finishes, cards still without a price show a faint "no price" (also when the price sites cannot be reached; the tooltip says so). |
+| 29 | See the card on a card site | [#119](https://github.com/MurderBot1/Cards/pull/119) | A card's sheet links to a search for it on Scryfall / YGOPRODeck / pokemon.com (website only: the apps' system browser opens the shop's own pages only). URL formats not checked live. |
