@@ -26,6 +26,9 @@ function updateBadge() {
   const n = cartCount();
   el.textContent = n > 99 ? '99+' : String(n);
   el.classList.toggle('hidden', n === 0);
+  el.setAttribute('aria-hidden', 'true');   // the count is in the button's name instead
+  const button = document.getElementById('header-cart');
+  if (button) button.setAttribute('aria-label', n > 0 ? `Open your cart, ${n} ${n === 1 ? 'card' : 'cards'}` : 'Open your cart');
   if (shownCount !== null && n > shownCount) {   // something was added: the badge pops and the cart button gives a little bump
     for (const target of [el, document.getElementById('header-cart')]) {
       if (!target) continue;

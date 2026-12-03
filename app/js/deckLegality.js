@@ -4,7 +4,8 @@
  * "l" legal, "n" not legal, "b" banned, "r" restricted); the deck's size and copy limits are the format's rules. Pure:
  * what is known of each card is passed in.
  *
- * Sideboards are not tracked, and the results say so (the whole list is checked as a main deck). A Commander or Brawl deck is checked for having a
+ * A card's `board` puts it in the sideboard ('side') or the maybeboard ('maybe'; never checked). The deck size counts the main deck only, the
+ * copy limit counts main deck and sideboard together, and a sideboard holds at most 15. A Commander or Brawl deck is checked for having a
  * commander (cards marked `commander`), that each one is allowed to lead, and that no card is outside the commanders' color identity.
  */
 
@@ -28,6 +29,9 @@ const ANY_NUMBER = new Set([
 const SEVEN = new Set(['seven dwarves']);
 
 const LEGALITY_WORDS = { n: 'Not legal', b: 'Banned', r: 'Restricted' };
+
+/** The most cards a sideboard may hold in the formats that have one. */
+export const SIDEBOARD_MAX = 15;
 
 export const formatByKey = (key) => FORMATS.find((f) => f.key === key) || null;
 
@@ -101,11 +105,11 @@ function commanderChecks(format, magic, infoOf, problems) {
 /**
  * Checks a deck against one format: { format, verdict, problems: [{ kind, text }], notes, unchecked }.
  *   verdict: "legal", "illegal" (problems say why) or "unchecked" (nothing wrong so far, but some cards aren't known yet).
- *   kinds: "banned", "not-legal", "size", "copies".
+ *   kinds: "banned", "not-legal", "size", "copies", "sideboard".
  */
 export function checkFormat(format, cards, infoOf) {
-  const magic = (cards || []).filter((c) => c.game === 'mtg' && copiesOf(c) > 0);
-  const other = (cards || []).filter((c) => c.game !== 'mtg').reduce((n, c) => n + copiesOf(c), 0);
+  const magic = (cards || []).filter((c) => c.game === 'mtg' && copiesOf(c) > 0 && c.board !== 'maybe');   // the maybeboard is not part of the deck
+  const other = (cards || []).filter((c) => c.game !== 'mtg' && c.board !== 'maybe').reduce((n, c) => n + copiesOf(c), 0);
   const problems = [];
   let unchecked = 0;
 
@@ -113,6 +117,7 @@ export function checkFormat(format, cards, infoOf) {
   const notLegal = new Set();
   const byName = new Map();  // name -> { card, copies, info }
   let total = 0;
+  let side = 0;
   for (const card of magic) {
     const info = infoOf(card);
     const status = cardStatus(info, format.key);
@@ -124,7 +129,8 @@ export function checkFormat(format, cards, infoOf) {
     entry.copies += copiesOf(card);
     if (info && !entry.info) entry.info = info;
     byName.set(key, entry);
-    total += copiesOf(card);
+    if (card.board === 'side') side += copiesOf(card);
+    else total += copiesOf(card);
   }
   if (banned.size) problems.push({ kind: 'banned', text: `Banned: ${listNames([...banned])}` });
   if (notLegal.size) problems.push({ kind: 'not-legal', text: `Not legal in ${format.label}: ${listNames([...notLegal])}` });
@@ -135,6 +141,8 @@ export function checkFormat(format, cards, infoOf) {
     problems.push({ kind: 'size', text: `Needs at least ${format.min} cards (has ${total})` });
   }
 
+  if (side > SIDEBOARD_MAX) problems.push({ kind: 'sideboard', text: `A sideboard holds at most ${SIDEBOARD_MAX} cards (has ${side})` });
+
   const over = [];
   for (const { card, copies, info } of byName.values()) {
     const limit = copyLimit(format, card, info);
@@ -143,8 +151,8 @@ export function checkFormat(format, cards, infoOf) {
   if (over.length) problems.push({ kind: 'copies', text: `Too many copies: ${listNames(over, 5)}` });
 
   const notes = [];
-  if (format.key === 'commander' || format.key === 'brawl') unchecked += commanderChecks(format, magic, infoOf, problems);
-  else notes.push("Sideboards aren't tracked, so the whole list is checked as a main deck.");
+  if (format.key === 'commander' || format.key === 'brawl') unchecked += commanderChecks(format, magic.filter((c) => c.board !== 'side'), infoOf, problems);
+  if (side > 0 && format.key !== 'commander' && format.key !== 'brawl') notes.push(`${plural(side, 'sideboard card')} counted toward the copy limit, not the deck size.`);
   if (other > 0) notes.push(`${plural(other, 'card')} from other games ${other === 1 ? "isn't" : "aren't"} checked.`);
   if (unchecked > 0) notes.push(`${plural(unchecked, 'card')} not looked up yet, so ${unchecked === 1 ? 'it is' : 'they are'} not checked.`);
 

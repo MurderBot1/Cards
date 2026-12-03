@@ -288,6 +288,15 @@ export function initMarket() {
     const item = e.target.closest('.market-item');
     if (item) openOffers(shown[Number(item.dataset.index)]);
   });
+  // "Find in shop" from a deck: search the shop for that card
+  window.addEventListener('binder:shop-search', (e) => {
+    const text = String((e.detail && e.detail.query) || '').trim();
+    els.search.value = text;
+    els.clear.classList.toggle('hidden', !text);
+    clearTimeout(timer);
+    query = text;
+    load(true);
+  });
   els.filterRow.addEventListener('click', (e) => {
     const chip = e.target.closest('.filter-chip');
     if (!chip) return;

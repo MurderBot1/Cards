@@ -27,6 +27,7 @@ import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } fro
 import { makeQuantityEditable } from './qtyEdit.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
+import { missingCards } from './deckMissing.js';
 import { deckStats } from './deckStats.js';
 import { deckStatsHtml } from './deckStatsView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
@@ -95,12 +96,17 @@ const els = {
   curveBox: document.getElementById('deck-curve'),
   curveToggle: document.getElementById('deck-curve-toggle'),
   curvePanel: document.getElementById('deck-curve-panel'),
+  missingBox: document.getElementById('deck-missing'),
+  missingToggle: document.getElementById('deck-missing-toggle'),
+  missingPanel: document.getElementById('deck-missing-panel'),
   legalBox: document.getElementById('deck-legality'),
   legalToggle: document.getElementById('deck-legality-toggle'),
   legalPanel: document.getElementById('deck-legality-panel'),
   legalFormat: document.getElementById('legality-format'),
   legalResult: document.getElementById('legality-result'),
   commanderBtn: document.getElementById('card-detail-commander-btn'),
+  sideBtn: document.getElementById('card-detail-side-btn'),
+  maybeBtn: document.getElementById('card-detail-maybe-btn'),
   moveBtn: document.getElementById('card-detail-move-btn'),
   moveModal: document.getElementById('modal-move-card'),
   moveTitle: document.getElementById('move-card-title'),
@@ -575,6 +581,7 @@ async function openCollection(id) {
   resetFilters();
   els.curveToggle.setAttribute('aria-expanded', 'false');
   els.legalToggle.setAttribute('aria-expanded', 'false');
+  els.missingToggle.setAttribute('aria-expanded', 'false');
   infoAsked = '';
   useDeckFormat(activeCollection);
   applyDeckGame();
@@ -626,6 +633,7 @@ function renderCardList(filter) {
   }
   updateCurve();
   updateLegality();
+  updateMissing();
   els.cardList.innerHTML = '';
   els.detailEmpty.classList.toggle('hidden', total > 0);
   els.noMatches.classList.toggle('hidden', total === 0 || cards.length > 0);
@@ -740,6 +748,38 @@ const deckWithMagic = () => {
   return have ? have.game === 'mtg' : activeCollection.cards.some((c) => c.game === 'mtg');
 };
 
+// "What am I missing?": the deck's cards still to find, each one tap from a search for it in the shop
+function updateMissing() {
+  const show = !!activeCollection && kindOf(activeCollection) === 'deck';
+  els.missingBox.classList.toggle('hidden', !show);
+  els.missingToggle.classList.toggle('hidden', !show);
+  if (!show) return;
+  const open = isOpen(els.missingToggle);
+  els.missingPanel.classList.toggle('hidden', !open);
+  if (!open) return;
+  const m = missingCards(activeCollection.cards, (card) => (pricesEnabled() ? unitPrice(card) : null));
+  if (m.rows.length === 0) {
+    els.missingPanel.innerHTML = '<p class="field-hint">You have every card in this deck.</p>';
+    return;
+  }
+  const cost = pricesEnabled() && m.cost > 0 ? ` &middot; about ${escapeHtml(formatPrice(m.cost))}${m.unpriced ? '+' : ''} to buy` : '';
+  els.missingPanel.innerHTML = `<p class="missing-summary">${m.copies} card${m.copies === 1 ? '' : 's'} to find${cost}</p>` + m.rows.map((r, i) => `
+    <button class="missing-row" type="button" data-i="${i}" aria-label="Find ${escapeHtml(r.card.name)} in the shop">
+      <span class="missing-name">${escapeHtml(r.card.name)}</span>
+      <span class="missing-need">${r.missing} needed</span>
+      <span class="missing-find">Find in shop <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
+    </button>`).join('');
+  els.missingPanel.querySelectorAll('.missing-row').forEach((b) => b.addEventListener('click', () => {
+    const row = m.rows[Number(b.dataset.i)];
+    window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'shop' } }));
+    window.dispatchEvent(new CustomEvent('binder:shop-search', { detail: { query: row.card.name } }));
+  }));
+}
+els.missingToggle.addEventListener('click', () => {
+  els.missingToggle.setAttribute('aria-expanded', String(!isOpen(els.missingToggle)));
+  updateMissing();
+});
+
 // a deck's mana curve (manaCurve.js)
 function updateCurve() {
   const show = deckWithMagic();
@@ -750,8 +790,9 @@ function updateCurve() {
   if (!isOpen(els.curveToggle)) return;
   askCardInfo();
   const info = (card) => cardInfo.get(card);
-  const stats = deckStats(activeCollection.cards, info, pricesEnabled() ? collectionValue(activeCollection.cards) : null);
-  els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(activeCollection.cards, info), { loading: infoLoading });
+  const mainDeck = activeCollection.cards.filter((c) => c.board !== 'side' && c.board !== 'maybe');   // the sideboard and maybeboard are not part of the stats
+  const stats = deckStats(mainDeck, info, pricesEnabled() ? collectionValue(mainDeck) : null);
+  els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(mainDeck, info), { loading: infoLoading });
 }
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
@@ -1074,6 +1115,7 @@ function openCardDetail(card) {
   els.cardDetailQty.textContent = card.quantity;
   showCardDetailOwned(card);
   showCardDetailCommander(card);
+  showCardDetailBoard(card);
   els.cardDetailModal.classList.remove('hidden');
 }
 function closeCardDetail() {
@@ -1092,6 +1134,34 @@ function showCardDetailCommander(card) {
   els.commanderBtn.classList.toggle('hidden', !show);
   if (show) els.commanderBtn.textContent = card.commander === true ? 'Remove as commander' : 'Make commander';
 }
+// "Move to sideboard" / "Move to maybeboard" (or back to the main deck) on a deck card
+function showCardDetailBoard(card) {
+  const show = !!activeCollection && kindOf(activeCollection) === 'deck';
+  els.sideBtn.classList.toggle('hidden', !show);
+  els.maybeBtn.classList.toggle('hidden', !show);
+  if (!show) return;
+  els.sideBtn.textContent = card.board === 'side' ? 'Move to main deck' : 'Move to sideboard';
+  els.maybeBtn.textContent = card.board === 'maybe' ? 'Move to main deck' : 'Move to maybeboard';
+}
+async function moveToBoard(target) {
+  if (!detailCard || !activeCollection) return;
+  const board = detailCard.board === target ? 'main' : target;
+  try {
+    activeCollection = await api.setCardBoard(activeCollection.id, detailCard.id, board);
+  } catch (err) {
+    showToast(err.message || 'Could not move that', 3500);
+    return;
+  }
+  detailCard = activeCollection.cards.find((c) => c.id === detailCard.id) || detailCard;
+  renderCardList(els.detailSearch.value);
+  updateLegality();
+  syncActiveCollectionIntoList();
+  showCardDetailBoard(detailCard);
+  showCardDetailCommander(detailCard);
+  showToast(board === 'main' ? 'Moved to the main deck' : `Moved to the ${board === 'side' ? 'sideboard' : 'maybeboard'}`);
+}
+els.sideBtn.addEventListener('click', () => moveToBoard('side'));
+els.maybeBtn.addEventListener('click', () => moveToBoard('maybe'));
 els.commanderBtn.addEventListener('click', async () => {
   if (!detailCard || !activeCollection) return;
   if (await setCommander(detailCard, detailCard.commander !== true)) {

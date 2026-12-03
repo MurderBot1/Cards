@@ -130,6 +130,7 @@
           <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-missing-toggle" type="button" aria-label="What am I missing?" title="What am I missing?" aria-expanded="false" aria-controls="deck-missing-panel"><svg viewBox="0 0 24 24"><path d="M6 7h13l-1.5 8.5a2 2 0 01-2 1.5H9.5a2 2 0 01-2-1.6L5.5 4H3"/><circle cx="10" cy="20" r="1"/><circle cx="16" cy="20" r="1"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
         </div>
         <div class="filter-panel hidden" id="filter-panel">
@@ -168,6 +169,9 @@
         <p class="list-count" id="collection-detail-count">0 cards</p>
         <div class="deck-curve hidden" id="deck-curve">
           <div class="deck-curve-panel hidden" id="deck-curve-panel"></div>
+        </div>
+        <div class="deck-curve hidden" id="deck-missing">
+          <div class="deck-curve-panel hidden" id="deck-missing-panel" aria-live="polite"></div>
         </div>
         <div class="deck-curve hidden" id="deck-legality">
           <div class="deck-curve-panel hidden" id="deck-legality-panel">
@@ -586,6 +590,8 @@
     </div>
 
     <button class="btn btn-secondary btn-block hidden" id="card-detail-commander-btn" type="button">Make commander</button>
+    <button class="btn btn-secondary btn-block hidden" id="card-detail-side-btn" type="button">Move to sideboard</button>
+    <button class="btn btn-secondary btn-block hidden" id="card-detail-maybe-btn" type="button">Move to maybeboard</button>
     <button class="btn btn-secondary btn-block" id="card-detail-move-btn" type="button">Move to another list&hellip;</button>
   </div>
 </div>

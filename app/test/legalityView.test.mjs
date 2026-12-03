@@ -15,7 +15,6 @@ test('a verdict is words and a mark; problems and notes follow', () => {
   assert.match(bad, /legal-verdict--illegal"><span aria-hidden="true">✗<\/span> Not legal in Modern \(2 problems\)/);
   assert.match(bad, /<li>Banned: Sol Ring<\/li>/);
   assert.match(bad, /<li>Needs at least 60 cards \(has 21\)<\/li>/);
-  assert.match(bad, /<ul class="legal-notes"><li>Sideboards/);
 });
 
 test('cards not known yet: checking, or nothing wrong so far', () => {

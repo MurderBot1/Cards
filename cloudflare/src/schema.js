@@ -35,6 +35,8 @@ export const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS reports_status ON reports(status, created_at)',
   'CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports(reporter_id, kind, target) WHERE status = \'open\'',
   'CREATE TABLE IF NOT EXISTS seller_blocks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL DEFAULT \'\', created_at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS rate_hits (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, action TEXT NOT NULL, at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(user_id, action, at)',
 ];
 
 let applied = null;
