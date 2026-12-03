@@ -61,3 +61,28 @@ export function applyFilters(cards, prices, filters) {
   }
   return out;
 }
+
+const KEY = 'binder_shop_filters';
+
+/** Reads saved filters defensively: only known fields of the right kind, anything else as in defaultFilters. */
+export function parseFilters(raw) {
+  const out = defaultFilters();
+  let data = null;
+  try { data = JSON.parse(raw); } catch (e) { return out; }
+  if (!data || typeof data !== 'object') return out;
+  for (const key of Object.keys(out)) {
+    if (typeof data[key] !== typeof out[key]) continue;
+    if (key === 'sort' && !SORTS.some((s) => s.id === data[key])) continue;
+    if (typeof out[key] === 'string') out[key] = data[key].slice(0, 40);
+    else out[key] = data[key];
+  }
+  return out;
+}
+
+export function loadFilters(storage = typeof localStorage === 'undefined' ? null : localStorage) {
+  try { return storage ? parseFilters(storage.getItem(KEY)) : defaultFilters(); } catch (e) { return defaultFilters(); }
+}
+
+export function saveFilters(filters, storage = typeof localStorage === 'undefined' ? null : localStorage) {
+  try { if (storage) storage.setItem(KEY, JSON.stringify(filters)); } catch (e) { /* not remembered */ }
+}

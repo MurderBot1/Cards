@@ -9,7 +9,7 @@ import { createCrossSearch } from './catalogSearch.js';
 import { artHtml, escapeHtml, gameName, usd } from './dom.js';
 import { cartCount, cartQty, changeCart, initCart, openCart, refreshCart, requireSignIn } from './cartView.js';
 import { openListingEditor } from './listingsView.js';
-import { activeCount, applyFilters, defaultFilters, offerParams } from './marketFilter.js';
+import { activeCount, applyFilters, defaultFilters, loadFilters, offerParams, saveFilters } from './marketFilter.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
@@ -27,7 +27,7 @@ let query = '';
 let cross = null;        // the running search over all games (catalogSearch.js)
 let results = [];        // catalog cards: { id, name, set, number, rarity, image, game }
 let shown = [];          // the ones that pass the filters, in the order drawn
-let filters = defaultFilters();
+let filters = loadFilters();   // what was set last time stays set
 let prices = {};         // catalog id -> { fromCents, count, quantity }; a card with no entry is unavailable
 let loaded = 0;          // how much the source (search or feed) has given so far
 let exhausted = false;
@@ -175,6 +175,7 @@ function drawFilters() {
   if (document.activeElement !== els.min) els.min.value = filters.min;
   if (document.activeElement !== els.max) els.max.value = filters.max;
   els.clearFilters.classList.toggle('hidden', activeCount(filters) === 0);
+  saveFilters(filters);
 }
 
 function watchEnd() {
