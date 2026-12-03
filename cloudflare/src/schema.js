@@ -31,6 +31,8 @@ export const STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS webhook_events (id TEXT PRIMARY KEY, source TEXT NOT NULL, type TEXT NOT NULL, at INTEGER NOT NULL)',
   'DROP TABLE IF EXISTS prices',
   'DROP TABLE IF EXISTS api_hits',
+  'CREATE TABLE IF NOT EXISTS rate_hits (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, action TEXT NOT NULL, at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(user_id, action, at)',
 ];
 
 let applied = null;

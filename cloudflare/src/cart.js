@@ -3,6 +3,7 @@
 //   POST /api/shop/cart/set                  { listingId, qty }   qty 0 takes it out -> the same as GET
 //   POST /api/shop/cart/clear                -> the same as GET
 // Prices are always the listing's price right now; a line whose listing was sold out or removed is flagged, not dropped.
+import { limited } from './rateLimit.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { nowSeconds } from './money.js';
 import { listingOut } from './listings.js';
@@ -67,6 +68,8 @@ export async function onCartSet({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Sign in to use the cart', 401);
   const body = await readJson(request);
+  const slow = await limited(env.DB, user.id, 'cart:set');
+  if (slow) return slow;
   const listingId = body && typeof body.listingId === 'string' ? body.listingId : '';
   const qty = body ? body.qty : undefined;
   if (!listingId || !Number.isInteger(qty) || qty < 0 || qty > 999) return fail('Send a listing and a quantity', 400);
