@@ -1,7 +1,7 @@
 // Listings: what sellers have for sale, and how the market finds it. The market searches the whole card catalog (in the app);
 // what lives here is what sellers offer for each catalog card.
-//   GET  /api/shop/prices?ids=a,b,c       public -> { prices: { <cardId>: { fromCents, count, quantity } } }   (a card nobody sells has no entry)
-//   GET  /api/shop/listings?cardId=&q=&game=&seller=&sort=&limit=&offset=   public -> { listings, hasMore }
+//   GET  /api/shop/prices?ids=a,b,c[&condition=&foil=&language=&minCents=&maxCents=]  public -> { prices: { <cardId>: { fromCents, count, quantity } } }   (a card nobody sells has no entry)
+//   GET  /api/shop/listings?cardId=&q=&game=&seller=&sort=&limit=&offset=[+ the same filters]   public -> { listings, hasMore }
 //   GET  /api/shop/listings/mine          -> { listings }   the signed-in seller's own listings (every status but removed)
 //   POST /api/shop/listing                { id?, ...fields } -> { listing }   create or change one of your listings
 //   POST /api/shop/listing/remove         { id } -> { ok }
@@ -11,7 +11,7 @@ import { newId, nowSeconds } from './money.js';
 import { ratingOut } from './reviews.js';
 import { sellerCanSell, sellerRow } from './seller.js';
 import { limited } from './rateLimit.js';
-import { MAX_ACTIVE_LISTINGS, cleanListing } from './shopInput.js';
+import { CONDITIONS, MAX_ACTIVE_LISTINGS, cleanListing } from './shopInput.js';
 
 export const listingOut = (r) => ({
   id: r.id, game: r.game, cardId: r.card_id, name: r.name, set: r.set_code, number: r.number, image: r.image,
@@ -26,14 +26,37 @@ const SORTS = {
   new: 'l.created_at DESC',
   name: 'l.name_lower ASC, l.price_cents ASC',
 };
+/**
+ * The listing filters of a request, as SQL on `l` (the listings table): condition, foil (1 or 0), language, and the lowest and highest price
+ * (minCents, maxCents). Values that aren't understood are ignored.
+ */
+export function listingFilters(q) {
+  const where = [];
+  const args = [];
+  const condition = (q.get('condition') || '').trim();
+  if (CONDITIONS.includes(condition)) { where.push('l.condition = ?'); args.push(condition); }
+  const foil = q.get('foil');
+  if (foil === '1' || foil === '0') { where.push('l.foil = ?'); args.push(Number(foil)); }
+  const language = (q.get('language') || '').trim().slice(0, 20);
+  if (language) { where.push('l.language = ?'); args.push(language); }
+  const cents = (name) => { const v = q.get(name); return v !== null && /^\d{1,9}$/.test(v) ? Number(v) : null; };
+  const min = cents('minCents');
+  const max = cents('maxCents');
+  if (min !== null) { where.push('l.price_cents >= ?'); args.push(min); }
+  if (max !== null) { where.push('l.price_cents <= ?'); args.push(max); }
+  return { where, args };
+}
+
 const likeEscape = (text) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 export async function onPrices({ request, env }) {
-  const ids = [...new Set((new URL(request.url).searchParams.get('ids') || '').split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9_.:\-]{1,80}$/.test(s)))].slice(0, 60);
+  const params = new URL(request.url).searchParams;
+  const ids = [...new Set((params.get('ids') || '').split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9_.:\-]{1,80}$/.test(s)))].slice(0, 60);
   if (!ids.length) return json({ prices: {} });
+  const filter = listingFilters(params);
   const rows = await env.DB
-    .prepare(`SELECT card_id, MIN(price_cents) AS from_cents, SUM(quantity) AS quantity, COUNT(*) AS n FROM listings WHERE status = 'active' AND quantity > 0 AND card_id IN (${ids.map(() => '?').join(',')}) GROUP BY card_id`)
-    .bind(...ids)
+    .prepare(`SELECT l.card_id, MIN(l.price_cents) AS from_cents, SUM(l.quantity) AS quantity, COUNT(*) AS n FROM listings l WHERE l.status = 'active' AND l.quantity > 0 AND l.card_id IN (${ids.map(() => '?').join(',')})${filter.where.map((w) => ` AND ${w}`).join('')} GROUP BY l.card_id`)
+    .bind(...ids, ...filter.args)
     .all();
   const prices = {};
   for (const r of rows.results) prices[r.card_id] = { fromCents: r.from_cents, count: r.n, quantity: r.quantity };
@@ -52,6 +75,9 @@ export async function onBrowse({ request, env }) {
   if (game) { where.push('l.game = ?'); args.push(game.slice(0, 20)); }
   const seller = (q.get('seller') || '').trim().toLowerCase();
   if (seller) { where.push('u.username_lower = ?'); args.push(seller.slice(0, 40)); }
+  const extra = listingFilters(q);
+  where.push(...extra.where);
+  args.push(...extra.args);
   const order = SORTS[q.get('sort')] || (cardId ? SORTS.price_asc : SORTS.new);
   const limit = Math.min(60, Math.max(1, Number.parseInt(q.get('limit') || '24', 10) || 24));
   const offset = Math.max(0, Number.parseInt(q.get('offset') || '0', 10) || 0);
