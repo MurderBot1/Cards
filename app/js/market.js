@@ -64,7 +64,8 @@ const skeletonTile = () => '<div class="market-skel" aria-hidden="true"><span cl
 /** How many placeholder tiles fill the whole window: the grid's columns (2 on a phone, else as many 168px cards as fit) times the rows that fit, plus one. */
 function skeletonCount() {
   const width = (els.list.clientWidth || window.innerWidth - (window.innerWidth >= 900 ? 280 : 32));
-  const columns = window.innerWidth < 540 ? 2 : Math.max(2, Math.floor((width + 18) / (168 + 18)));
+  const small = document.documentElement.getAttribute('data-shop-tiles') === 'small';
+  const columns = window.innerWidth < 540 ? (small ? 3 : 2) : Math.max(2, Math.floor((width + 12) / ((small ? 120 : 168) + 12)));
   return columns * (Math.ceil(window.innerHeight / 300) + 1);
 }
 
