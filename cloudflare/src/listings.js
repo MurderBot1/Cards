@@ -8,6 +8,7 @@
 // Only a registered seller who can be paid can list. Nothing about a seller beyond their username is ever shown.
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { newId, nowSeconds } from './money.js';
+import { ratingOut } from './reviews.js';
 import { sellerCanSell, sellerRow } from './seller.js';
 import { MAX_ACTIVE_LISTINGS, cleanListing } from './shopInput.js';
 
@@ -15,6 +16,7 @@ export const listingOut = (r) => ({
   id: r.id, game: r.game, cardId: r.card_id, name: r.name, set: r.set_code, number: r.number, image: r.image,
   condition: r.condition, foil: !!r.foil, language: r.language, priceCents: r.price_cents, quantity: r.quantity, note: r.note,
   status: r.status, seller: r.username || undefined, createdAt: r.created_at,
+  ...(r.rating_n > 0 ? { sellerRating: ratingOut(r.rating_avg, r.rating_n) } : {}),
 });
 
 const SORTS = {
@@ -53,7 +55,7 @@ export async function onBrowse({ request, env }) {
   const limit = Math.min(60, Math.max(1, Number.parseInt(q.get('limit') || '24', 10) || 24));
   const offset = Math.max(0, Number.parseInt(q.get('offset') || '0', 10) || 0);
   const rows = await env.DB
-    .prepare(`SELECT l.*, u.username FROM listings l JOIN users u ON u.id = l.seller_id JOIN sellers s ON s.user_id = l.seller_id WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .prepare(`SELECT l.*, u.username, (SELECT AVG(rating) FROM reviews rv WHERE rv.seller_id = l.seller_id) AS rating_avg, (SELECT COUNT(*) FROM reviews rv WHERE rv.seller_id = l.seller_id) AS rating_n FROM listings l JOIN users u ON u.id = l.seller_id JOIN sellers s ON s.user_id = l.seller_id WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(...args, limit + 1, offset)
     .all();
   return json({ listings: rows.results.slice(0, limit).map(listingOut), hasMore: rows.results.length > limit });

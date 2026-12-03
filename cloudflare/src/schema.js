@@ -31,6 +31,8 @@ export const STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS webhook_events (id TEXT PRIMARY KEY, source TEXT NOT NULL, type TEXT NOT NULL, at INTEGER NOT NULL)',
   'DROP TABLE IF EXISTS prices',
   'DROP TABLE IF EXISTS api_hits',
+  'CREATE TABLE IF NOT EXISTS reviews (group_id TEXT PRIMARY KEY REFERENCES order_groups(id) ON DELETE CASCADE, seller_id INTEGER NOT NULL, buyer_id INTEGER NOT NULL, rating INTEGER NOT NULL, comment TEXT NOT NULL DEFAULT \'\', created_at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS reviews_seller ON reviews(seller_id, created_at)',
 ];
 
 let applied = null;
