@@ -103,3 +103,15 @@ test('deck cards by what the person has: missing or complete', () => {
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'missing' }), 1);
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'nonsense' }), 0);
 });
+
+test('sorting by condition, best first; no condition counts as the default; unknown last', () => {
+  const l = [
+    { id: 'a', name: 'A', condition: 'Damaged' },
+    { id: 'b', name: 'B', condition: 'Lightly Played' },
+    { id: 'c', name: 'C' },
+    { id: 'd', name: 'D', condition: 'Mystery' },
+    { id: 'e', name: 'E', condition: 'Near Mint' },
+  ];
+  const out = filterCards(l, '', { ...emptyFilter(), sort: 'condition-best' }).map((c) => c.id).join('');
+  assert.equal(out, 'cebad', 'C (no condition = Near Mint) and E tie and keep stored order');
+});
