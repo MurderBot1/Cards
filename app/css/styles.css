@@ -1056,6 +1056,16 @@ kbd {
   border: 1px solid var(--border, rgba(255,255,255,.2)); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-2, transparent);
 }
 
+/* seller ratings and reviews (reviewsView.js) */
+.offer-rating { font-size: var(--text-xs); margin-left: 8px; color: var(--accent-text); font-weight: 650; }
+.star-pick { display: flex; gap: 4px; margin: 10px 0 14px; }
+.star-btn { font-size: 2rem; line-height: 1; min-width: 44px; min-height: 44px; background: none; border: 0; color: var(--accent-text); cursor: pointer; }
+.reviews-summary { margin-bottom: 12px; }
+.review { padding: 10px 0; border-top: 1px solid var(--border); }
+.review-stars { color: var(--accent-text); }
+.review-date { font-size: var(--text-xs); color: var(--text-dim); margin-left: 6px; }
+.review-comment { margin-top: 4px; overflow-wrap: anywhere; }
+
 .toast {
   position: absolute;
   left: 50%;

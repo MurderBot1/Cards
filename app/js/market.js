@@ -12,6 +12,7 @@ import { openListingEditor } from './listingsView.js';
 import { activeCount, applyFilters, defaultFilters } from './marketFilter.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
+import { openSellerReviews, ratingLabel } from './reviewsView.js';
 import { shopApi } from './shopApi.js';
 import { showToast } from './ui.js';
 
@@ -175,7 +176,7 @@ function offerHtml(l) {
   return `
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
-        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<span class="offer-seller">${escapeHtml(l.seller)}</span></p>
+        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<span class="offer-seller">${escapeHtml(l.seller)}</span>${l.sellerRating ? `<button class="link-btn offer-rating" type="button" data-act="reviews" aria-label="${l.sellerRating.average.toFixed(1)} stars from ${l.sellerRating.count} reviews. See the reviews">${ratingLabel(l.sellerRating)}</button>` : ''}</p>
         <p class="offer-sub">${detail}${l.note ? ` · “${escapeHtml(l.note)}”` : ''}</p>
       </div>
       <div class="offer-buy"><span class="offer-price">${usd(l.priceCents)}</span>${control}</div>
@@ -224,6 +225,11 @@ async function openOffers(card) {
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'cart') { sheet.close(); openCart(); return; }
+    if (act === 'reviews') {
+      const offer = offers.find((o) => o.id === (button.closest('.offer') || {}).dataset.id);
+      if (offer) openSellerReviews(offer.seller);
+      return;
+    }
     if (act === 'sell') {
       if (!requireSignIn('sell a card')) return;
       const state = getSellerState();
