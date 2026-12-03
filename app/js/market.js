@@ -14,6 +14,7 @@ import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
+import { OFFER_SORTS, sortOffers } from './offerSort.js';
 import { shopApi } from './shopApi.js';
 import { showToast } from './ui.js';
 
@@ -219,12 +220,17 @@ async function openOffers(card) {
   const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
   sheet.body.innerHTML = `
     <div class="offers-head"><span class="market-art">${artHtml(card.image, card.name)}</span><div class="offers-title"><p class="offers-name">${escapeHtml(card.name)}</p><p class="market-meta">${meta}</p><p class="offers-from" data-role="from"></p></div></div>
+    <label class="offers-sort hidden"><span class="sr-only">Order the offers</span><select class="field-input" data-role="offer-sort">${OFFER_SORTS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}</select></label>
     <div class="offers-list" aria-busy="true">${offerSkeleton()}${offerSkeleton()}</div>
     <div class="sheet-actions sheet-actions--stack" data-role="actions"></div>`;
   const list = sheet.body.querySelector('.offers-list');
   const from = sheet.body.querySelector('[data-role="from"]');
   const actions = sheet.body.querySelector('[data-role="actions"]');
   let offers = [];
+  let sortKey = 'price';
+  const sortLabel = sheet.body.querySelector('.offers-sort');
+  const sortSelect = sheet.body.querySelector('[data-role="offer-sort"]');
+  sortSelect.addEventListener('change', () => { sortKey = sortSelect.value; draw(); });
   const drawActions = () => {
     const n = cartCount();
     actions.innerHTML = `${n > 0 ? `<button class="btn btn-primary" type="button" data-act="cart">View cart (${n})</button>` : ''}<button class="btn btn-secondary" type="button" data-act="sell">Sell this card</button>`;
@@ -233,7 +239,8 @@ async function openOffers(card) {
     list.setAttribute('aria-busy', 'false');
     if (offers.length) {
       from.textContent = `From ${usd(Math.min(...offers.map((o) => o.priceCents)))}`;
-      list.innerHTML = offers.map(offerHtml).join('');
+      sortLabel.classList.toggle('hidden', offers.length < 2);
+      list.innerHTML = sortOffers(offers, sortKey).map(offerHtml).join('');
       list.classList.add('stagger');
       [...list.children].forEach((el, i) => el.style.setProperty('--i', String(Math.min(i, 8))));
     } else {
