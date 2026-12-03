@@ -149,6 +149,12 @@ accountEls.submit.addEventListener('click', async () => {
   }
 });
 
+const DENSITY_KEY = 'binder_list_density';
+export function applyDensity(value) {
+  if (value === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+  else document.documentElement.removeAttribute('data-density');
+}
+
 export function applyAppearance(settings) {
   const root = document.documentElement;
 
@@ -232,6 +238,17 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "List rows": Comfortable / Compact, kept on this device
+  const density = document.getElementById('list-density');
+  let densityValue = 'comfortable';
+  try { densityValue = localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable'; } catch (e) { /* comfortable */ }
+  applyDensity(densityValue);
+  setSegmentedValue(density, densityValue);
+  wireSegmented(density, (value) => {
+    applyDensity(value);
+    try { localStorage.setItem(DENSITY_KEY, value); } catch (e) { /* not remembered */ }
   });
 
   // keep appearance in sync if the OS theme changes while "system" is selected

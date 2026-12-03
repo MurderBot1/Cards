@@ -475,6 +475,11 @@ svg {
   border-radius: 4px;
 }
 .card-info { flex: 1; min-width: 0; }
+/* "Compact" list rows (Settings > Appearance): smaller pictures and tighter spacing, so more cards fit on a screen */
+:root[data-density="compact"] .card-list { gap: 4px; }
+:root[data-density="compact"] .card-row { padding: 5px 10px; gap: 10px; }
+:root[data-density="compact"] .card-row .card-thumb { width: 28px; height: 40px; border-radius: 4px; }
+:root[data-density="compact"] .card-row .card-info .card-meta { margin-top: 0; }
 .card-info .card-name {
   font-size: var(--text-base);
   font-weight: 600;
