@@ -532,7 +532,7 @@ svg {
   background: var(--foil-gradient);
   color: var(--on-accent);
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 10px 28px -6px rgba(242, 184, 75, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
   z-index: 5;
 }
 .fab svg { width: 24px; height: 24px; stroke-width: 2.2; }
@@ -801,7 +801,6 @@ svg {
 .btn-primary {
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px -8px rgba(242, 184, 75, 0.6);
 }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hi); }
 .btn-primary:disabled { opacity: 0.4; box-shadow: none; }
