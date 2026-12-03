@@ -8,6 +8,7 @@
 import { api } from './api.js';
 import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
+import { clearPrices } from './prices.js';
 import { onSyncStatus, syncNow } from './sync.js';
 
 let currentSettings = null;
@@ -232,6 +233,12 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "Saved prices: Clear"
+  document.getElementById('clear-prices').addEventListener('click', () => {
+    const n = clearPrices();
+    showToast(n ? `Cleared ${n} saved price${n === 1 ? '' : 's'}` : 'No saved prices');
   });
 
   // keep appearance in sync if the OS theme changes while "system" is selected
