@@ -259,6 +259,15 @@ export function initMarket() {
     const item = e.target.closest('.market-item');
     if (item) openOffers(results[Number(item.dataset.index)]);
   });
+  // "Find in shop" from a deck: search the shop for that card
+  window.addEventListener('binder:shop-search', (e) => {
+    const text = String((e.detail && e.detail.query) || '').trim();
+    els.search.value = text;
+    els.clear.classList.toggle('hidden', !text);
+    clearTimeout(timer);
+    query = text;
+    load(true);
+  });
   els.sell.addEventListener('click', () => openListingEditor({ onSaved: () => load(true) }));
   window.addEventListener('binder:seller', updateSellButton);
   updateSellButton();
