@@ -162,3 +162,8 @@ test('a deck card keeps its commander mark only when it is exactly true', () => 
   const b = cleanDoc(doc({ kind: 'deck', cards: [card('a', { quantity: 1, commander: true, updated: 200 })] }));
   assert.equal(mergeDocs(a, b).cards[0].commander, true, 'the newer edit wins');
 });
+
+test('a deck card keeps its sideboard or maybeboard, and nothing else', () => {
+  const d = cleanDoc(doc({ kind: 'deck', cards: [card('a', { board: 'side' }), card('b', { board: 'maybe' }), card('c', { board: 'bogus' })] }));
+  assert.deepEqual(d.cards.map((c) => c.board), ['side', 'maybe', undefined]);
+});
