@@ -49,6 +49,14 @@ jobs:
           npm install --no-audit --no-fund
           npm test
 
+      # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
+      - name: Browser tests (Playwright)
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          npm test
+
       # Every C++ module's tests: cardvec, cardnet (pure parts), cardlog, cardpaths, cardstore, cardhttp,
       # cardauth, cardtext, cardcatalog, cardscan, cardonnx (against a real ONNX Runtime, downloaded at
       # configure time), cardview (a real window under xvfb), and the binder API driven over real HTTP.

@@ -284,10 +284,11 @@ export class WebStore {
 
   updateCard(collectionId, cardId, body) {
     body = isObject(body) ? body : {};
-    const { quantity, condition, uid, owned, commander } = body;
+    const { quantity, condition, uid, owned, commander, board } = body;
     const has = (v) => v !== undefined && v !== null;
-    if (!has(quantity) && !has(condition) && !has(uid) && !has(owned) && !has(commander)) return error(400, 'quantity and/or condition is required');
+    if (!has(quantity) && !has(condition) && !has(uid) && !has(owned) && !has(commander) && !has(board)) return error(400, 'quantity and/or condition is required');
     if (has(commander) && typeof commander !== 'boolean') return error(400, 'commander must be true or false');
+    if (has(board) && !['main', 'side', 'maybe'].includes(board)) return error(400, 'board must be main, side or maybe');
     if (has(uid) && typeof uid !== 'string') return error(400, 'uid must be a string');
     if (has(quantity) && !isNumber(quantity)) return error(400, 'quantity must be a number');
     if (has(owned) && wholeCopies(owned) < 0) return error(400, 'owned must be a whole number of at least 0');
@@ -300,6 +301,7 @@ export class WebStore {
 
     if (has(owned) && !isDeck(collection)) return error(400, 'only a deck keeps track of the cards you have');
     if (has(commander) && !isDeck(collection)) return error(400, 'only a deck has a commander');
+    if (has(board) && !isDeck(collection)) return error(400, 'only a deck has a sideboard');
     if (commander === true && collection.cards.filter((c) => c.commander === true && c.id !== cardId).length >= MAX_COMMANDERS) {
       return error(400, `A deck can have at most ${MAX_COMMANDERS} commanders`);
     }
@@ -326,6 +328,8 @@ export class WebStore {
         if (has(uid)) c.uid = uid;
         if (commander === true) c.commander = true;       // a deck's commander (or one of two partners): only written when true
         else if (commander === false) delete c.commander;
+        if (board === 'side' || board === 'maybe') { c.board = board; delete c.commander; }   // off the main deck: no longer a commander
+        else if (board === 'main') delete c.board;
         // (what is had never exceeds what is needed, so lowering the quantity lowers it too)
         if (has(owned)) writeOwned(c, owned);
         else if (has(quantity) && c.owned) writeOwned(c, c.owned);
