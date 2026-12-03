@@ -32,6 +32,9 @@ export const shopApi = {
   me: () => get('/auth/me'),
   adminReports: (status = 'open') => get(`/admin/reports${qs({ status })}`),
   adminAction: (id, action) => post('/admin/reports/action', { id, action }),
+  // reviews
+  review: (groupId, rating, comment) => post('/shop/review', { groupId, rating, comment }),
+  sellerReviews: (seller, offset) => get(`/shop/seller/reviews${qs({ seller, offset })}`),
   // the cart
   cart: () => get('/shop/cart'),
   setCart: (listingId, qty) => post('/shop/cart/set', { listingId, qty }),

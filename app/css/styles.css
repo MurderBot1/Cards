@@ -346,6 +346,18 @@ svg {
 .tile-meta { font-size: var(--text-xs); color: var(--text-dim); }
 .tile-progress { display: block; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .tile-progress > span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width var(--dur-slow) var(--ease-out); }
+/* a list's tile in the grid, with its rename pencil */
+.collection-tile { position: relative; min-width: 0; }
+.collection-tile > .collection-card { width: 100%; }
+.tile-edit {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.tile-edit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.collection-tile:hover .tile-edit, .tile-edit:focus-visible { opacity: 1; }
+.tile-edit:hover { color: var(--text); }
+@media (hover: none) { .tile-edit { opacity: 1; } }
 .collection-card--new {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 150px;
   border: 1.5px dashed var(--border-strong); border-radius: 16px; color: var(--text-dim); font-size: var(--text-sm); font-weight: 600;
@@ -1050,6 +1062,16 @@ kbd {
   border: 1px solid var(--border, rgba(255,255,255,.2)); border-bottom-width: 2px; border-radius: 6px; background: var(--surface-2, transparent);
 }
 
+/* seller ratings and reviews (reviewsView.js) */
+.offer-rating { font-size: var(--text-xs); margin-left: 8px; color: var(--accent-text); font-weight: 650; }
+.star-pick { display: flex; gap: 4px; margin: 10px 0 14px; }
+.star-btn { font-size: 2rem; line-height: 1; min-width: 44px; min-height: 44px; background: none; border: 0; color: var(--accent-text); cursor: pointer; }
+.reviews-summary { margin-bottom: 12px; }
+.review { padding: 10px 0; border-top: 1px solid var(--border); }
+.review-stars { color: var(--accent-text); }
+.review-date { font-size: var(--text-xs); color: var(--text-dim); margin-left: 6px; }
+.review-comment { margin-top: 4px; overflow-wrap: anywhere; }
+
 .toast {
   position: absolute;
   left: 50%;
@@ -1520,7 +1542,6 @@ html.is-web [data-app-only] { display: none !important; }
 .seller-card-text .seller-detail { margin-top: 6px; }
 .seller-card-actions { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
 .seller-card-actions .btn { flex: 1 1 160px; }
-.seller-card.is-ready { border-color: var(--accent-text); }
 .sheet--seller .field-input { margin-bottom: 8px; }
 .sheet--seller .field-label { margin-top: 10px; }
 .setting-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
@@ -1752,6 +1773,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   text-align: left; padding: 11px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font-size: 0.9rem; cursor: pointer;
 }
+.commander-pick-item { display: flex; align-items: center; gap: 12px; }
+.commander-thumb { flex: 0 0 44px; border-radius: 5px; }
+.commander-pick-text { min-width: 0; overflow-wrap: anywhere; }
 .commander-pick-item:hover, .commander-pick-item:focus-visible { border-color: var(--accent-text); }
 
 /* a symbol button that opens a panel (mana curve, legality): outlined while its panel is open */

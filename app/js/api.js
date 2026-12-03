@@ -187,6 +187,11 @@ export const api = {
     return request('/collections', { method: 'POST', body: JSON.stringify({ name, kind, ...(extra || {}) }) });
   },
 
+  // Renames a list -> the updated list
+  async renameCollection(collectionId, name) {
+    return request(`/collections/${collectionId}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+  },
+
   // Changes the game and format of a deck -> the updated deck
   async setDeckFormat(collectionId, game, format) {
     return request(`/collections/${collectionId}`, { method: 'PATCH', body: JSON.stringify({ game, format }) });

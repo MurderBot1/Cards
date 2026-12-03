@@ -16,6 +16,7 @@ import { onSellerDelete, onSellerGet, onSellerSave, onSellerStripe } from './sel
 import { onShippoWebhook, onStripeWebhook } from './webhooks.js';
 import { onPublicList, onPublicPage, onPublish, onSharePage, onShareCreate, onShareList, onShareRevoke, onUnpublish, publicPathOf } from './share.js';
 import { onAdminAction, onAdminReports, onReport } from './reports.js';
+import { onReview, onSellerReviews } from './reviews.js';
 import { onSync } from './sync.js';
 
 const ROUTES = {
@@ -61,6 +62,8 @@ const ROUTES = {
   'POST /api/shop/report': onReport,
   'GET /api/admin/reports': onAdminReports,
   'POST /api/admin/reports/action': onAdminAction,
+  'POST /api/shop/review': onReview,
+  'GET /api/shop/seller/reviews': onSellerReviews,
   'POST /api/stripe/webhook': onStripeWebhook,
   'POST /api/shippo/webhook': onShippoWebhook,
 };

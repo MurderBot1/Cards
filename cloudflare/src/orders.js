@@ -304,6 +304,9 @@ async function ordersOut(env, orders) {
   const marks = ids.map(() => '?').join(',');
   const groups = (await env.DB.prepare(`SELECT g.*, u.username FROM order_groups g JOIN users u ON u.id = g.seller_id WHERE g.order_id IN (${marks}) ORDER BY g.created_at`).bind(...ids).all()).results;
   const lines = (await env.DB.prepare(`SELECT * FROM order_lines WHERE order_id IN (${marks})`).bind(...ids).all()).results;
+  const gm = groups.map(() => '?').join(',');
+  const reviews = groups.length ? (await env.DB.prepare(`SELECT group_id, rating, comment FROM reviews WHERE group_id IN (${gm})`).bind(...groups.map((g) => g.id)).all()).results : [];
+  for (const g of groups) g.review = reviews.find((r) => r.group_id === g.id) || null;
   return orders.map((o) => ({
     id: o.id, status: o.status, provider: o.provider, flag: o.flag,
     itemsCents: o.items_cents, shippingCents: o.shipping_cents, totalCents: o.total_cents,
@@ -323,6 +326,7 @@ function groupOut(g, lines, { forBuyer }) {
     lines: lines.map((l) => ({ name: l.name, set: l.set_code, number: l.number, image: l.image, condition: l.condition, foil: !!l.foil, qty: l.qty, priceCents: l.price_cents })),
     canCancel: forBuyer && g.status === 'awaiting_shipment',
     canConfirm: forBuyer && g.status === 'shipped',
+    ...(forBuyer ? { review: g.review ? { rating: g.review.rating, comment: g.review.comment } : null, canReview: !g.review && ['delivered', 'paid_out'].includes(g.status) && !g.refunded_cents } : {}),
   };
 }
 
