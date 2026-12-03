@@ -22,7 +22,7 @@ test('the offers of a card can be ordered by condition', async () => {
   const page = await openPage(app, { routes });
   await page.waitForSelector('.market-name');
   await page.click('.market-item');
-  await page.waitForSelector('.offer');
+  await page.waitForSelector('.offer:not(.offer--skel)');
   const sellers = () => page.locator('.offer .offer-seller').allTextContents();
   assert.deepEqual(await sellers(), ['Cheapo', 'Mid', 'Pricey']);
   await page.selectOption('[data-role="offer-sort"]', 'condition');
