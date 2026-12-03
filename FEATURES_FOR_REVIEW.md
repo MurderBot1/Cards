@@ -59,3 +59,11 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 53 | Deck tiles name their format | [#143](https://github.com/MurderBot1/Cards/pull/143) | A deck's tile reads "Modern · 60 cards" instead of just the count. Edits the same tile-meta line as #112 (copies on tiles), so a small merge conflict. |
 | 54 | Note on a list | [#144](https://github.com/MurderBot1/Cards/pull/144) | ⋯ menu > Add a note: a private note (500 characters) per list shown under the count. Device-only (localStorage), NOT synced to other devices or the account; a synced version would need store changes in webstore.js, the Worker and the native store. Shares the ⋯ menu with several others. |
 | 55 | Binders' total worth | [#145](https://github.com/MurderBot1/Cards/pull/145) | The list count on the Collection tab reads "5 lists · binders worth $123.45". Counts binders only (decks repeat cards, wishlists are not owned); needs known prices. |
+
+## Merge notes (trial merge, 2026-12-03)
+
+I tried merging every feature branch one after another into a scratch copy of `main` (local only, nothing pushed). Each branch is cut from `main`, so each one merges cleanly **on its own**; the question is what happens when several are merged together.
+
+- **Merged cleanly on top of the others (19):** tradelist-text, sheet-set-filter, remember-sort, remember-filters, random-card, no-price-badge, missing-to-wishlist, low-stock, key-add, high-contrast, header-copies, foil-filter, empty-tip, duplicate-deck, deck-tile-format, clear-prices, binders-total, backup, also-in.
+- **Conflict once others are in (the rest):** nearly all in `app/css/styles.css` (every branch appends its rules at the end of the file, so the fix is to keep both sides) and `app/js/collections.js` (several features add to the same menus and lines). Also `settings.js` (the Appearance settings) and `index.html` (the ⋯ menu and the card sheet).
+- In practice: merge the ones you want one at a time, and I will rebase the next one on top of `main` and fix the conflict, rather than merging many at once. Tell me the order you prefer.
