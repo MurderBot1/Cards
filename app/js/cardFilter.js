@@ -12,6 +12,8 @@ export const SORTS = [
   { value: 'name-desc', label: 'Name Z–A' },
   { value: 'price-asc', label: 'Price low–high' },
   { value: 'price-desc', label: 'Price high–low' },
+  { value: 'copies-desc', label: 'Most copies' },
+  { value: 'set-asc', label: 'Set A–Z' },
 ];
 
 const SORT_VALUES = new Set(SORTS.map((s) => s.value));
@@ -108,6 +110,14 @@ export function filterCards(cards, query, filter, priceOf = () => null, defaultC
     'name-desc': (a, b) => byName(b, a),
     'price-asc': byPrice(1),
     'price-desc': byPrice(-1),
+    'copies-desc': (a, b) => (Number(b.card.quantity) || 0) - (Number(a.card.quantity) || 0),
+    'set-asc': (a, b) => {
+      const sa = String(a.card.set || ''), sb = String(b.card.set || '');
+      if (!sa && !sb) return 0;
+      if (!sa) return 1;   // cards with no set go last
+      if (!sb) return -1;
+      return sa.localeCompare(sb, undefined, { sensitivity: 'base', numeric: true }) || byName(a, b);
+    },
   }[filter.sort];
   if (order) out.sort((a, b) => order(a, b) || a.index - b.index);
   return out.map((o) => o.card);

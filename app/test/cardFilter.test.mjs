@@ -103,3 +103,11 @@ test('deck cards by what the person has: missing or complete', () => {
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'missing' }), 1);
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'nonsense' }), 0);
 });
+
+test('sorting by copies (most first) and by set (A to Z, no set last)', () => {
+  assert.equal(view({ sort: 'copies-desc' }), 'abcde', 'a has 2, the rest 1: ties keep stored order');
+  assert.equal(view({ sort: 'set-asc' }), 'cebda', 'BS, CMR (by name: Counterspell, Sol Ring), LOB, M11');
+  const noSet = [{ id: 'x', name: 'A', quantity: 1 }, { id: 'y', name: 'B', set: 'ZZZ', quantity: 3 }];
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'set-asc' })), 'yx');
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'copies-desc' })), 'yx');
+});
