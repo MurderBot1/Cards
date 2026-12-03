@@ -95,24 +95,11 @@
 
       <!-- collection list sub-view -->
       <div class="subview" id="subview-collection-list">
-        <div class="segmented list-kinds" id="list-kind-tabs" role="tablist" aria-label="Kind of list">
-          <button data-value="collection" role="tab">Collections</button>
-          <button data-value="deck" role="tab">Decks</button>
-          <button data-value="tradelist" role="tab">Tradelist</button>
-          <button data-value="wishlist" role="tab">Wishlist</button>
-        </div>
         <div class="list-toolbar">
-          <p class="list-count" id="collection-count">0 collections</p>
+          <p class="list-count" id="collection-count">Your lists</p>
           <button class="link-btn link-btn--inline" id="import-new-collection-btn" type="button">Import from a file</button>
         </div>
-        <div class="collection-grid" id="collection-grid"><!-- collection cards injected --></div>
-        <div class="empty-state hidden" id="collection-empty">
-          <div class="empty-icon">
-            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 4v16"/></svg>
-          </div>
-          <h2 id="collection-empty-title">No collections yet</h2>
-          <p id="collection-empty-text">Start a binder for your MTG, Pok&eacute;mon or Yu-Gi-Oh! cards.</p>
-        </div>
+        <div class="list-sections" id="collection-grid"><!-- one expandable section per kind of list --></div>
       </div>
 
       <!-- collection detail sub-view -->
