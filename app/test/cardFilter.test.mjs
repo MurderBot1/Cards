@@ -79,7 +79,7 @@ test('what can be picked comes from the cards in the list', () => {
   assert.deepEqual(f.sets, ['BS', 'CMR', 'LOB', 'M11'], 'CMR and cmr once');
   assert.deepEqual(f.rarities, ['Common', 'Rare Holo', 'Ultra Rare', 'Uncommon']);
   assert.deepEqual(f.conditions, ['Near Mint', 'Lightly Played', 'Damaged'], 'in condition order, not alphabetical');
-  assert.deepEqual(facetValues([], 'Near Mint', CONDITIONS), { games: [], sets: [], rarities: [], conditions: [] });
+  assert.deepEqual(facetValues([], 'Near Mint', CONDITIONS), { games: [], sets: [], rarities: [], languages: [], conditions: [] });
   assert.deepEqual(facetValues([{ name: 'x', game: 'mtg' }]).sets, [], 'cards with no set add none');
 });
 
@@ -102,4 +102,13 @@ test('deck cards by what the person has: missing or complete', () => {
   assert.equal(ids('nonsense'), 'abc', 'an unknown value filters nothing');
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'missing' }), 1);
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'nonsense' }), 0);
+});
+
+test('filter by language, ignoring case; cards with no language are left out', () => {
+  const l = [{ id: 'a', name: 'A', language: 'Japanese' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', language: 'japanese' }, { id: 'd', name: 'D', language: 'German' }];
+  const f = (language) => filterCards(l, '', { ...emptyFilter(), language }).map((c) => c.id).join('');
+  assert.equal(f('Japanese'), 'ac');
+  assert.equal(f(''), 'abcd');
+  assert.deepEqual(facetValues(l).languages, ['German', 'Japanese']);
+  assert.equal(activeFilterCount({ ...emptyFilter(), language: 'German' }), 1);
 });

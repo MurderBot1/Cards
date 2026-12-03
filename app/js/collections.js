@@ -97,6 +97,8 @@ const els = {
   filterMax: document.getElementById('filter-max-price'),
   filterClear: document.getElementById('filter-clear-btn'),
   filterOwned: document.getElementById('filter-owned'),
+  filterLanguage: document.getElementById('filter-language'),
+  filterLanguageField: document.getElementById('filter-language-field'),
   filterPriceLabel: document.getElementById('filter-price-label'),
   filterOwnedField: document.getElementById('filter-owned-field'),
   ownCheckBtn: document.getElementById('own-check-btn'),
@@ -1140,6 +1142,8 @@ function updateFilterControls() {
   fillSelect(els.filterSet, 'All sets', facets.sets, cardFilter.set);
   fillSelect(els.filterRarity, 'All rarities', facets.rarities, cardFilter.rarity);
   fillSelect(els.filterCondition, 'All conditions', facets.conditions, cardFilter.condition);
+  fillSelect(els.filterLanguage, 'All languages', facets.languages, cardFilter.language);
+  els.filterLanguageField.classList.toggle('hidden', facets.languages.length === 0 && !cardFilter.language);   // only when some card has a language
   els.filterPriceLabel.textContent = `Price each (${priceCurrency()})`;
   els.filterOwnedField.classList.toggle('hidden', kindOf(activeCollection) !== 'deck');
   els.filterOwned.value = cardFilter.ownership || '';
@@ -1157,6 +1161,7 @@ function readFilterControls() {
     rarity: els.filterRarity.value,
     condition: els.filterCondition.value,
     ownership: els.filterOwned.value,
+    language: els.filterLanguage.value,
     minPrice: els.filterMin.value,
     maxPrice: els.filterMax.value,
   };
@@ -1168,7 +1173,7 @@ els.filterToggle.addEventListener('click', () => {
   els.filterPanel.classList.toggle('hidden', !opening);
   els.filterToggle.setAttribute('aria-expanded', String(opening));
 });
-[els.filterSort, els.filterGame, els.filterSet, els.filterRarity, els.filterCondition, els.filterOwned].forEach((el) => el.addEventListener('change', readFilterControls));
+[els.filterSort, els.filterGame, els.filterSet, els.filterRarity, els.filterCondition, els.filterLanguage, els.filterOwned].forEach((el) => el.addEventListener('change', readFilterControls));
 [els.filterMin, els.filterMax].forEach((el) => el.addEventListener('input', () => {
   clearTimeout(detailSearchDebounce);
   detailSearchDebounce = setTimeout(readFilterControls, 200);
