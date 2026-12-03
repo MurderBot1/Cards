@@ -4,6 +4,7 @@
 // tell "nothing matches" from "the lookup is down").
 // Asked through the Worker (signed in only) so the person's own address is not what reaches the lookup service, and so a page
 // can't be used to hammer it. The service is Photon (photon.komoot.io, built on OpenStreetMap, no key needed). Nothing is stored.
+import { limited } from './rateLimit.js';
 import { fail, json, sessionUser } from './lib.js';
 
 const HOST = 'https://photon.komoot.io/api/';
@@ -45,6 +46,8 @@ export async function onAddressSuggest({ request, env }) {
   if (!user) return fail('Not signed in', 401);
   const q = (new URL(request.url).searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   if (q.length < 5) return json({ results: [] });
+  const slow = await limited(env.DB, user.id, 'address:suggest');
+  if (slow) return slow;
   try {
     const res = await fetch(`${HOST}?${new URLSearchParams({ q, limit: '10', lang: 'en', bbox: '-179.2,18.8,-66.9,71.5' })}`, { headers: { 'User-Agent': 'binder-address-lookup' } });
     if (!res.ok) return json({ results: [], unavailable: true });

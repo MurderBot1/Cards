@@ -25,7 +25,7 @@ const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || '')
 /**
  * [{ key, title, count, cards, emptySlot? }] for the cards to show (`cards`, maybe narrowed by a search) of a deck whose
  * full list is `all`. `infoOf(card)` is what is known of a card ({ type, ... }) or null. With `commanderSlot` the first section
- * is "Commander": the marked cards, or an empty slot when the deck has none at all.
+ * is "Commander"; the cards on the sideboard or maybeboard (`board`) come last in sections of their own: the marked cards, or an empty slot when the deck has none at all.
  */
 export function deckSections(cards, all, infoOf, { commanderSlot = false, game = 'mtg' } = {}) {
   const order = SECTION_ORDER[game] || CARD_TYPES;
@@ -37,6 +37,9 @@ export function deckSections(cards, all, infoOf, { commanderSlot = false, game =
     if (marked.length || !anyMarked) sections.push({ key: 'Commander', title: 'Commander', count: copies(marked), cards: marked.sort(byName), emptySlot: !anyMarked });
     rest = cards.filter((c) => c.commander !== true);
   }
+  const side = rest.filter((c) => c.board === 'side');
+  const maybe = rest.filter((c) => c.board === 'maybe');
+  rest = rest.filter((c) => c.board !== 'side' && c.board !== 'maybe');
   const groups = new Map();
   for (const card of rest) {
     const info = infoOf(card);
@@ -48,5 +51,7 @@ export function deckSections(cards, all, infoOf, { commanderSlot = false, game =
     const list = groups.get(type);
     if (list && list.length) sections.push({ key: type, title: type, count: copies(list), cards: list.sort(byName) });
   }
+  if (side.length) sections.push({ key: 'Sideboard', title: 'Sideboard', count: copies(side), cards: side.sort(byName) });
+  if (maybe.length) sections.push({ key: 'Maybeboard', title: 'Maybeboard', count: copies(maybe), cards: maybe.sort(byName) });
   return sections;
 }
