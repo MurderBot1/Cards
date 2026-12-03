@@ -103,3 +103,13 @@ test('deck cards by what the person has: missing or complete', () => {
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'missing' }), 1);
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'nonsense' }), 0);
 });
+
+test('filter by finish: foil only or non-foil only', () => {
+  const deck = [{ id: 'a', name: 'A', foil: true }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', foil: false }];
+  const f = (finish) => filterCards(deck, '', { ...emptyFilter(), finish }).map((c) => c.id).join('');
+  assert.equal(f(''), 'abc');
+  assert.equal(f('foil'), 'a');
+  assert.equal(f('nonfoil'), 'bc');
+  assert.equal(f('nonsense'), 'abc');
+  assert.equal(activeFilterCount({ ...emptyFilter(), finish: 'foil' }), 1);
+});
