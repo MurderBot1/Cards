@@ -1897,3 +1897,17 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+
+/* printing a list (printList.js): only the list's own page is shown */
+#print-page { display: none; }
+@media print {
+  body.is-printing > *:not(#print-page) { display: none !important; }
+  body.is-printing #print-page { display: block; color: #000; background: #fff; font: 12pt/1.4 Georgia, serif; padding: 0; }
+  #print-page h1 { font-size: 20pt; margin: 0; }
+  #print-page .print-sub { margin: 2pt 0 12pt; color: #444; }
+  #print-page h2 { font-size: 13pt; margin: 14pt 0 4pt; border-bottom: 1px solid #999; }
+  #print-page ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24pt; }
+  #print-page li { break-inside: avoid; padding: 1pt 0; }
+  #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
+  #print-page .print-set { color: #666; font-size: 10pt; }
+}
