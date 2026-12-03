@@ -19,6 +19,7 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { loadNotes, saveNotes, withNote, MAX_NOTE } from './listNotes.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
 import { manaCurve } from './manaCurve.js';
@@ -715,6 +716,7 @@ function renderCardList(filter) {
   const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  showListNote();
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
   if (isDeckList) {
     const label = deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · change the game and format` : 'Set the game and format';
@@ -1104,6 +1106,32 @@ function syncActiveCollectionIntoList() {
   const count = activeCollection.cards.length;
   if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
 }
+
+// ---- a private note on a list (listNotes.js) -----------------------------------------------------------
+function showListNote() {
+  const note = activeCollection ? loadNotes()[activeCollection.id] || '' : '';
+  const el = document.getElementById('list-note');
+  el.textContent = note;
+  el.classList.toggle('hidden', !note);
+  document.getElementById('note-btn-label').textContent = note ? 'Edit the note' : 'Add a note';
+}
+document.getElementById('note-btn').addEventListener('click', () => {
+  if (!activeCollection) return;
+  const listId = activeCollection.id;
+  const sheet = openSheet({ title: 'Note' });
+  sheet.body.innerHTML = `
+    <p class="setting-hint">Only you see this, on this device.</p>
+    <textarea class="field-input list-note-input" id="list-note-input" rows="5" maxlength="${MAX_NOTE}" aria-label="Note"></textarea>
+    <div class="sheet-actions sheet-actions--stack"><button class="btn btn-primary" type="button" id="list-note-save">Save</button></div>`;
+  const input = sheet.body.querySelector('#list-note-input');
+  input.value = loadNotes()[listId] || '';
+  input.focus();
+  sheet.body.querySelector('#list-note-save').addEventListener('click', () => {
+    saveNotes(withNote(loadNotes(), listId, input.value));
+    sheet.close();
+    showListNote();
+  });
+});
 
 // ---- filter and sort (cardFilter.js) -------------------------------------------------------------
 let cardFilter = emptyFilter();
