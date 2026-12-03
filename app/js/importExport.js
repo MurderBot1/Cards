@@ -8,6 +8,7 @@ import { api } from './api.js';
 import { exportCollectionCsv, exportFileName, parseCollectionCsv } from './collectionCsv.js';
 import { buildCards, importPreview, matchMagicRows } from './importMatch.js';
 import { deckTextFileName, exportArchidekt, exportMoxfield } from './deckExport.js';
+import { listAsText } from './listText.js';
 import { saveTextFile } from './fileSave.js';
 import { showToast } from './ui.js';
 
@@ -203,6 +204,24 @@ async function exportActive() {
   showToast(result.ok ? `Exported ${plural(collection.cards.length, 'row')} to ${result.where}` : result.error);
 }
 
+// the list as plain text on the clipboard, to paste into a forum or a message (a file when the clipboard is not available)
+async function copyAsText() {
+  const collection = hooks.getActiveCollection();
+  if (!collection) return;
+  const { text, copies } = listAsText(collection);
+  if (!text) {
+    showToast('Nothing to copy');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`Copied ${plural(copies, 'card')} as text`);
+  } catch (e) {
+    const result = await saveTextFile(deckTextFileName(collection.name), text, 'text/plain');
+    showToast(result.ok ? `Saved to ${result.where}` : result.error);
+  }
+}
+
 async function exportText(make) {
   const collection = hooks.getActiveCollection();
   if (!collection) return;
@@ -227,6 +246,7 @@ export function initImportExport(h) {
   });
   $('import-new-collection-btn').addEventListener('click', () => open(null));
   $('export-collection-btn').addEventListener('click', exportActive);
+  $('copy-text-btn').addEventListener('click', copyAsText);
   $('export-moxfield-btn').addEventListener('click', () => exportText(exportMoxfield));
   $('export-archidekt-btn').addEventListener('click', () => exportText(exportArchidekt));
   els.cancel.addEventListener('click', close);
