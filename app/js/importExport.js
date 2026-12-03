@@ -6,7 +6,8 @@
  */
 import { api } from './api.js';
 import { exportCollectionCsv, exportFileName, parseCollectionCsv } from './collectionCsv.js';
-import { buildCards, matchMagicRows } from './importMatch.js';
+import { buildCards, importPreview, matchMagicRows } from './importMatch.js';
+import { deckTextFileName, exportArchidekt, exportMoxfield } from './deckExport.js';
 import { saveTextFile } from './fileSave.js';
 import { showToast } from './ui.js';
 
@@ -24,6 +25,7 @@ const els = {
   gameGroup: $('import-game-group'),
   game: $('import-game'),
   summary: $('import-summary'),
+  preview: $('import-preview'),
   error: $('import-error'),
   bar: $('import-bar'),
   cancel: $('import-cancel'),
@@ -36,6 +38,7 @@ let parsed = null;   // the parse result of the text, when it is a collection fi
 let fileName = '';
 let busy = false;
 let game = 'mtg';
+let staged = null;   // after "Preview": { matches, magicIndexes, preview }, waiting for "Add"
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -49,6 +52,10 @@ function refresh() {
   els.bar.classList.add('hidden');
   const text = els.text.value;
   parsed = null;
+  staged = null;
+  els.preview.classList.add('hidden');
+  els.preview.innerHTML = '';
+  els.go.textContent = 'Preview';
   els.summary.textContent = '';
   els.gameGroup.classList.add('hidden');
   if (text.trim()) {
@@ -104,6 +111,59 @@ function close() {
   els.modal.classList.add('hidden');
 }
 
+const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
+/** Step 1, "Preview": finds the Magic cards at Scryfall and shows what will happen, flagging the rows that could not be matched. Nothing is saved yet. */
+async function runPreview() {
+  const rows = parsed.rows;
+  // Magic rows are matched to real cards at Scryfall; everything else goes in as written
+  const magicIndexes = rows.map((r, i) => ((r.game || game) === 'mtg' ? i : -1)).filter((i) => i !== -1);
+  const matches = new Map();
+  if (magicIndexes.length) {
+    els.summary.textContent = `Finding ${plural(magicIndexes.length, 'Magic row')} at Scryfall…`;
+    const found = await matchMagicRows(magicIndexes.map((i) => rows[i]), {
+      onProgress: (done, total) => {
+        els.bar.max = total;
+        els.bar.value = done;
+        els.summary.textContent = `Finding Magic cards at Scryfall… ${done} of ${total}`;
+      },
+    });
+    for (const [position, card] of found) matches.set(magicIndexes[position], card);
+  }
+  const preview = importPreview(rows, matches, magicIndexes);
+  staged = { matches, magicIndexes, preview };
+  const copies = rows.reduce((n, r) => n + r.quantity, 0);
+  els.summary.textContent = `${plural(preview.matched, 'Magic row')} matched` + (preview.unmatched.length ? `, ${preview.unmatched.length} not found.` : '.') + ` ${plural(copies, 'card')} will be added.`;
+  const flagged = preview.unmatched.slice(0, 50).map((u) => `<li><span class="import-flag" aria-hidden="true">!</span> ${u.quantity} × ${escapeHtml(u.name)}${u.set ? ` <span class="cart-line-meta">${escapeHtml(u.set)}</span>` : ''}</li>`).join('');
+  els.preview.innerHTML = preview.unmatched.length
+    ? `<p class="import-preview-title">Not found at Scryfall (added as written, without a picture or price):</p><ul class="import-unmatched">${flagged}</ul>${preview.unmatched.length > 50 ? `<p class="field-hint">and ${preview.unmatched.length - 50} more</p>` : ''}`
+    : '<p class="import-preview-title import-preview-title--ok">Every card was found.</p>';
+  els.preview.classList.remove('hidden');
+  els.go.textContent = preview.unmatched.length ? 'Add anyway' : `Add ${plural(copies, 'card')}`;
+}
+
+/** Step 2, "Add": saves the previewed cards. */
+async function runAdd() {
+  const rows = parsed.rows;
+  const { matches, magicIndexes } = staged;
+  const cards = buildCards(rows, matches, game);
+  els.summary.textContent = `Adding ${plural(cards.length, 'row')}…`;
+  els.bar.removeAttribute('value');
+  let collection = target;
+  if (!collection) collection = await hooks.createCollection(els.newName.value.trim());
+  const updated = await api.addCardsToCollection(collection.id, cards);
+  const copies = cards.reduce((n, c) => n + c.quantity, 0);
+  const unmatched = magicIndexes.length - magicIndexes.filter((i) => matches.has(i)).length;
+  busy = false;
+  els.cancel.disabled = false;
+  els.modal.classList.add('hidden');
+  hooks.imported(updated);
+  showToast(
+    `Imported ${plural(copies, 'card')}` +
+      (unmatched ? ` — ${unmatched} Magic row${unmatched === 1 ? '' : 's'} couldn't be matched at Scryfall (kept as written)` : '')
+  );
+}
+
 async function run() {
   if (!parsed || busy) return;
   busy = true;
@@ -112,38 +172,16 @@ async function run() {
   els.error.classList.add('hidden');
   els.bar.classList.remove('hidden');
   els.bar.removeAttribute('value');  // (an indeterminate bar until there is a count to show)
-  const rows = parsed.rows;
   try {
-    // Magic rows are matched to real cards at Scryfall; everything else goes in as written
-    const magicIndexes = rows.map((r, i) => ((r.game || game) === 'mtg' ? i : -1)).filter((i) => i !== -1);
-    const matches = new Map();
-    if (magicIndexes.length) {
-      els.summary.textContent = `Finding ${plural(magicIndexes.length, 'Magic row')} at Scryfall…`;
-      const found = await matchMagicRows(magicIndexes.map((i) => rows[i]), {
-        onProgress: (done, total) => {
-          els.bar.max = total;
-          els.bar.value = done;
-          els.summary.textContent = `Finding Magic cards at Scryfall… ${done} of ${total}`;
-        },
-      });
-      for (const [position, card] of found) matches.set(magicIndexes[position], card);
+    if (!staged) {
+      await runPreview();
+      busy = false;
+      els.cancel.disabled = false;
+      els.bar.classList.add('hidden');
+      els.go.disabled = false;
+    } else {
+      await runAdd();
     }
-    const cards = buildCards(rows, matches, game);
-    els.summary.textContent = `Adding ${plural(cards.length, 'row')}…`;
-    els.bar.removeAttribute('value');
-    let collection = target;
-    if (!collection) collection = await hooks.createCollection(els.newName.value.trim());
-    const updated = await api.addCardsToCollection(collection.id, cards);
-    const copies = cards.reduce((n, c) => n + c.quantity, 0);
-    const unmatched = magicIndexes.length - magicIndexes.filter((i) => matches.has(i)).length;
-    busy = false;
-    els.cancel.disabled = false;
-    els.modal.classList.add('hidden');
-    hooks.imported(updated);
-    showToast(
-      `Imported ${plural(copies, 'card')}` +
-        (unmatched ? ` — ${unmatched} Magic row${unmatched === 1 ? '' : 's'} couldn't be matched at Scryfall (kept as written)` : '')
-    );
   } catch (err) {
     busy = false;
     els.cancel.disabled = false;
@@ -165,6 +203,18 @@ async function exportActive() {
   showToast(result.ok ? `Exported ${plural(collection.cards.length, 'row')} to ${result.where}` : result.error);
 }
 
+async function exportText(make) {
+  const collection = hooks.getActiveCollection();
+  if (!collection) return;
+  const { text, skipped } = make(collection);
+  if (!text) {
+    showToast('No Magic cards to export');
+    return;
+  }
+  const result = await saveTextFile(deckTextFileName(collection.name), text, 'text/plain');
+  showToast(result.ok ? `Saved to ${result.where}${skipped ? ` (${plural(skipped, 'card')} from other games left out)` : ''}` : result.error);
+}
+
 /**
  * `hooks`: getActiveCollection() -> the open collection (or null); createCollection(name) -> a new collection;
  * imported(collection) -> called with the updated collection once its cards are in.
@@ -177,6 +227,8 @@ export function initImportExport(h) {
   });
   $('import-new-collection-btn').addEventListener('click', () => open(null));
   $('export-collection-btn').addEventListener('click', exportActive);
+  $('export-moxfield-btn').addEventListener('click', () => exportText(exportMoxfield));
+  $('export-archidekt-btn').addEventListener('click', () => exportText(exportArchidekt));
   els.cancel.addEventListener('click', close);
   els.modal.addEventListener('click', (e) => { if (e.target === els.modal) close(); });
   els.file.addEventListener('change', () => {

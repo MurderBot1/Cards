@@ -28,6 +28,8 @@ import { makeQuantityEditable } from './qtyEdit.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
 import { missingCards } from './deckMissing.js';
+import { deckStats } from './deckStats.js';
+import { deckStatsHtml } from './deckStatsView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
 import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limitsOf, listCountText, listsOfKind } from './listKinds.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
@@ -785,7 +787,9 @@ function updateCurve() {
   els.curvePanel.classList.toggle('hidden', !isOpen(els.curveToggle));
   if (!isOpen(els.curveToggle)) return;
   askCardInfo();
-  els.curvePanel.innerHTML = curveHtml(manaCurve(activeCollection.cards, (card) => cardInfo.get(card)), { loading: infoLoading });
+  const info = (card) => cardInfo.get(card);
+  const stats = deckStats(activeCollection.cards, info, pricesEnabled() ? collectionValue(activeCollection.cards) : null);
+  els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(activeCollection.cards, info), { loading: infoLoading });
 }
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
