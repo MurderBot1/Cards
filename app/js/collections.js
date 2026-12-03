@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { averagePrice } from './avgPrice.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -344,11 +345,12 @@ async function refreshCollections() {
 
 // ---- prices (prices.js) --------------------------------------------------------------------------
 // " · $123.45" for a list of cards, with a "+" when some have no known price; "" when there is nothing to show.
-function valueSuffix(cards) {
+function valueSuffix(cards, withAverage = false) {
   if (!pricesEnabled()) return '';
   const value = collectionValue(cards);
   if (value.priced === 0) return '';
-  return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}`;
+  const avg = withAverage ? averagePrice(cards, unitPrice) : null;
+  return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}${avg === null ? '' : ` · avg ${formatPrice(avg)}`}`;
 }
 
 function priceBadge(card) {
@@ -712,7 +714,7 @@ function renderCardList(filter) {
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
   const picked = isDeckList ? deckFormatOf(activeCollection) : null;
   const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
-  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards, isDeckList)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
