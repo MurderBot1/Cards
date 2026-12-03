@@ -29,3 +29,4 @@ Each feature is its own pull request, **not merged**. Tell me which to merge, ch
 | 23 | Random card | [#113](https://github.com/MurderBot1/Cards/pull/113) | "Random card" in a list's ⋯ menu opens the sheet of a card picked by chance from the list. Adds a ⋯ menu item (shared with #94/#96/#97/#106/#107). |
 | 24 | Reset appearance | [#114](https://github.com/MurderBot1/Cards/pull/114) | A "Reset appearance" row in Settings > Appearance puts back the dark theme and medium text in one tap. |
 | 25 | Search a list by set and rarity | [#115](https://github.com/MurderBot1/Cards/pull/115) | The search box inside a list matches name, set and rarity, every word having to match ("bolt m11"). Short queries now match more (e.g. "ol" also finds "Rare Holo"); one existing unit test was updated for that. |
+| 26 | Highlight the search in shop results | [#116](https://github.com/MurderBot1/Cards/pull/116) | In shop search results the searched words are highlighted in card names. |
