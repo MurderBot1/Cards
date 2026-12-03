@@ -292,7 +292,8 @@ function kindSection(kind, enter) {
   shown.forEach((c, index) => {
     const covers = coverImages(c.cards);
     const game = GAMES.find((g) => c.cards.some((card) => card.game === g)) || '';
-    const count = `${c.cards.length} card${c.cards.length === 1 ? '' : 's'}${valueSuffix(c.cards)}`;
+    const fmt = kindOf(c) === 'deck' ? deckFormatOf(c) : null;   // a deck's tile says its format ("Modern · 60 cards")
+    const count = `${fmt ? `${formatLabel(fmt.game, fmt.format)} · ` : ''}${c.cards.length} card${c.cards.length === 1 ? '' : 's'}${valueSuffix(c.cards)}`;
     const totals = kindOf(c) === 'deck' && c.cards.length ? deckTotals(c.cards) : null;
     const progress = totals && totals.needed > 0
       ? `<span class="tile-progress" title="You have ${totals.owned} of ${totals.needed}"><span style="width:${Math.round((totals.owned / totals.needed) * 100)}%"></span></span>`
