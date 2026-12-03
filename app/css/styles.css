@@ -1897,3 +1897,15 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+
+/* pin a list to the top of its section: a star under the rename pencil (always visible once pinned) */
+.tile-pin {
+  position: absolute; top: 44px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.tile-pin svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.tile-pin.is-on { opacity: 1; color: #e0a800; }
+.tile-pin.is-on svg { fill: currentColor; }
+.collection-tile:hover .tile-pin, .tile-pin:focus-visible { opacity: 1; }
+@media (hover: none) { .tile-pin { opacity: 1; } }
