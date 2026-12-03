@@ -18,7 +18,7 @@ export function isTyping(el) {
 
 export const SHORTCUTS = [
   ['/', 'Search'],
-  ['Esc', 'Close the open sheet'],
+  ['Esc', 'Close the open sheet, or go back'],
   ['?', 'Show these shortcuts'],
 ];
 
@@ -58,7 +58,13 @@ export function initShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') {
-      if (closeFixedSheet()) e.preventDefault();
+      if (closeFixedSheet()) { e.preventDefault(); return; }
+      // nothing open on top: Esc is the Back button (out of an open list, or a settings page) when it is showing
+      const back = document.getElementById('header-back-btn');
+      if (!isTyping(e.target) && !document.querySelector('.overlay:not(.hidden), .more-menu:not(.hidden)') && visible(back)) {
+        e.preventDefault();
+        back.click();
+      }
       return;
     }
     if (isTyping(e.target)) return;
