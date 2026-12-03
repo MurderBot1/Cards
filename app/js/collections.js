@@ -274,7 +274,17 @@ function renderCollectionGrid() {
         ${progress}
       </span>`;
     btn.addEventListener('click', () => openCollection(c.id));
-    els.grid.appendChild(btn);
+    const wrap = document.createElement('div');
+    wrap.className = 'collection-tile';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'tile-edit';
+    edit.setAttribute('aria-label', `Rename ${c.name}`);
+    edit.title = 'Rename';
+    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+    edit.addEventListener('click', () => openRename(c));
+    wrap.append(btn, edit);
+    els.grid.appendChild(wrap);
   });
 
   if (atListLimit(activeKind, shown.length)) return;  // no "New" tile when no more can be made
@@ -560,6 +570,46 @@ els.confirmDeleteSubmit.addEventListener('click', async () => {
     closeConfirmDelete();
   }
 });
+// renaming a list: from its tile in the grid, or from the More menu inside it
+function openRename(list) {
+  const sheet = openSheet({ title: `Rename ${kindWords(kindOf(list)).singular}` });
+  sheet.body.innerHTML = `
+    <label class="field-label" for="rename-input">Name</label>
+    <input class="field-input" id="rename-input" type="text" maxlength="80" autocomplete="off">
+    <p class="field-hint field-hint--error hidden" data-role="error"></p>
+    <div class="sheet-actions"><button class="btn btn-secondary" type="button" data-role="cancel">Cancel</button><button class="btn btn-primary" type="button" data-role="save">Save</button></div>`;
+  const input = sheet.body.querySelector('#rename-input');
+  const error = sheet.body.querySelector('[data-role="error"]');
+  const save = sheet.body.querySelector('[data-role="save"]');
+  input.value = list.name;
+  setTimeout(() => { input.focus(); input.select(); }, 50);
+  const submit = async () => {
+    const name = input.value.replace(/\s+/g, ' ').trim();
+    if (!name) { error.textContent = 'Enter a name'; error.classList.remove('hidden'); return; }
+    if (name === list.name) { sheet.close(); return; }
+    save.disabled = true;
+    try {
+      const updated = await api.renameCollection(list.id, name);
+      const idx = collections.findIndex((c) => c.id === list.id);
+      if (idx !== -1) collections[idx] = updated;
+      if (activeCollection && activeCollection.id === list.id) {
+        activeCollection = updated;
+        syncActiveCollectionIntoList();
+      }
+      renderCollectionGrid();
+      sheet.close();
+      showToast('Renamed');
+    } catch (err) {
+      save.disabled = false;
+      error.textContent = err.message || "Couldn't rename it";
+      error.classList.remove('hidden');
+    }
+  };
+  save.addEventListener('click', submit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+  sheet.body.querySelector('[data-role="cancel"]').addEventListener('click', () => sheet.close());
+}
+document.getElementById('rename-collection-btn').addEventListener('click', () => { if (activeCollection) openRename(activeCollection); });
 els.deleteCollectionBtn.addEventListener('click', () => {
   if (!activeCollection) return;
   openConfirmDelete(activeCollection.id, activeCollection.name);
