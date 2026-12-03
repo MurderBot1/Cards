@@ -73,7 +73,7 @@
   --border-strong: #363B45;
   --text: #F5F6F8;
   --text-dim: #A4A9B4;
-  --text-faint: #707683;
+  --text-faint: #8A909C;
   --accent-text: #F5C568;
   --overlay-scrim: rgba(5, 6, 8, 0.62);
 }
@@ -87,7 +87,7 @@
   --border-strong: #CFCCC3;
   --text: #17181B;
   --text-dim: #5F636D;
-  --text-faint: #8D919B;
+  --text-faint: #696D77;
   --accent-text: #9A5C00;
   --overlay-scrim: rgba(20, 20, 24, 0.4);
   --shadow-card: 0 1px 2px rgba(20, 20, 24, 0.06), 0 8px 24px rgba(20, 20, 24, 0.08);
