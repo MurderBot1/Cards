@@ -11,6 +11,7 @@
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { cleanSeller } from './sellerInput.js';
 import { paypalConfig } from './paypal.js';
+import { sellerBlocked } from './reports.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
 const origin = (request) => new URL(request.url).origin;
@@ -66,6 +67,7 @@ export function paymentsOut(env) {
  */
 export async function sellerCanSell(env, row) {
   if (!row) return { ok: false, reason: 'Register as a seller first (Settings)' };
+  if (await sellerBlocked(env.DB, row.user_id)) return { ok: false, reason: 'This seller account has been suspended' };
   if (row.payout_kind === 'stripe') {
     const state = await stripeState(env, row);
     if (!state.account) return { ok: false, reason: 'Finish payout setup with Stripe first (Settings)' };

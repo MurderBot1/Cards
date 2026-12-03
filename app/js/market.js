@@ -12,6 +12,7 @@ import { openListingEditor } from './listingsView.js';
 import { activeCount, applyFilters, defaultFilters } from './marketFilter.js';
 import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
+import { openReport } from './reportsView.js';
 import { shopApi } from './shopApi.js';
 import { showToast } from './ui.js';
 
@@ -176,7 +177,7 @@ function offerHtml(l) {
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
         <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<span class="offer-seller">${escapeHtml(l.seller)}</span></p>
-        <p class="offer-sub">${detail}${l.note ? ` · “${escapeHtml(l.note)}”` : ''}</p>
+        <p class="offer-sub">${detail}${l.note ? ` · “${escapeHtml(l.note)}”` : ''} <button class="link-btn offer-report" type="button" data-act="report">Report</button></p>
       </div>
       <div class="offer-buy"><span class="offer-price">${usd(l.priceCents)}</span>${control}</div>
     </div>`;
@@ -224,6 +225,11 @@ async function openOffers(card) {
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'cart') { sheet.close(); openCart(); return; }
+    if (act === 'report') {
+      const offer = offers.find((o) => o.id === (button.closest('.offer') || {}).dataset.id);
+      if (offer) openReport({ listing: offer.id, seller: offer.seller, label: `${offer.name} from ${offer.seller}` });
+      return;
+    }
     if (act === 'sell') {
       if (!requireSignIn('sell a card')) return;
       const state = getSellerState();

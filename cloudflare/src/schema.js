@@ -31,6 +31,10 @@ export const STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS webhook_events (id TEXT PRIMARY KEY, source TEXT NOT NULL, type TEXT NOT NULL, at INTEGER NOT NULL)',
   'DROP TABLE IF EXISTS prices',
   'DROP TABLE IF EXISTS api_hits',
+  'CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, target TEXT NOT NULL, seller_id INTEGER NOT NULL, listing_id TEXT NOT NULL DEFAULT \'\', reason TEXT NOT NULL, note TEXT NOT NULL DEFAULT \'\', status TEXT NOT NULL DEFAULT \'open\', action TEXT NOT NULL DEFAULT \'\', handled_by INTEGER, handled_at INTEGER, created_at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS reports_status ON reports(status, created_at)',
+  'CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports(reporter_id, kind, target) WHERE status = \'open\'',
+  'CREATE TABLE IF NOT EXISTS seller_blocks (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, reason TEXT NOT NULL DEFAULT \'\', created_at INTEGER NOT NULL)',
 ];
 
 let applied = null;
