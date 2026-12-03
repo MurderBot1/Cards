@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { neighbors } from './cardNeighbors.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -1207,7 +1208,32 @@ function openCardDetail(card) {
   showCardDetailCommander(card);
   showCardDetailBoard(card);
   els.cardDetailModal.classList.remove('hidden');
+  updateDetailNav();
 }
+// previous / next card of the list as it is shown (after the search and filters)
+function detailNeighbors() {
+  if (!activeCollection || !detailCard) return { prev: null, next: null };
+  const shown = filterCards(activeCollection.cards, els.detailSearch.value.trim().toLowerCase(), cardFilter, localUnitPrice, DEFAULT_CONDITION);
+  return neighbors(shown, detailCard);
+}
+function updateDetailNav() {
+  const n = detailNeighbors();
+  document.getElementById('card-detail-prev').disabled = !n.prev;
+  document.getElementById('card-detail-next').disabled = !n.next;
+}
+function stepDetail(delta) {
+  const n = detailNeighbors();
+  const card = delta < 0 ? n.prev : n.next;
+  if (card) openCardDetail(card);
+}
+document.getElementById('card-detail-prev').addEventListener('click', () => stepDetail(-1));
+document.getElementById('card-detail-next').addEventListener('click', () => stepDetail(1));
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || els.cardDetailModal.classList.contains('hidden')) return;
+  if (e.target && e.target.tagName && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepDetail(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepDetail(1); }
+});
 function closeCardDetail() {
   detailCard = null;
   els.cardDetailModal.classList.add('hidden');
