@@ -27,6 +27,11 @@ export const shopApi = {
   myListings: () => get('/shop/listings/mine'),
   saveListing: (listing) => post('/shop/listing', listing),
   removeListing: (id) => post('/shop/listing/remove', { id }),
+  // reports
+  report: (kind, target, reason, note) => post('/shop/report', { kind, target, reason, note }),
+  me: () => get('/auth/me'),
+  adminReports: (status = 'open') => get(`/admin/reports${qs({ status })}`),
+  adminAction: (id, action) => post('/admin/reports/action', { id, action }),
   // reviews
   review: (groupId, rating, comment) => post('/shop/review', { groupId, rating, comment }),
   sellerReviews: (seller, offset) => get(`/shop/seller/reviews${qs({ seller, offset })}`),
