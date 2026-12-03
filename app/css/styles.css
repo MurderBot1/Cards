@@ -346,6 +346,18 @@ svg {
 .tile-meta { font-size: var(--text-xs); color: var(--text-dim); }
 .tile-progress { display: block; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .tile-progress > span { display: block; height: 100%; background: var(--accent); border-radius: 2px; transition: width var(--dur-slow) var(--ease-out); }
+/* a list's tile in the grid, with its rename pencil */
+.collection-tile { position: relative; min-width: 0; }
+.collection-tile > .collection-card { width: 100%; }
+.tile-edit {
+  position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.tile-edit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.collection-tile:hover .tile-edit, .tile-edit:focus-visible { opacity: 1; }
+.tile-edit:hover { color: var(--text); }
+@media (hover: none) { .tile-edit { opacity: 1; } }
 .collection-card--new {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 150px;
   border: 1.5px dashed var(--border-strong); border-radius: 16px; color: var(--text-dim); font-size: var(--text-sm); font-weight: 600;

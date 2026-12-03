@@ -246,15 +246,33 @@ Result Store::create_collection(const json& body) {
 Result Store::update_collection(const std::string& id, const json& body) {
     json game = field(body, "game");
     json format = field(body, "format");
-    std::string problem = deck_format_problem(game, format, true);
-    if (!problem.empty()) return error(400, problem);
+    json name_field = field(body, "name");
+    const bool rename = !name_field.is_null();
+    std::string name;
+    if (rename) {
+        if (name_field.is_string()) {
+            std::istringstream words(name_field.get<std::string>());
+            std::string word;
+            while (words >> word) name += (name.empty() ? "" : " ") + word;
+        }
+        if (name.empty()) return error(400, "name is required");
+        if (name.size() > 80) return error(400, "name can be at most 80 letters");
+    }
+    const bool reformat = !rename || !game.is_null() || !format.is_null();
+    if (reformat) {
+        std::string problem = deck_format_problem(game, format, true);
+        if (!problem.empty()) return error(400, problem);
+    }
     std::lock_guard<std::mutex> lock(mu_);
     json db = load_locked();
     json* collection = find_collection(db, id);
     if (!collection) return error(404, "not found");
-    if (!is_deck(*collection)) return error(400, "only a deck has a game and a format");
-    (*collection)["game"] = game;
-    (*collection)["format"] = format;
+    if (reformat && !is_deck(*collection)) return error(400, "only a deck has a game and a format");
+    if (rename) (*collection)["name"] = name;
+    if (reformat) {
+        (*collection)["game"] = game;
+        (*collection)["format"] = format;
+    }
     (*collection)["updated"] = now_ms_();
     save_locked(db);
     return {200, *collection};

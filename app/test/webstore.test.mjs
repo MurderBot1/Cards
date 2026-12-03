@@ -398,3 +398,19 @@ test('a deck card can move to the sideboard or maybeboard and back', () => {
   store.handle('PATCH', `/collections/${deck.id}/cards/${cardId}`, { commander: true });
   assert.equal(move('side').body.cards[0].commander, undefined, 'off the main deck, no longer a commander');
 });
+
+test('a list can be renamed (any kind), and a deck keeps its game and format', () => {
+  const { store } = make();
+  const deck = store.handle('POST', '/collections', { name: 'Old', kind: 'deck', game: 'mtg', format: 'commander' }).body;
+  const plain = store.handle('POST', '/collections', { name: 'Binder' }).body;
+  const patch = (id, body) => store.handle('PATCH', `/collections/${id}`, body);
+  const renamed = patch(deck.id, { name: '  Atraxa   Deck ' });
+  assert.deepEqual([renamed.status, renamed.body.name, renamed.body.format], [200, 'Atraxa Deck', 'commander']);
+  assert.equal(patch(plain.id, { name: 'Trades' }).body.name, 'Trades');
+  assert.equal(patch(deck.id, { name: '   ' }).status, 400);
+  assert.equal(patch(deck.id, { name: 'x'.repeat(81) }).status, 400);
+  assert.equal(patch('nope', { name: 'x' }).status, 404);
+  assert.equal(patch(plain.id, { name: 'ok', game: 'mtg', format: 'modern' }).status, 400, 'a plain list has no format');
+  assert.equal(patch(deck.id, { name: 'Both', game: 'mtg', format: 'modern' }).body.format, 'modern');
+  assert.equal(store.handle('GET', `/collections/${deck.id}`).body.name, 'Both');
+});

@@ -23,6 +23,7 @@ const KINDS = ['collection', 'deck', 'tradelist', 'wishlist'];
 const KINDS_REPR = "('collection', 'deck', 'tradelist', 'wishlist')";
 const isSpecialKind = (k) => KINDS.includes(k) && k !== 'collection';
 const isDeck = (list) => !!list && list.kind === 'deck';
+const MAX_NAME = 80;      // the longest list name
 const MAX_COMMANDERS = 2;   // a commander and a partner
 // a whole number of copies from 0, else -1
 const wholeCopies = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : -1);
@@ -144,16 +145,25 @@ export class WebStore {
     return { status: 201, body: collection };
   }
 
-  // Changes the game and format of a deck: { game, format }, both required
+  // Renames a list ({ name }) and/or changes the game and format of a deck ({ game, format }, both required together)
   updateCollection(id, body) {
-    const problem = deckFormatProblem(body ? body.game : undefined, body ? body.format : undefined, { required: true });
-    if (problem) return error(400, problem);
+    const rename = body && body.name !== undefined;
+    const name = rename && typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim() : '';
+    if (rename && (!name || name.length > MAX_NAME)) return error(400, name ? `name can be at most ${MAX_NAME} letters` : 'name is required');
+    const reformat = !rename || body.game !== undefined || body.format !== undefined;
+    if (reformat) {
+      const problem = deckFormatProblem(body ? body.game : undefined, body ? body.format : undefined, { required: true });
+      if (problem) return error(400, problem);
+    }
     const db = this.load();
     const collection = db.collections.find((c) => c.id === id);
     if (!collection) return error(404, 'not found');
-    if (!isDeck(collection)) return error(400, 'only a deck has a game and a format');
-    collection.game = body.game;
-    collection.format = body.format;
+    if (reformat && !isDeck(collection)) return error(400, 'only a deck has a game and a format');
+    if (rename) collection.name = name;
+    if (reformat) {
+      collection.game = body.game;
+      collection.format = body.format;
+    }
     collection.updated = this.nowMs();
     this.save(db);
     return { status: 200, body: collection };
