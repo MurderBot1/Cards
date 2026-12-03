@@ -1536,7 +1536,6 @@ html.is-web [data-app-only] { display: none !important; }
 .seller-card-text .seller-detail { margin-top: 6px; }
 .seller-card-actions { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
 .seller-card-actions .btn { flex: 1 1 160px; }
-.seller-card.is-ready { border-color: var(--accent-text); }
 .sheet--seller .field-input { margin-bottom: 8px; }
 .sheet--seller .field-label { margin-top: 10px; }
 .setting-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
