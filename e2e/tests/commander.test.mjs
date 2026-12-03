@@ -25,7 +25,7 @@ test('a Commander deck: choose a commander from the empty slot, then change it',
   await page.reload({ waitUntil: 'load' });
   await stubSearch();
   await page.click('.tab-btn[data-tab="collection"]');
-  await page.click('#list-kind-tabs [data-value="deck"]');
+  if ((await page.getAttribute('#list-section-deck', 'aria-expanded')) !== 'true') await page.click('#list-section-deck');
   await page.click('.collection-card:has-text("Empty Deck")');
 
   assert.equal(await page.isEnabled('.commander-slot'), true, 'the empty slot can be clicked');
