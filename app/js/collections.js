@@ -19,6 +19,7 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { copiesSuffix } from './totalCopies.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
 import { manaCurve } from './manaCurve.js';
@@ -712,7 +713,8 @@ function renderCardList(filter) {
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
   const picked = isDeckList ? deckFormatOf(activeCollection) : null;
   const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
-  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  const copiesText = isDeckList ? '' : copiesSuffix(activeCollection.cards);   // (a deck's "have x of y" already counts copies)
+  const counts = `${totalText}${copiesText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
