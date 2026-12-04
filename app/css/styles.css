@@ -94,6 +94,22 @@
   --shadow-sheet: 0 -12px 40px rgba(20, 20, 24, 0.18);
 }
 
+:root[data-theme="contrast"] {
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #0D0D0D;
+  --surface-3: #1A1A1A;
+  --border: #FFFFFF;
+  --border-strong: #FFFFFF;
+  --text: #FFFFFF;
+  --text-dim: #FFFFFF;
+  --text-faint: #E6E6E6;
+  --accent: #FFD400;
+  --accent-text: #FFD400;
+  --overlay-scrim: rgba(0, 0, 0, 0.85);
+}
+:root[data-theme="contrast"] :focus-visible { outline: 3px solid #FFD400; outline-offset: 2px; }
+
 :root[data-font-size="small"] { font-size: 14px; }
 :root[data-font-size="medium"] { font-size: 16px; }
 :root[data-font-size="large"] { font-size: 18px; }
@@ -1103,6 +1119,7 @@ kbd {
   text-overflow: ellipsis;
   animation: toast-in var(--dur-slow) var(--ease-spring);
 }
+.toast-action { margin-left: 10px; padding: 0; background: none; border: 0; color: var(--accent-text, inherit); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
 /* ===================================================================
    Responsive layout — tablet / desktop
@@ -1352,6 +1369,25 @@ html.is-web [data-app-only] { display: none !important; }
 .filter-clear { margin-top: 14px; }
 
 /* ---- kinds of list: collections, decks, tradelist, wishlist (js/listKinds.js) ---- */
+.list-sort select { padding: 6px 28px 6px 10px; font-size: var(--text-sm); min-height: 0; }
+.list-toolbar-links { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.extras-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.extras-name { font-weight: 600; overflow-wrap: anywhere; }
+.extras-count { color: var(--text-dim); white-space: nowrap; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.stat-n { font-size: 1.3rem; font-weight: 700; }
+.stat-l { color: var(--text-dim); font-size: var(--text-sm); }
+.stat-h { margin: 18px 0 8px; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.stat-bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--text-sm); }
+.stat-bar-track { height: 8px; border-radius: 99px; background: var(--surface-2, var(--surface)); overflow: hidden; }
+.stat-bar-track > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.stat-bar-n { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.hand-note { margin: 0 0 12px; color: var(--text-dim); font-size: var(--text-sm); }
+.hand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.hand-card { width: 100%; aspect-ratio: 5 / 7; border-radius: 8px; object-fit: cover; background: var(--surface); }
+.hand-card--name { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; font-size: var(--text-sm); border: 1px solid var(--border); }
+.hand-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 /* the Collection tab: one section per kind of list, each opening and closing (collections.js) */
 .list-section { margin-bottom: 8px; }
 .list-section-head {
@@ -1873,6 +1909,16 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .filter-chip:focus-visible, .filter-sort select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .filter-chip.is-on { background: var(--accent-glow); border-color: var(--accent); color: var(--accent-text); }
 .filter-sep { flex: none; width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+.viewed-strip { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; overflow-x: auto; padding-bottom: 4px; }
+.viewed-strip.hidden { display: none; }
+.viewed-label { flex: none; font-size: 12px; color: var(--text-dim); }
+.viewed-card { flex: none; display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 4px 10px 4px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.viewed-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.viewed-card .market-art { width: 24px; height: 34px; flex: none; }
+.viewed-card span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.low-stock { color: var(--warning, #d97706); font-weight: 650; }
+.recent-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.recent-searches.hidden { display: none; }
 .filter-sort { flex: none; }
 .filter-select { margin-left: 0; }
 .filter-price { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
@@ -1898,3 +1944,34 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 .market-name mark { background: var(--accent-glow); color: inherit; border-radius: 3px; padding: 0 1px; }
+.card-detail-copy { width: auto; margin: 0 0 10px; }
+.offers-sort { display: block; margin: 0 0 10px; }
+.offers-sort.hidden { display: none; }
+.offers-sort select { width: 100%; }
+.select-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-glow); }
+.select-bar.hidden { display: none; }
+.select-bar #select-count { flex: 1; font-weight: 600; }
+.select-bar .btn { width: auto; min-height: 36px; padding: 0 14px; }
+.select-bar .link-btn { width: auto; }
+.card-row--select { cursor: pointer; }
+.select-box { flex: none; width: 22px; height: 22px; align-self: center; accent-color: var(--accent); }
+.top-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.top-name { font-weight: 600; overflow-wrap: anywhere; }
+.top-count { color: var(--text-dim); white-space: nowrap; }
+.top-note { margin: 12px 0 0; color: var(--text-dim); font-size: var(--text-sm); }
+
+.filter-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
+.filter-check.hidden { display: none; }
+/* printing a list (printList.js): only the list's own page is shown */
+#print-page { display: none; }
+@media print {
+  body.is-printing > *:not(#print-page) { display: none !important; }
+  body.is-printing #print-page { display: block; color: #000; background: #fff; font: 12pt/1.4 Georgia, serif; padding: 0; }
+  #print-page h1 { font-size: 20pt; margin: 0; }
+  #print-page .print-sub { margin: 2pt 0 12pt; color: #444; }
+  #print-page h2 { font-size: 13pt; margin: 14pt 0 4pt; border-bottom: 1px solid #999; }
+  #print-page ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24pt; }
+  #print-page li { break-inside: avoid; padding: 1pt 0; }
+  #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
+  #print-page .print-set { color: #666; font-size: 10pt; }
+}
