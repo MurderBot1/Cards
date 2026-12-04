@@ -14,6 +14,8 @@ import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { cardLink } from './cardLinks.js';
+import { openLink } from './links.js';
 import { tileCount } from './listCounts.js';
 import { keepPresent, toggle as toggleId, toggleAll } from './selection.js';
 import { openTopCards } from './topCardsView.js';
@@ -1394,6 +1396,11 @@ function openCardDetail(card) {
   const metaParts = [GAME_LABELS[card.game] || card.game, card.set, card.rarity].filter(Boolean);
   els.cardDetailMeta.textContent = metaParts.join(' · ');
   updateCardDetailPrice();
+  // "See it on Scryfall" and the like: the website only (the apps' system browser opens the shop's own pages only)
+  const siteBtn = document.getElementById('card-detail-site');
+  const link = IS_WEB ? cardLink(card) : null;
+  siteBtn.classList.toggle('hidden', !link);
+  if (link) { siteBtn.textContent = `See it on ${link.site}`; siteBtn.dataset.url = link.url; }
   setSegmentedValue(els.cardDetailCondition, card.condition || DEFAULT_CONDITION);
   els.cardDetailQty.textContent = card.quantity;
   showCardDetailOwned(card);
@@ -1401,6 +1408,7 @@ function openCardDetail(card) {
   showCardDetailBoard(card);
   els.cardDetailModal.classList.remove('hidden');
 }
+document.getElementById('card-detail-site').addEventListener('click', (e) => openLink(e.currentTarget.dataset.url));
 document.getElementById('card-detail-copy').addEventListener('click', async () => {
   if (!detailCard) return;
   try {
