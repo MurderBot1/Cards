@@ -150,6 +150,12 @@ accountEls.submit.addEventListener('click', async () => {
   }
 });
 
+const TILES_KEY = 'binder_shop_tiles';
+export function applyShopTiles(value) {
+  if (value === 'small') document.documentElement.setAttribute('data-shop-tiles', 'small');
+  else document.documentElement.removeAttribute('data-shop-tiles');
+}
+
 const DENSITY_KEY = 'binder_list_density';
 export function applyDensity(value) {
   if (value === 'compact') document.documentElement.setAttribute('data-density', 'compact');
@@ -245,6 +251,17 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "Shop tiles": Large / Small, kept on this device
+  const tiles = document.getElementById('shop-tiles');
+  let tilesValue = 'large';
+  try { tilesValue = localStorage.getItem(TILES_KEY) === 'small' ? 'small' : 'large'; } catch (e) { /* large */ }
+  applyShopTiles(tilesValue);
+  setSegmentedValue(tiles, tilesValue);
+  wireSegmented(tiles, (value) => {
+    applyShopTiles(value);
+    try { localStorage.setItem(TILES_KEY, value); } catch (e) { /* not remembered */ }
   });
 
   // "List rows": Comfortable / Compact, kept on this device

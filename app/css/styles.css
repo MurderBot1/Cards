@@ -1679,6 +1679,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .market-list { display: block; }
 .market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
 @media (min-width: 540px) { .market-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 28px 18px; } }
+/* "Small" shop tiles (Settings > Appearance): three across on a phone, narrower tiles on a wide screen */
+:root[data-shop-tiles="small"] .market-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 10px; }
+@media (min-width: 540px) { :root[data-shop-tiles="small"] .market-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 20px 12px; } }
 .market-item {
   display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 0; text-align: left;
   background: none; border: none; color: var(--text); cursor: pointer; border-radius: var(--radius-md);
