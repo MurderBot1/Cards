@@ -20,7 +20,7 @@ const SORT_VALUES = new Set(SORTS.map((s) => s.value));
 
 export function emptyFilter() {
   // `ownership` (decks): '' for every card, 'missing' for cards still needing copies, 'complete' for cards fully had
-  return { game: '', set: '', rarity: '', condition: '', ownership: '', finish: '', minPrice: '', maxPrice: '', sort: '' };
+  return { game: '', set: '', rarity: '', condition: '', ownership: '', language: '', finish: '', minPrice: '', maxPrice: '', sort: '' };
 }
 
 // "12.5", "$12.50" and "12,50" all read as 12.5; anything else (including blank) is no limit.
@@ -36,7 +36,7 @@ const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').
 /** How many of the filters (not the sort) are narrowing the list. */
 export function activeFilterCount(filter) {
   let n = 0;
-  for (const key of ['game', 'set', 'rarity', 'condition']) if (filter[key]) n += 1;
+  for (const key of ['game', 'set', 'rarity', 'condition', 'language']) if (filter[key]) n += 1;
   if (filter.ownership === 'missing' || filter.ownership === 'complete') n += 1;
   if (filter.finish === 'foil' || filter.finish === 'nonfoil') n += 1;
   if (parsePrice(filter.minPrice) !== null) n += 1;
@@ -69,6 +69,7 @@ export function facetValues(cards, defaultCondition = 'Near Mint', conditionOrde
     games: distinct(cards.map((c) => c.game)),
     sets: distinct(cards.map((c) => c.set)),
     rarities: distinct(cards.map((c) => c.rarity)),
+    languages: distinct(cards.map((c) => c.language)),
     conditions,
   };
 }
@@ -93,6 +94,7 @@ export function filterCards(cards, query, filter, priceOf = () => null, defaultC
     if (filter.set && !same(card.set, filter.set)) return;
     if (filter.rarity && !same(card.rarity, filter.rarity)) return;
     if (filter.condition && !same(card.condition || defaultCondition, filter.condition)) return;
+    if (filter.language && !same(card.language, filter.language)) return;
     if (filter.finish === 'foil' && card.foil !== true) return;
     if (filter.finish === 'nonfoil' && card.foil === true) return;
     if (filter.ownership === 'missing' && missingOf(card) === 0) return;
