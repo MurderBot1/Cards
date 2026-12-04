@@ -1372,6 +1372,7 @@ function updateSelectBar() {
   bar.classList.toggle('hidden', !selecting);
   document.getElementById('select-count').textContent = `${chosen.size} selected`;
   removeBtn.disabled = chosen.size === 0;
+  document.getElementById('select-move').disabled = chosen.size === 0;
   removeBtn.textContent = removeArmed ? `Tap again to remove ${chosen.size}` : 'Remove';
   if (!chosen.size) removeArmed = false;
 }
@@ -1402,6 +1403,45 @@ removeBtn.addEventListener('click', async () => {
   showToast(`Removed ${ids.length} card${ids.length === 1 ? '' : 's'}`);
   setSelecting(false);
   syncActiveCollectionIntoList();
+});
+
+// move the chosen cards (all their copies) to another list
+document.getElementById('select-move').addEventListener('click', () => {
+  if (!chosen.size || !activeCollection) return;
+  const others = collections.filter((c) => c.id !== activeCollection.id);
+  if (others.length === 0) { showToast('Make another list to move them to first'); return; }
+  const sheet = openSheet({ title: `Move ${chosen.size} card${chosen.size === 1 ? '' : 's'}` });
+  sheet.body.innerHTML = `
+    <label class="field-label" for="select-move-target">Move to</label>
+    <select class="field-input" id="select-move-target">${KINDS.map((kind) => {
+      const lists = listsOfKind(others, kind);
+      return lists.length ? `<optgroup label="${escapeHtml(kindWords(kind).tab)}">${lists.map((l) => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('')}</select>
+    <p class="field-hint field-hint--error hidden" id="select-move-error"></p>
+    <div class="sheet-actions sheet-actions--stack"><button class="btn btn-primary" type="button" id="select-move-go">Move</button></div>`;
+  sheet.body.querySelector('#select-move-go').addEventListener('click', async () => {
+    const toId = sheet.body.querySelector('#select-move-target').value;
+    const fromId = activeCollection.id;
+    const ids = [...keepPresent(chosen, activeCollection.cards.map((c) => c.id))];
+    let moved = 0;
+    let lastError = '';
+    for (const id of ids) {
+      const card = activeCollection.cards.find((c) => c.id === id);
+      if (!card) continue;
+      try {
+        const result = await api.moveCard(fromId, id, toId, card.quantity);
+        activeCollection = result.source;
+        const at = collections.findIndex((c) => c.id === result.target.id);
+        if (at !== -1) collections[at] = result.target;
+        moved += 1;
+      } catch (err) { lastError = err.message || 'Could not move them'; break; }   // e.g. the other list is full
+    }
+    sheet.close();
+    const target = collections.find((c) => c.id === toId);
+    showToast(lastError ? `Moved ${moved} of ${ids.length}: ${lastError}` : `Moved ${moved} card${moved === 1 ? '' : 's'} to "${target ? target.name : 'the list'}"`, 3500);
+    setSelecting(false);
+    syncActiveCollectionIntoList();
+  });
 });
 
 // ---- filter and sort (cardFilter.js) -------------------------------------------------------------
