@@ -8,6 +8,7 @@
 import { api } from './api.js';
 import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
+import { clearPrices, pricesEnabled, setPricesEnabled } from './prices.js';
 import { onSyncStatus, syncNow } from './sync.js';
 
 let currentSettings = null;
@@ -149,6 +150,24 @@ accountEls.submit.addEventListener('click', async () => {
   }
 });
 
+const TILES_KEY = 'binder_shop_tiles';
+export function applyShopTiles(value) {
+  if (value === 'small') document.documentElement.setAttribute('data-shop-tiles', 'small');
+  else document.documentElement.removeAttribute('data-shop-tiles');
+}
+
+const DENSITY_KEY = 'binder_list_density';
+export function applyDensity(value) {
+  if (value === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+  else document.documentElement.removeAttribute('data-density');
+}
+
+const MOTION_KEY = 'binder_reduce_motion';
+export function applyMotion(value) {
+  if (value === 'reduced') document.documentElement.setAttribute('data-motion', 'reduced');
+  else document.documentElement.removeAttribute('data-motion');
+}
+
 export function applyAppearance(settings) {
   const root = document.documentElement;
 
@@ -232,6 +251,60 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "Shop tiles": Large / Small, kept on this device
+  const tiles = document.getElementById('shop-tiles');
+  let tilesValue = 'large';
+  try { tilesValue = localStorage.getItem(TILES_KEY) === 'small' ? 'small' : 'large'; } catch (e) { /* large */ }
+  applyShopTiles(tilesValue);
+  setSegmentedValue(tiles, tilesValue);
+  wireSegmented(tiles, (value) => {
+    applyShopTiles(value);
+    try { localStorage.setItem(TILES_KEY, value); } catch (e) { /* not remembered */ }
+  });
+
+  // "List rows": Comfortable / Compact, kept on this device
+  const density = document.getElementById('list-density');
+  let densityValue = 'comfortable';
+  try { densityValue = localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable'; } catch (e) { /* comfortable */ }
+  applyDensity(densityValue);
+  setSegmentedValue(density, densityValue);
+  wireSegmented(density, (value) => {
+    applyDensity(value);
+    try { localStorage.setItem(DENSITY_KEY, value); } catch (e) { /* not remembered */ }
+  });
+
+  // "Reduce motion": Follow device / Reduce, kept on this device
+  const motion = document.getElementById('reduce-motion');
+  let motionValue = 'system';
+  try { motionValue = localStorage.getItem(MOTION_KEY) === 'reduced' ? 'reduced' : 'system'; } catch (e) { /* follow the device */ }
+  applyMotion(motionValue);
+  setSegmentedValue(motion, motionValue);
+  wireSegmented(motion, (value) => {
+    applyMotion(value);
+    try { localStorage.setItem(MOTION_KEY, value); } catch (e) { /* not remembered */ }
+  });
+
+  // "Show card prices": On / Off, kept on this device
+  const showPrices = document.getElementById('show-prices');
+  setSegmentedValue(showPrices, pricesEnabled() ? 'on' : 'off');
+  wireSegmented(showPrices, (value) => {
+    setPricesEnabled(value === 'on');
+    window.dispatchEvent(new CustomEvent('binder:currency-changed'));   // lists redraw with or without prices
+  });
+
+  // "Saved prices: Clear"
+  document.getElementById('clear-prices').addEventListener('click', () => {
+    const n = clearPrices();
+    showToast(n ? `Cleared ${n} saved price${n === 1 ? '' : 's'}` : 'No saved prices');
+  });
+
+  // "Reset appearance": the dark theme and medium text again
+  document.getElementById('reset-appearance').addEventListener('click', async () => {
+    const defaults = { theme: 'dark', fontSize: 'medium' };
+    groups.forEach((group) => { if (group.dataset.setting in defaults) setSegmentedValue(group, defaults[group.dataset.setting]); });
+    await persist(defaults);
   });
 
   // keep appearance in sync if the OS theme changes while "system" is selected

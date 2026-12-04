@@ -61,3 +61,15 @@ export function ownedFromCollections(deckCards, lists) {
   }
   return owned;
 }
+
+/**
+ * { deck card id: copies } that marks every card of a deck as owned (all the copies it needs), or, when they all already are, as owned
+ * by none: what the "Mark all as owned" menu item sends. `allOwned` tells which one it is.
+ */
+export function ownedAllMap(cards) {
+  const list = cards || [];
+  const allOwned = list.length > 0 && list.every((c) => missingOf(c) === 0);
+  const owned = {};
+  for (const card of list) owned[card.id] = allOwned ? 0 : Math.max(0, Math.floor(Number(card.quantity) || 0));
+  return { owned, allOwned };
+}
