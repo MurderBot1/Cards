@@ -339,6 +339,25 @@
           </div>
         </div>
 
+        <div class="settings-group" data-section="backup">
+          <h3 class="settings-group-title">Backup</h3>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Save a backup</span>
+              <span class="setting-hint">Every list and card in one file you can keep.</span>
+            </div>
+            <button class="btn btn-secondary" id="backup-save" type="button">Save</button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Restore from a backup</span>
+              <span class="setting-hint">Adds the lists in the file next to yours; nothing here is changed.</span>
+            </div>
+            <button class="btn btn-secondary" id="backup-restore" type="button">Choose a file</button>
+            <input type="file" id="backup-file" accept=".json,application/json" class="hidden">
+          </div>
+        </div>
+
         <div class="settings-group" data-section="updates" data-app-only>
           <h3 class="settings-group-title">Updates</h3>
           <div class="setting-row">
