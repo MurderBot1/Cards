@@ -1964,6 +1964,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+.list-note { margin: 4px 0 0; font-size: var(--text-sm); color: var(--text-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.list-note.hidden { display: none; }
+.list-note-input { width: 100%; resize: vertical; }
 /* pin a list to the top of its section: a star under the rename pencil (always visible once pinned) */
 .tile-pin {
   position: absolute; top: 44px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
