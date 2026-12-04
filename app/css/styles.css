@@ -1964,6 +1964,8 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+/* wishlist: a card the shop has for sale */
+.stock-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--radius-pill); font-size: 0.75em; font-weight: 600; background: rgba(80, 160, 255, 0.18); white-space: nowrap; }
 /* favourite sellers: the star before a seller's name in the offers */
 .offer-fav { padding: 0 4px 0 0; font-size: 1.05em; line-height: 1; color: var(--text-dim, inherit); }
 .offer-fav.is-on { color: #e0a800; }
