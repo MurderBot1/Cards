@@ -1943,6 +1943,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+.offers-sort { display: block; margin: 0 0 10px; }
+.offers-sort.hidden { display: none; }
+.offers-sort select { width: 100%; }
 .select-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-glow); }
 .select-bar.hidden { display: none; }
 .select-bar #select-count { flex: 1; font-weight: 600; }
