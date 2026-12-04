@@ -17,3 +17,11 @@ test('a complete deck has nothing missing', () => {
   assert.deepEqual(missingCards([card('a', 'A', 2, 2), card('b', 'B', 1, 5)]).rows, []);
   assert.equal(missingCards([]).copies, 0);
 });
+
+import { wishlistCards } from '../js/deckMissing.js';
+
+test('the missing copies become wishlist cards without the deck marks', () => {
+  const m = missingCards([{ id: 'x', name: 'Sol Ring', game: 'mtg', set: 'CMR', rarity: 'Uncommon', image: '', condition: 'Near Mint', quantity: 3, owned: 1, board: 'side', commander: true, number: '472' }]);
+  assert.deepEqual(wishlistCards(m), [{ name: 'Sol Ring', game: 'mtg', set: 'CMR', rarity: 'Uncommon', image: '', condition: 'Near Mint', quantity: 2, number: '472' }]);
+  assert.deepEqual(wishlistCards(missingCards([])), []);
+});
