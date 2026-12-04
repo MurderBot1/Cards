@@ -46,7 +46,7 @@ import { legalityHtml } from './legalityView.js';
 import { missingCards, wishlistCards } from './deckMissing.js';
 import { deckStats } from './deckStats.js';
 import { deckStatsHtml } from './deckStatsView.js';
-import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
+import { deckTotals, missingOf, ownedAllMap, ownedFromCollections, ownedOf } from './deckOwnership.js';
 import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limitsOf, listCountText, listsOfKind } from './listKinds.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
 
@@ -785,6 +785,8 @@ function renderCardList(filter) {
   document.getElementById('collection-rarities').textContent = rarityText;
   document.getElementById('collection-rarities').classList.toggle('hidden', !rarityText);
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  document.getElementById('own-all-btn').classList.toggle('hidden', !isDeckList);
+  if (isDeckList) document.getElementById('own-all-label').textContent = ownedAllMap(activeCollection.cards).allOwned ? 'Clear owned marks' : 'Mark all as owned';
   document.getElementById('duplicate-collection-btn').classList.toggle('hidden', isSingleList(kindOf(activeCollection)));
   els.handBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
@@ -1215,6 +1217,21 @@ els.ownCheckBtn.addEventListener('click', checkOwnedFromCollections);
 document.getElementById('stats-btn').addEventListener('click', () => openStats(collections));
 document.getElementById('trade-extras-btn').addEventListener('click', () => openTradeExtras(collections, refreshCollections));
 els.handBtn.addEventListener('click', () => { if (activeCollection) openSampleHand(activeCollection); });
+
+// "Mark all as owned" / "Clear owned marks" (⋯ menu of a deck)
+document.getElementById('own-all-btn').addEventListener('click', async () => {
+  if (!activeCollection || kindOf(activeCollection) !== 'deck') return;
+  const { owned, allOwned } = ownedAllMap(activeCollection.cards);
+  try {
+    activeCollection = await api.setDeckOwned(activeCollection.id, owned);
+  } catch (err) {
+    showToast(err.message || 'Could not change the marks', 3500);
+    return;
+  }
+  renderCardList(els.detailSearch.value);
+  syncActiveCollectionIntoList();
+  showToast(allOwned ? 'Cleared the owned marks' : 'Marked every card as owned');
+});
 
 const changeQty = (card, delta) => setQty(card, card.quantity + delta);
 
