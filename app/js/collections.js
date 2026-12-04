@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { alsoIn, alsoInText } from './alsoIn.js';
 import { neighbors } from './cardNeighbors.js';
 import { cardLink } from './cardLinks.js';
 import { openLink } from './links.js';
@@ -1398,6 +1399,11 @@ function openCardDetail(card) {
   const metaParts = [GAME_LABELS[card.game] || card.game, card.set, card.rarity].filter(Boolean);
   els.cardDetailMeta.textContent = metaParts.join(' · ');
   updateCardDetailPrice();
+  // "Also in: Burn × 4, Wishlist × 1": the other lists holding this card
+  const also = document.getElementById('card-detail-also');
+  const alsoText = alsoInText(alsoIn(card, collections, activeCollection ? activeCollection.id : ''));
+  also.textContent = alsoText;
+  also.classList.toggle('hidden', !alsoText);
   // "See it on Scryfall" and the like: the website only (the apps' system browser opens the shop's own pages only)
   const siteBtn = document.getElementById('card-detail-site');
   const link = IS_WEB ? cardLink(card) : null;
