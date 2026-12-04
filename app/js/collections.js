@@ -375,6 +375,7 @@ function valueSuffix(cards, withAverage = false) {
 let pricesSettledFor = '';
 
 function priceBadge(card) {
+  if (!pricesEnabled()) return '';
   const price = unitPrice(card);
   if (price === null) {
     return pricesEnabled() && activeCollection && pricesSettledFor === activeCollection.id

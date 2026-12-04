@@ -24,6 +24,14 @@ function save() {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* storage full or unavailable */ }
 }
 
+const SHOW_KEY = 'binder_show_prices';
+/** "Show card prices" in Settings (on unless turned off): when off, no price is looked up or shown in the lists. */
+export function pricesEnabled() {
+  try { return localStorage.getItem(SHOW_KEY) !== '0'; } catch (e) { return true; }  // the card sites need no setup
+}
+export function setPricesEnabled(on) {
+  try { localStorage.setItem(SHOW_KEY, on ? '1' : '0'); } catch (e) { /* not remembered */ }
+}
 /** Forgets every saved price, so the next look-up asks the card sites again. Returns how many were forgotten. */
 export function clearPrices() {
   const n = Object.keys(cache).length;
@@ -31,8 +39,6 @@ export function clearPrices() {
   save();
   return n;
 }
-
-export const pricesEnabled = () => true;  // the card sites need no setup
 
 export function priceKey(card) {
   return card.uid || `${card.game}|${String(card.name).toLowerCase()}|${card.set || ''}`;
