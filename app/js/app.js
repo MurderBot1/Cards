@@ -4,7 +4,8 @@
  * sync with whatever is on screen, and initializes the collection
  * and settings modules.
  */
-import { initCollections, closeCollectionDetail, isInCollectionDetail, openCollection, openListRef } from './collections.js';
+import { initBackup } from './backupView.js';
+import { initCollections, refreshCollections, closeCollectionDetail, isInCollectionDetail, openCollection, openListRef } from './collections.js';
 import { initSettings } from './settings.js';
 import { initSync } from './sync.js';
 import { initUpdates, launchUpdateCheck } from './updates.js';
@@ -175,6 +176,7 @@ async function boot() {
       syncUrl();
     },
   });
+  initBackup(refreshCollections);
   initOffline();
   initA11y();
   initShortcuts();
