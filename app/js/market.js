@@ -14,6 +14,7 @@ import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
+import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
@@ -317,16 +318,37 @@ export function initMarket() {
   };
   initCart();
   let timer = null;
+  // what was searched for before: chips under the empty search box
+  let recent = loadRecent();
+  const recentBox = $('market-recent');
+  function drawRecent() {
+    const show = !els.search.value.trim() && recent.length > 0;
+    recentBox.classList.toggle('hidden', !show);
+    recentBox.innerHTML = show ? `${recent.map((q) => `<button class="filter-chip" type="button" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}<button class="link-btn" type="button" data-clear>Clear</button>` : '';
+  }
+  recentBox.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear]')) { recent = []; saveRecent(recent); drawRecent(); return; }
+    const chip = e.target.closest('[data-q]');
+    if (chip) window.dispatchEvent(new CustomEvent('binder:shop-search', { detail: { query: chip.dataset.q } }));
+  });
+  drawRecent();
   els.search.addEventListener('input', () => {
     els.clear.classList.toggle('hidden', !els.search.value);
     clearTimeout(timer);
-    timer = setTimeout(() => { query = els.search.value.trim(); load(true); }, 250);
+    timer = setTimeout(() => {
+      query = els.search.value.trim();
+      if (query) { recent = addRecent(recent, query); saveRecent(recent); }
+      drawRecent();
+      load(true);
+    }, 250);
+    drawRecent();
   });
   els.clear.addEventListener('click', () => {
     els.search.value = '';
     els.clear.classList.add('hidden');
     els.search.focus();
     clearTimeout(timer);
+    drawRecent();
     if (query) { query = ''; load(true); }
   });
   els.list.addEventListener('click', (e) => {
@@ -343,6 +365,8 @@ export function initMarket() {
     els.clear.classList.toggle('hidden', !text);
     clearTimeout(timer);
     query = text;
+    if (text) { recent = addRecent(recent, text); saveRecent(recent); }
+    drawRecent();
     load(true);
   });
   els.filterRow.addEventListener('click', (e) => {
