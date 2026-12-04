@@ -24,6 +24,14 @@ function save() {
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* storage full or unavailable */ }
 }
 
+/** Forgets every saved price, so the next look-up asks the card sites again. Returns how many were forgotten. */
+export function clearPrices() {
+  const n = Object.keys(cache).length;
+  cache = {};
+  save();
+  return n;
+}
+
 export const pricesEnabled = () => true;  // the card sites need no setup
 
 export function priceKey(card) {
