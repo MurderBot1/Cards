@@ -7,6 +7,7 @@
 import { api } from './api.js';
 import { exportCollectionCsv, exportFileName, parseCollectionCsv } from './collectionCsv.js';
 import { buildCards, importPreview, matchMagicRows } from './importMatch.js';
+import { printList } from './printList.js';
 import { deckTextFileName, exportArchidekt, exportMoxfield } from './deckExport.js';
 import { listAsText } from './listText.js';
 import { saveTextFile } from './fileSave.js';
@@ -246,6 +247,7 @@ export function initImportExport(h) {
   });
   $('import-new-collection-btn').addEventListener('click', () => open(null));
   $('export-collection-btn').addEventListener('click', exportActive);
+  $('print-list-btn').addEventListener('click', () => { const c = hooks.getActiveCollection(); if (c) printList(c); });
   $('copy-text-btn').addEventListener('click', copyAsText);
   $('export-moxfield-btn').addEventListener('click', () => exportText(exportMoxfield));
   $('export-archidekt-btn').addEventListener('click', () => exportText(exportArchidekt));
