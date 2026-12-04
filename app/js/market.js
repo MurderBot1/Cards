@@ -328,7 +328,7 @@ async function openOffers(card) {
     try {
       await changeCart(id, next);
       const offer = offers.find((o) => o.id === id);
-      row.outerHTML = offerHtml(offer);
+      row.outerHTML = offerHtml(offer, favs);
       drawActions();
     } catch (err) {
       showToast(err.message || "Couldn't change the cart", 3200);
