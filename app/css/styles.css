@@ -1964,6 +1964,10 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+.list-to-top { position: fixed; left: 16px; bottom: calc(var(--tab-bar-height) + 16px); z-index: 20; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface-2); color: var(--text); cursor: pointer; box-shadow: var(--shadow-card); }
+.list-to-top.hidden { display: none; }
+.list-to-top svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.list-to-top:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* wishlist: a card the shop has for sale */
 .stock-badge { margin-left: 6px; padding: 1px 7px; border-radius: var(--radius-pill); font-size: 0.75em; font-weight: 600; background: rgba(80, 160, 255, 0.18); white-space: nowrap; }
 /* favourite sellers: the star before a seller's name in the offers */

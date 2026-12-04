@@ -1306,6 +1306,16 @@ function syncActiveCollectionIntoList() {
   if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
 }
 
+// ---- back to the top of a long list ----------------------------------------------------------------
+{
+  const toTop = document.getElementById('list-to-top');
+  const scroller = document.getElementById('view-root');
+  const show = () => toTop.classList.toggle('hidden', !(scroller.scrollTop > 700 && els.detailSubview.offsetParent !== null));
+  scroller.addEventListener('scroll', show, { passive: true });
+  window.addEventListener('binder:tab', show);
+  new MutationObserver(show).observe(els.detailSubview, { attributes: true, attributeFilter: ['class'] });   // a list opened or closed
+  toTop.addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
+}
 // ---- select several cards (selection.js): remove them together ----
 let selecting = false;
 let chosen = new Set();
