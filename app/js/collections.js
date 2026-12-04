@@ -283,7 +283,9 @@ function coverImages(cards) {
 
 function renderCollectionGrid() {
   els.grid.innerHTML = '';
-  els.countLabel.textContent = `${collections.length} list${collections.length === 1 ? '' : 's'}`;
+  // "5 lists · binders worth $123.45": the binders only (a deck repeats cards that are in a binder, a wishlist is not owned)
+  const binders = collections.filter((c) => kindOf(c) === 'collection').flatMap((c) => c.cards);
+  els.countLabel.textContent = `${collections.length} list${collections.length === 1 ? '' : 's'}${valueSuffix(binders) ? ` · binders worth ${valueSuffix(binders).slice(3)}` : ''}`;
   const enter = gridEnter;   // the tiles rise in when the lists are first shown, not each time something about them changes
   gridEnter = false;
   for (const kind of KINDS) els.grid.appendChild(kindSection(kind, enter));
