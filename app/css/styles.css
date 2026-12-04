@@ -1927,6 +1927,13 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
+.select-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--accent-glow); }
+.select-bar.hidden { display: none; }
+.select-bar #select-count { flex: 1; font-weight: 600; }
+.select-bar .btn { width: auto; min-height: 36px; padding: 0 14px; }
+.select-bar .link-btn { width: auto; }
+.card-row--select { cursor: pointer; }
+.select-box { flex: none; width: 22px; height: 22px; align-self: center; accent-color: var(--accent); }
 .top-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .top-name { font-weight: 600; overflow-wrap: anywhere; }
 .top-count { color: var(--text-dim); white-space: nowrap; }
