@@ -339,6 +339,13 @@ export function initMarket() {
     empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
+  // a button to jump back to the top of a long list of results
+  const toTop = $('shop-to-top');
+  const scroller = document.getElementById('view-root');
+  const showTop = () => toTop.classList.toggle('hidden', !(scroller.scrollTop > 700 && $('view-shop').offsetParent !== null));
+  scroller.addEventListener('scroll', showTop, { passive: true });
+  window.addEventListener('binder:tab', showTop);
+  toTop.addEventListener('click', () => { scroller.scrollTo({ top: 0, behavior: 'smooth' }); });
   viewedBox = $('market-viewed');
   viewed = loadViewed();
   viewedBox.addEventListener('click', (e) => {
