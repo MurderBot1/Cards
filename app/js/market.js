@@ -4,6 +4,7 @@
  * each one carries the lowest price any Binder seller is asking, or a quiet "No sellers" when nobody is selling it. With nothing typed it shows what was listed
  * most recently. Tapping a card lists every offer for it (condition, seller, price) with a way to put it in the cart; a seller can list the same card.
  */
+import { favFirst, isFavSeller, loadFavSellers, saveFavSellers, toggleFavSeller } from './favSellers.js';
 import { api } from './api.js';
 import { createCrossSearch } from './catalogSearch.js';
 import { artHtml, escapeHtml, gameName, usd } from './dom.js';
@@ -204,7 +205,8 @@ function watchEnd() {
 
 // ---- one card: its offers ----------------------------------------------------------------------------------------------------
 
-function offerHtml(l) {
+function offerHtml(l, favs = []) {
+  const starred = isFavSeller(favs, l.seller);
   const mine = cartQty(l.id);
   const control = mine > 0
     ? `<span class="stepper"><button type="button" data-act="dec" aria-label="One fewer">&minus;</button><span>${mine}</span><button type="button" data-act="inc" aria-label="One more">+</button></span>`
@@ -214,7 +216,7 @@ function offerHtml(l) {
   return `
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
-        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<span class="offer-seller">${escapeHtml(l.seller)}</span>${l.sellerRating ? `<button class="link-btn offer-rating" type="button" data-act="reviews" aria-label="${l.sellerRating.average.toFixed(1)} stars from ${l.sellerRating.count} reviews. See the reviews">${ratingLabel(l.sellerRating)}</button>` : ''}</p>
+        <p class="offer-line"><span class="condition-badge" title="${escapeHtml(l.condition)}">${CONDITION_ABBR[l.condition] || escapeHtml(l.condition)}</span>${l.foil ? '<span class="foil-badge">Foil</span>' : ''}<button class="link-btn offer-fav${starred ? ' is-on' : ''}" type="button" data-act="fav" aria-pressed="${starred}" aria-label="${starred ? 'Remove' : 'Add'} ${escapeHtml(l.seller)} ${starred ? 'from' : 'to'} favourite sellers" title="Favourite seller">${starred ? '\u2605' : '\u2606'}</button><span class="offer-seller">${escapeHtml(l.seller)}</span>${l.sellerRating ? `<button class="link-btn offer-rating" type="button" data-act="reviews" aria-label="${l.sellerRating.average.toFixed(1)} stars from ${l.sellerRating.count} reviews. See the reviews">${ratingLabel(l.sellerRating)}</button>` : ''}</p>
         <p class="offer-sub">${detail}${l.note ? ` · “${escapeHtml(l.note)}”` : ''} <button class="link-btn offer-report" type="button" data-act="report">Report</button></p>
       </div>
       <div class="offer-buy"><span class="offer-price">${usd(l.priceCents)}</span>${control}</div>
@@ -247,6 +249,7 @@ async function openOffers(card) {
   const from = sheet.body.querySelector('[data-role="from"]');
   const actions = sheet.body.querySelector('[data-role="actions"]');
   let offers = [];
+  let favs = loadFavSellers();
   let sortKey = 'price';
   const sortLabel = sheet.body.querySelector('.offers-sort');
   const sortSelect = sheet.body.querySelector('[data-role="offer-sort"]');
@@ -260,7 +263,7 @@ async function openOffers(card) {
     if (offers.length) {
       from.textContent = `From ${usd(Math.min(...offers.map((o) => o.priceCents)))}`;
       sortLabel.classList.toggle('hidden', offers.length < 2);
-      list.innerHTML = sortOffers(offers, sortKey).map(offerHtml).join('');
+      list.innerHTML = favFirst(sortOffers(offers, sortKey), favs).map((o) => offerHtml(o, favs)).join('');
       list.classList.add('stagger');
       [...list.children].forEach((el, i) => el.style.setProperty('--i', String(Math.min(i, 8))));
     } else {
@@ -290,6 +293,11 @@ async function openOffers(card) {
     if (!button) return;
     const act = button.dataset.act;
     if (act === 'cart') { sheet.close(); openCart(); return; }
+    if (act === 'fav') {
+      const offer = offers.find((o) => o.id === (button.closest('.offer') || {}).dataset.id);
+      if (offer) { favs = toggleFavSeller(favs, offer.seller); saveFavSellers(favs); draw(); }
+      return;
+    }
     if (act === 'report') {
       const offer = offers.find((o) => o.id === (button.closest('.offer') || {}).dataset.id);
       if (offer) openReport({ listing: offer.id, seller: offer.seller, label: `${offer.name} from ${offer.seller}` });
