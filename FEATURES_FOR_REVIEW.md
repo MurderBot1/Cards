@@ -1,5 +1,8 @@
 # Features for review
 
+> **Update 2026-12-04:** all 60 features below (PRs #91–#150) were merged into `main`, one at a time, with `main` brought into each branch first and the app and browser tests re-run before each merge. A few needed hand-resolved conflicts (settings, filters, shop offers, lists menu). A tiny follow-up fix is on branch `claude/fix-fav-row-star`.
+
+
 Each feature is its own pull request, **not merged**. Tell me which to merge, change or close.
 
 | # | Feature | PR | What it does |
