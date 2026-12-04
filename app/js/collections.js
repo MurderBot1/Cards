@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { rarityLine } from './rarityCounts.js';
 import { alsoIn, alsoInText } from './alsoIn.js';
 import { neighbors } from './cardNeighbors.js';
 import { cardLink } from './cardLinks.js';
@@ -779,6 +780,10 @@ function renderCardList(filter) {
   const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
   const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards, isDeckList)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
+  // "Common 12 · Rare 3" under the count (not for a deck, whose panels already say plenty)
+  const rarityText = isDeckList ? '' : rarityLine(activeCollection.cards);
+  document.getElementById('collection-rarities').textContent = rarityText;
+  document.getElementById('collection-rarities').classList.toggle('hidden', !rarityText);
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
   document.getElementById('duplicate-collection-btn').classList.toggle('hidden', isSingleList(kindOf(activeCollection)));
   els.handBtn.classList.toggle('hidden', !isDeckList);
