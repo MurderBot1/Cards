@@ -7,6 +7,7 @@
 import { initBackup } from './backupView.js';
 import { initCollections, refreshCollections, closeCollectionDetail, isInCollectionDetail, openCollection, openListRef } from './collections.js';
 import { initSettings } from './settings.js';
+import { initNewConditionSetting } from './newCondition.js';
 import { initSync } from './sync.js';
 import { initUpdates, launchUpdateCheck } from './updates.js';
 import { showToast } from './ui.js';
@@ -164,6 +165,7 @@ async function boot() {
     initSetupScreen();  // not awaited: it polls in the background and covers the app while setup work runs
   }
   await initSettings();
+  initNewConditionSetting();
   initCurrencySetting();  // (the exchange rates are read in the background)
   await initCollections(onCollectionNavigate);
   initSync();
