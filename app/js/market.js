@@ -14,6 +14,7 @@ import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
+import { addViewed, loadViewed, saveViewed } from './recentlyViewed.js';
 import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
@@ -126,6 +127,7 @@ async function load(reset) {
     exhausted = false;
     loading = false;
     failed = '';
+    if (viewedBox) drawViewed();
     cross = query ? createCrossSearch((g, q, o) => api.searchCards(g, q, o), query) : null;
     rendered = 0;
   }
@@ -217,7 +219,19 @@ function offerHtml(l) {
 
 const offerSkeleton = () => '<div class="offer offer--skel" aria-hidden="true"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>';
 
+let viewed = [];
+let viewedBox = null;
+
+function drawViewed() {
+  const show = viewed.length > 0 && !query;
+  viewedBox.classList.toggle('hidden', !show);
+  viewedBox.innerHTML = show ? `<span class="viewed-label">Recently viewed</span>${viewed.map((c, i) => `<button class="viewed-card" type="button" data-viewed="${i}"><span class="market-art">${artHtml(c.image, c.name)}</span><span>${escapeHtml(c.name)}</span></button>`).join('')}` : '';
+}
+
 async function openOffers(card) {
+  viewed = addViewed(viewed, card);
+  saveViewed(viewed);
+  if (viewedBox) drawViewed();
   const sheet = openSheet({ title: '' });
   const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
   sheet.body.innerHTML = `
@@ -317,6 +331,13 @@ export function initMarket() {
     empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
+  viewedBox = $('market-viewed');
+  viewed = loadViewed();
+  viewedBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-viewed]');
+    if (b) openOffers(viewed[Number(b.dataset.viewed)]);
+  });
+  drawViewed();
   let timer = null;
   // what was searched for before: chips under the empty search box
   let recent = loadRecent();
