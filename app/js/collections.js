@@ -11,7 +11,7 @@ import { getSession } from './session.js';
 import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
-import { showToast } from './ui.js';
+import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
@@ -21,6 +21,7 @@ import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
+import { findRestored, restoreMarks, restorePayload } from './undoRemove.js';
 import { LIST_SORTS, sortLists } from './listSort.js';
 import { openStats } from './statsView.js';
 import { cardsToCopy, copyName, deckMarks } from './listCopy.js';
@@ -1159,7 +1160,30 @@ els.handBtn.addEventListener('click', () => { if (activeCollection) openSampleHa
 
 const changeQty = (card, delta) => setQty(card, card.quantity + delta);
 
+// Taking the last copy out of a list says so, with Undo: the card goes back with its copies and its deck marks.
+function offerUndoRemove(card, copies) {
+  const listId = activeCollection.id;
+  showActionToast(`Removed ${card.name}`, 'Undo', async () => {
+    try {
+      let list = await api.addCardsToCollection(listId, [restorePayload(card, copies)]);
+      const back = findRestored(list.cards, card);
+      const marks = restoreMarks(card);
+      if (back && marks.board) list = await api.setCardBoard(listId, back.id, marks.board);
+      if (back && marks.commander) list = await api.setCardCommander(listId, back.id, true);
+      if (back && marks.owned) list = await api.setDeckOwned(listId, { [back.id]: marks.owned });
+      if (activeCollection && activeCollection.id === listId) {
+        activeCollection = list;
+        renderCardList(els.detailSearch.value);
+        syncActiveCollectionIntoList();
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not put it back', 3500);
+    }
+  });
+}
+
 async function setQty(card, newQty) {
+  const before = card.quantity;
   try {
     activeCollection = await api.updateCardQuantity(activeCollection.id, card.id, Math.max(0, newQty));
   } catch (err) {
@@ -1168,6 +1192,7 @@ async function setQty(card, newQty) {
   }
   renderCardList(els.detailSearch.value);
   syncActiveCollectionIntoList();
+  if (before > 0 && newQty <= 0) offerUndoRemove(card, before);
 }
 
 function syncActiveCollectionIntoList() {
@@ -1636,6 +1661,8 @@ els.cardDetailModal.querySelectorAll('.card-qty [data-action="inc"], .card-qty [
 });
 setDetailQty = async (newQty) => {
     if (!detailCard || !activeCollection) return;
+    const was = detailCard;
+    const copies = detailCard.quantity;
     try {
       activeCollection = await api.updateCardQuantity(activeCollection.id, detailCard.id, newQty);
     } catch (err) {
@@ -1646,6 +1673,7 @@ setDetailQty = async (newQty) => {
     syncActiveCollectionIntoList();
     if (newQty <= 0) {
       closeCardDetail();
+      if (copies > 0) offerUndoRemove(was, copies);
       return;
     }
     detailCard = activeCollection.cards.find((c) => c.id === detailCard.id) || null;

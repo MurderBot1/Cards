@@ -1103,6 +1103,7 @@ kbd {
   text-overflow: ellipsis;
   animation: toast-in var(--dur-slow) var(--ease-spring);
 }
+.toast-action { margin-left: 10px; padding: 0; background: none; border: 0; color: var(--accent-text, inherit); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
 /* ===================================================================
    Responsive layout — tablet / desktop
