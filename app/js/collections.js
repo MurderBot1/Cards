@@ -21,6 +21,7 @@ import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
+import { cardsToCopy, copyName, deckMarks } from './listCopy.js';
 import { openTradeExtras } from './extrasView.js';
 import { openSampleHand } from './handView.js';
 import { manaCurve } from './manaCurve.js';
@@ -653,6 +654,34 @@ function openRename(list) {
   sheet.body.querySelector('[data-role="cancel"]').addEventListener('click', () => sheet.close());
 }
 document.getElementById('rename-collection-btn').addEventListener('click', () => { if (activeCollection) openRename(activeCollection); });
+
+// "Duplicate": a copy of the open collection or deck (the tradelist and the wishlist are one each, so they have no copy)
+async function duplicateActiveList() {
+  const source = activeCollection;
+  const kind = kindOf(source);
+  if (!source || isSingleList(kind)) return;
+  try {
+    const made = await api.createCollection(copyName(source.name, collections.map((c) => c.name)), kind, newListExtra(kind, kind === 'deck' ? { game: source.game, format: source.format } : null));
+    let copy = made;
+    const cards = cardsToCopy(source.cards);
+    if (cards.length) copy = await api.addCardsToCollection(made.id, cards);
+    if (kind === 'deck') {
+      const marks = deckMarks(source.cards, copy.cards);
+      for (const m of marks) {
+        if (m.board) await api.setCardBoard(copy.id, m.id, m.board);
+        if (m.commander) await api.setCardCommander(copy.id, m.id, true);
+      }
+      const owned = Object.fromEntries(marks.filter((m) => m.owned).map((m) => [m.id, m.owned]));
+      if (Object.keys(owned).length) await api.setDeckOwned(copy.id, owned);
+    }
+    await refreshCollections();
+    showToast(`Made ${copy.name}`, 3000);
+    await openCollection(copy.id);
+  } catch (err) {
+    showToast(err.message || 'Could not make a copy', 3500);
+  }
+}
+document.getElementById('duplicate-collection-btn').addEventListener('click', duplicateActiveList);
 els.deleteCollectionBtn.addEventListener('click', () => {
   if (!activeCollection) return;
   openConfirmDelete(activeCollection.id, activeCollection.name);
@@ -718,6 +747,7 @@ function renderCardList(filter) {
   const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  document.getElementById('duplicate-collection-btn').classList.toggle('hidden', isSingleList(kindOf(activeCollection)));
   els.handBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
   if (isDeckList) {
