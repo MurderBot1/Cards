@@ -21,6 +21,7 @@ import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
+import { LIST_SORTS, sortLists } from './listSort.js';
 import { openStats } from './statsView.js';
 import { cardsToCopy, copyName, deckMarks } from './listCopy.js';
 import { openTradeExtras } from './extrasView.js';
@@ -49,6 +50,11 @@ const CONDITION_ABBR = {
 };
 
 let collections = [];
+// how the lists on the Collection tab are ordered (listSort.js), kept between launches
+const SORT_KEY = 'binder_list_sort';
+let listSortMode = '';
+try { listSortMode = localStorage.getItem(SORT_KEY) || ''; } catch (e) { /* as made */ }
+if (!LIST_SORTS.some((s) => s.value === listSortMode)) listSortMode = '';
 // which kind of list the Collection tab is showing (collections, decks, tradelist or wishlist), kept between launches
 const KIND_KEY = 'binder_list_kind';
 let activeKind = DEFAULT_KIND;   // the section last used: what "New", and importing from a file, make
@@ -262,7 +268,7 @@ function renderCollectionGrid() {
 
 // One section of the Collection tab: a header that opens and closes it, and the lists of that kind inside.
 function kindSection(kind, enter) {
-  const shown = listsOfKind(collections, kind);
+  const shown = sortLists(listsOfKind(collections, kind), listSortMode, (l) => (pricesEnabled() && l.cards.length ? collectionValue(l.cards).total : null));
   const words = kindWords(kind);
   const open = openKinds.includes(kind);
   const section = document.createElement('section');
@@ -1137,6 +1143,16 @@ async function checkOwnedFromCollections() {
   showToast(t.owned === before ? `Nothing new found: you have ${t.owned} of ${t.needed}` : `Marked ${t.owned - before} more as owned: you have ${t.owned} of ${t.needed}`, 3500);
 }
 els.ownCheckBtn.addEventListener('click', checkOwnedFromCollections);
+{
+  const select = document.getElementById('list-sort');
+  select.innerHTML = LIST_SORTS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+  select.value = listSortMode;
+  select.addEventListener('change', () => {
+    listSortMode = select.value;
+    try { localStorage.setItem(SORT_KEY, listSortMode); } catch (e) { /* not remembered */ }
+    renderCollectionGrid();
+  });
+}
 document.getElementById('stats-btn').addEventListener('click', () => openStats(collections));
 document.getElementById('trade-extras-btn').addEventListener('click', () => openTradeExtras(collections, refreshCollections));
 els.handBtn.addEventListener('click', () => { if (activeCollection) openSampleHand(activeCollection); });
