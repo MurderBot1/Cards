@@ -1356,6 +1356,15 @@ html.is-web [data-app-only] { display: none !important; }
 .extras-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .extras-name { font-weight: 600; overflow-wrap: anywhere; }
 .extras-count { color: var(--text-dim); white-space: nowrap; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.stat-n { font-size: 1.3rem; font-weight: 700; }
+.stat-l { color: var(--text-dim); font-size: var(--text-sm); }
+.stat-h { margin: 18px 0 8px; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.stat-bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--text-sm); }
+.stat-bar-track { height: 8px; border-radius: 99px; background: var(--surface-2, var(--surface)); overflow: hidden; }
+.stat-bar-track > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.stat-bar-n { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .hand-note { margin: 0 0 12px; color: var(--text-dim); font-size: var(--text-sm); }
 .hand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
 .hand-card { width: 100%; aspect-ratio: 5 / 7; border-radius: 8px; object-fit: cover; background: var(--surface); }
