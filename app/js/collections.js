@@ -1682,6 +1682,12 @@ async function copyShareLink() {
   showToast(done ? 'Link copied' : 'Press and hold the link to copy it');
 }
 els.shareBtn.addEventListener('click', openShare);
+// "Random card": opens the sheet of a card picked by chance from the open list
+document.getElementById('random-card-btn').addEventListener('click', () => {
+  const cards = activeCollection ? activeCollection.cards : [];
+  if (!cards.length) { showToast('Nothing in this list yet'); return; }
+  openCardDetail(cards[Math.floor(Math.random() * cards.length)]);
+});
 document.getElementById('top-cards-btn').addEventListener('click', () => { if (activeCollection) openTopCards(activeCollection); });
 
 // the "more" menu (import, export, share, delete): opens under its button, closes on a pick, a tap elsewhere, or Escape
