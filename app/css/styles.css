@@ -1964,6 +1964,8 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+/* a card in a language other than English, in a list row */
+.lang-badge { margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border); border-radius: var(--radius-pill); font-size: 0.7em; color: var(--text-dim); white-space: nowrap; }
 /* the card picture shown large (tap the picture in a card's sheet) */
 .card-detail-image img { cursor: zoom-in; }
 .image-zoom { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.85); cursor: zoom-out; }

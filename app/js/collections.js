@@ -867,6 +867,7 @@ function renderCardList(filter) {
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
           <span class="condition-badge" title="${escapeHtml(condition)}">${CONDITION_ABBR[condition] || condition}</span>
           ${card.foil === true ? '<span class="foil-badge" title="Foil">FOIL</span>' : ''}
+          ${card.language && card.language !== 'English' ? `<span class="lang-badge" title="${escapeHtml(card.language)}">${escapeHtml(card.language)}</span>` : ''}
           ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
           ${priceBadge(card)}
           ${stockBadge(card)}
