@@ -14,6 +14,7 @@ import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
+import { highlight } from './highlight.js';
 import { OFFER_SORTS, sortOffers } from './offerSort.js';
 import { addViewed, loadViewed, saveViewed } from './recentlyViewed.js';
 import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
@@ -56,7 +57,7 @@ function itemHtml(card, index) {
     <button class="market-item${p ? '' : ' is-unavailable'}${fresh ? ' is-new' : ''}" type="button" data-index="${index}"${fresh ? ` style="--i:${Math.min(index - rendered, 11)}"` : ''}>
       <span class="market-art">${artHtml(card.image, card.name)}</span>
       <span class="market-body">
-        <span class="market-name">${escapeHtml(card.name)}</span>
+        <span class="market-name">${highlight(card.name, query)}</span>
         <span class="market-meta"><span class="game-dot game-dot--${escapeHtml(card.game)}" title="${escapeHtml(gameName(card.game))}"></span>${meta}</span>
         <span class="market-priceline">${price}</span>
       </span>
