@@ -1508,6 +1508,23 @@ els.detailSearch.addEventListener('input', () => {
   detailSearchDebounce = setTimeout(() => renderCardList(value), 120);
 });
 
+// Tapping the picture in a card's sheet shows it large; a tap or Escape puts it away.
+els.cardDetailImage.addEventListener('click', (e) => {
+  const img = e.target.closest('img');
+  if (!img) return;
+  const zoom = document.createElement('div');
+  zoom.className = 'image-zoom';
+  zoom.setAttribute('role', 'dialog');
+  zoom.setAttribute('aria-label', 'Card picture');
+  zoom.innerHTML = '<img alt="">';
+  zoom.querySelector('img').src = img.src;
+  zoom.querySelector('img').alt = img.alt;
+  const close = () => { document.removeEventListener('keydown', onKey, true); zoom.remove(); };
+  const onKey = (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); ev.preventDefault(); close(); } };
+  document.addEventListener('keydown', onKey, true);   // (before the sheet's own Escape)
+  zoom.addEventListener('click', close);
+  document.body.appendChild(zoom);
+});
 // "Show only <set>" in a card's sheet: filters the list to that set and closes the sheet
 els.setBtn.addEventListener('click', () => {
   if (!detailCard || !detailCard.set) return;
