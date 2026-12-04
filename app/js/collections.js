@@ -146,6 +146,7 @@ const els = {
   sideBtn: document.getElementById('card-detail-side-btn'),
   maybeBtn: document.getElementById('card-detail-maybe-btn'),
   moveBtn: document.getElementById('card-detail-move-btn'),
+  setBtn: document.getElementById('card-detail-set-btn'),
   moveModal: document.getElementById('modal-move-card'),
   moveTitle: document.getElementById('move-card-title'),
   moveTarget: document.getElementById('move-card-target'),
@@ -1466,6 +1467,14 @@ els.detailSearch.addEventListener('input', () => {
   detailSearchDebounce = setTimeout(() => renderCardList(value), 120);
 });
 
+// "Show only <set>" in a card's sheet: filters the list to that set and closes the sheet
+els.setBtn.addEventListener('click', () => {
+  if (!detailCard || !detailCard.set) return;
+  cardFilter = { ...cardFilter, set: detailCard.set };
+  closeCardDetail();
+  renderCardList(els.detailSearch.value);
+});
+
 // -----------------------------------------------------------------
 // card detail lightbox — bigger image + condition + quantity editing
 // -----------------------------------------------------------------
@@ -1477,6 +1486,8 @@ function openCardDetail(card) {
   els.cardDetailName.textContent = card.name;
   const metaParts = [GAME_LABELS[card.game] || card.game, card.set, card.rarity].filter(Boolean);
   els.cardDetailMeta.textContent = metaParts.join(' · ');
+  els.setBtn.classList.toggle('hidden', !card.set);
+  els.setBtn.textContent = card.set ? `Show only ${card.set}` : 'Show only this set';
   updateCardDetailPrice();
   // "Also in: Burn × 4, Wishlist × 1": the other lists holding this card
   const also = document.getElementById('card-detail-also');
