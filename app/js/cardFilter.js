@@ -12,6 +12,8 @@ export const SORTS = [
   { value: 'name-desc', label: 'Name Z–A' },
   { value: 'price-asc', label: 'Price low–high' },
   { value: 'price-desc', label: 'Price high–low' },
+  { value: 'copies-desc', label: 'Most copies' },
+  { value: 'set-asc', label: 'Set A–Z' },
 ];
 
 const SORT_VALUES = new Set(SORTS.map((s) => s.value));
@@ -76,12 +78,17 @@ export function facetValues(cards, defaultCondition = 'Near Mint', conditionOrde
  * `priceOf(card)` is the price of one copy or null; cards with no known price fail a price limit and sort last.
  */
 export function filterCards(cards, query, filter, priceOf = () => null, defaultCondition = 'Near Mint') {
-  const q = String(query || '').trim().toLowerCase();
+  // every word of the search must be found in the card's name, set or rarity ("bolt m11" finds Lightning Bolt from M11)
+  const words = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const q = words.length > 0;
   const min = parsePrice(filter.minPrice);
   const max = parsePrice(filter.maxPrice);
   const out = [];
   cards.forEach((card, index) => {
-    if (q && !String(card.name || '').toLowerCase().includes(q)) return;
+    if (q) {
+      const haystack = `${card.name || ''} ${card.set || ''} ${card.rarity || ''}`.toLowerCase();
+      if (!words.every((w) => haystack.includes(w))) return;
+    }
     if (filter.game && card.game !== filter.game) return;
     if (filter.set && !same(card.set, filter.set)) return;
     if (filter.rarity && !same(card.rarity, filter.rarity)) return;
@@ -111,6 +118,14 @@ export function filterCards(cards, query, filter, priceOf = () => null, defaultC
     'name-desc': (a, b) => byName(b, a),
     'price-asc': byPrice(1),
     'price-desc': byPrice(-1),
+    'copies-desc': (a, b) => (Number(b.card.quantity) || 0) - (Number(a.card.quantity) || 0),
+    'set-asc': (a, b) => {
+      const sa = String(a.card.set || ''), sb = String(b.card.set || '');
+      if (!sa && !sb) return 0;
+      if (!sa) return 1;   // cards with no set go last
+      if (!sb) return -1;
+      return sa.localeCompare(sb, undefined, { sensitivity: 'base', numeric: true }) || byName(a, b);
+    },
   }[filter.sort];
   if (order) out.sort((a, b) => order(a, b) || a.index - b.index);
   return out.map((o) => o.card);

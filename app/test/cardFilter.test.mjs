@@ -49,7 +49,8 @@ test('filter by price: min, max or both; cards without a price are left out', ()
 });
 
 test('the name search combines with the filters', () => {
-  assert.equal(view({}, 'ol'), 'ab', 'Bolt and Sol');
+  assert.equal(view({}, 'ol'), 'abc', 'Bolt, Sol, and Charizard (Rare Holo)');
+  assert.equal(view({}, 'bolt'), 'a', 'by name only');
   assert.equal(view({ game: 'mtg' }, 'counter'), 'e');
   assert.equal(view({ game: 'pokemon' }, 'bolt'), '');
 });
@@ -112,4 +113,20 @@ test('filter by finish: foil only or non-foil only', () => {
   assert.equal(f('nonfoil'), 'bc');
   assert.equal(f('nonsense'), 'abc');
   assert.equal(activeFilterCount({ ...emptyFilter(), finish: 'foil' }), 1);
+});
+
+test('sorting by copies (most first) and by set (A to Z, no set last)', () => {
+  assert.equal(view({ sort: 'copies-desc' }), 'abcde', 'a has 2, the rest 1: ties keep stored order');
+  assert.equal(view({ sort: 'set-asc' }), 'cebda', 'BS, CMR (by name: Counterspell, Sol Ring), LOB, M11');
+  const noSet = [{ id: 'x', name: 'A', quantity: 1 }, { id: 'y', name: 'B', set: 'ZZZ', quantity: 3 }];
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'set-asc' })), 'yx');
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'copies-desc' })), 'yx');
+});
+
+test('the search also finds a card by its set or rarity, every word having to match', () => {
+  assert.equal(view({}, 'm11'), 'a');
+  assert.equal(view({}, 'bolt m11'), 'a');
+  assert.equal(view({}, 'bolt cmr'), '');
+  assert.equal(view({}, 'uncommon'), 'be');
+  assert.equal(view({}, '  sol   ring '), 'b');
 });
