@@ -30,6 +30,7 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { loadPinned, pinnedFirst, savePinned, togglePinned } from './pinnedLists.js';
 import { copiesSuffix } from './totalCopies.js';
 import { inStock, stockIds, stockText } from './shopStock.js';
 import { shopApi } from './shopApi.js';
@@ -289,7 +290,8 @@ function renderCollectionGrid() {
 
 // One section of the Collection tab: a header that opens and closes it, and the lists of that kind inside.
 function kindSection(kind, enter) {
-  const shown = sortLists(listsOfKind(collections, kind), listSortMode, (l) => (pricesEnabled() && l.cards.length ? collectionValue(l.cards).total : null));
+  const pinned = loadPinned();
+  const shown = pinnedFirst(sortLists(listsOfKind(collections, kind), listSortMode, (l) => (pricesEnabled() && l.cards.length ? collectionValue(l.cards).total : null)), pinned);
   const words = kindWords(kind);
   const open = openKinds.includes(kind);
   const section = document.createElement('section');
@@ -352,7 +354,16 @@ function kindSection(kind, enter) {
     edit.title = 'Rename';
     edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
     edit.addEventListener('click', () => { activeKind = kind; openRename(c); });
-    wrap.append(btn, edit);
+    const isPinned = pinned.includes(c.id);
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = `tile-pin${isPinned ? ' is-on' : ''}`;
+    pin.setAttribute('aria-pressed', String(isPinned));
+    pin.setAttribute('aria-label', `${isPinned ? 'Unpin' : 'Pin'} ${c.name}`);
+    pin.title = isPinned ? 'Unpin' : 'Pin to the top';
+    pin.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>';
+    pin.addEventListener('click', () => { savePinned(togglePinned(loadPinned(), c.id)); renderCollectionGrid(); });
+    wrap.append(btn, edit, pin);
     body.appendChild(wrap);
   });
 

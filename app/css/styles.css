@@ -1964,6 +1964,17 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+/* pin a list to the top of its section: a star under the rename pencil (always visible once pinned) */
+.tile-pin {
+  position: absolute; top: 44px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 0;
+  border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); cursor: pointer;
+  opacity: 0; transition: opacity var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.tile-pin svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.tile-pin.is-on { opacity: 1; color: #e0a800; }
+.tile-pin.is-on svg { fill: currentColor; }
+.collection-tile:hover .tile-pin, .tile-pin:focus-visible { opacity: 1; }
+@media (hover: none) { .tile-pin { opacity: 1; } }
 .list-to-top { position: fixed; left: 16px; bottom: calc(var(--tab-bar-height) + 16px); z-index: 20; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface-2); color: var(--text); cursor: pointer; box-shadow: var(--shadow-card); }
 .list-to-top.hidden { display: none; }
 .list-to-top svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
