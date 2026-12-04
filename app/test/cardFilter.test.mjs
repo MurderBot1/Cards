@@ -49,7 +49,8 @@ test('filter by price: min, max or both; cards without a price are left out', ()
 });
 
 test('the name search combines with the filters', () => {
-  assert.equal(view({}, 'ol'), 'ab', 'Bolt and Sol');
+  assert.equal(view({}, 'ol'), 'abc', 'Bolt, Sol, and Charizard (Rare Holo)');
+  assert.equal(view({}, 'bolt'), 'a', 'by name only');
   assert.equal(view({ game: 'mtg' }, 'counter'), 'e');
   assert.equal(view({ game: 'pokemon' }, 'bolt'), '');
 });
@@ -79,7 +80,7 @@ test('what can be picked comes from the cards in the list', () => {
   assert.deepEqual(f.sets, ['BS', 'CMR', 'LOB', 'M11'], 'CMR and cmr once');
   assert.deepEqual(f.rarities, ['Common', 'Rare Holo', 'Ultra Rare', 'Uncommon']);
   assert.deepEqual(f.conditions, ['Near Mint', 'Lightly Played', 'Damaged'], 'in condition order, not alphabetical');
-  assert.deepEqual(facetValues([], 'Near Mint', CONDITIONS), { games: [], sets: [], rarities: [], conditions: [] });
+  assert.deepEqual(facetValues([], 'Near Mint', CONDITIONS), { games: [], sets: [], rarities: [], languages: [], conditions: [] });
   assert.deepEqual(facetValues([{ name: 'x', game: 'mtg' }]).sets, [], 'cards with no set add none');
 });
 
@@ -114,4 +115,39 @@ test('sorting by condition, best first; no condition counts as the default; unkn
   ];
   const out = filterCards(l, '', { ...emptyFilter(), sort: 'condition-best' }).map((c) => c.id).join('');
   assert.equal(out, 'cebad', 'C (no condition = Near Mint) and E tie and keep stored order');
+});
+
+test('filter by language, ignoring case; cards with no language are left out', () => {
+  const l = [{ id: 'a', name: 'A', language: 'Japanese' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', language: 'japanese' }, { id: 'd', name: 'D', language: 'German' }];
+  const f = (language) => filterCards(l, '', { ...emptyFilter(), language }).map((c) => c.id).join('');
+  assert.equal(f('Japanese'), 'ac');
+  assert.equal(f(''), 'abcd');
+  assert.deepEqual(facetValues(l).languages, ['German', 'Japanese']);
+  assert.equal(activeFilterCount({ ...emptyFilter(), language: 'German' }), 1);
+});
+
+test('filter by finish: foil only or non-foil only', () => {
+  const deck = [{ id: 'a', name: 'A', foil: true }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', foil: false }];
+  const f = (finish) => filterCards(deck, '', { ...emptyFilter(), finish }).map((c) => c.id).join('');
+  assert.equal(f(''), 'abc');
+  assert.equal(f('foil'), 'a');
+  assert.equal(f('nonfoil'), 'bc');
+  assert.equal(f('nonsense'), 'abc');
+  assert.equal(activeFilterCount({ ...emptyFilter(), finish: 'foil' }), 1);
+});
+
+test('sorting by copies (most first) and by set (A to Z, no set last)', () => {
+  assert.equal(view({ sort: 'copies-desc' }), 'abcde', 'a has 2, the rest 1: ties keep stored order');
+  assert.equal(view({ sort: 'set-asc' }), 'cebda', 'BS, CMR (by name: Counterspell, Sol Ring), LOB, M11');
+  const noSet = [{ id: 'x', name: 'A', quantity: 1 }, { id: 'y', name: 'B', set: 'ZZZ', quantity: 3 }];
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'set-asc' })), 'yx');
+  assert.equal(ids(filterCards(noSet, '', { ...emptyFilter(), sort: 'copies-desc' })), 'yx');
+});
+
+test('the search also finds a card by its set or rarity, every word having to match', () => {
+  assert.equal(view({}, 'm11'), 'a');
+  assert.equal(view({}, 'bolt m11'), 'a');
+  assert.equal(view({}, 'bolt cmr'), '');
+  assert.equal(view({}, 'uncommon'), 'be');
+  assert.equal(view({}, '  sol   ring '), 'b');
 });

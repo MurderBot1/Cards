@@ -40,3 +40,12 @@ test('checking the collections: by game and name, collections only, shared out i
   assert.deepEqual(ownedFromCollections(deck, []), { a: 0, b: 0, c: 0, d: 0 });
   assert.deepEqual(ownedFromCollections([], lists), {});
 });
+
+test('ownedAllMap marks everything owned, or clears when all are', async () => {
+  const { ownedAllMap } = await import('../js/deckOwnership.js');
+  const some = [{ id: 'a', quantity: 3, owned: 1 }, { id: 'b', quantity: 1 }];
+  assert.deepEqual(ownedAllMap(some), { owned: { a: 3, b: 1 }, allOwned: false });
+  const all = [{ id: 'a', quantity: 3, owned: 3 }, { id: 'b', quantity: 1, owned: 1 }];
+  assert.deepEqual(ownedAllMap(all), { owned: { a: 0, b: 0 }, allOwned: true });
+  assert.deepEqual(ownedAllMap([]), { owned: {}, allOwned: false });
+});
