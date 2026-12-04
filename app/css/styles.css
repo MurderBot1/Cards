@@ -754,6 +754,7 @@ svg {
   color: var(--danger);
 }
 .card-price { margin-left: 6px; color: var(--accent-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.card-price--none { color: var(--text-faint); font-weight: 400; font-style: italic; }
 .card-detail-price { margin-top: 2px; font-size: 0.9rem; font-weight: 600; color: var(--accent-text); min-height: 1.2em; }
 
 .update-banner {
