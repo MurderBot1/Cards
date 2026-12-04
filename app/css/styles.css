@@ -1103,6 +1103,7 @@ kbd {
   text-overflow: ellipsis;
   animation: toast-in var(--dur-slow) var(--ease-spring);
 }
+.toast-action { margin-left: 10px; padding: 0; background: none; border: 0; color: var(--accent-text, inherit); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
 /* ===================================================================
    Responsive layout — tablet / desktop
@@ -1352,6 +1353,25 @@ html.is-web [data-app-only] { display: none !important; }
 .filter-clear { margin-top: 14px; }
 
 /* ---- kinds of list: collections, decks, tradelist, wishlist (js/listKinds.js) ---- */
+.list-sort select { padding: 6px 28px 6px 10px; font-size: var(--text-sm); min-height: 0; }
+.list-toolbar-links { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.extras-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.extras-name { font-weight: 600; overflow-wrap: anywhere; }
+.extras-count { color: var(--text-dim); white-space: nowrap; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.stat-n { font-size: 1.3rem; font-weight: 700; }
+.stat-l { color: var(--text-dim); font-size: var(--text-sm); }
+.stat-h { margin: 18px 0 8px; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.stat-bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--text-sm); }
+.stat-bar-track { height: 8px; border-radius: 99px; background: var(--surface-2, var(--surface)); overflow: hidden; }
+.stat-bar-track > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.stat-bar-n { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.hand-note { margin: 0 0 12px; color: var(--text-dim); font-size: var(--text-sm); }
+.hand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.hand-card { width: 100%; aspect-ratio: 5 / 7; border-radius: 8px; object-fit: cover; background: var(--surface); }
+.hand-card--name { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; font-size: var(--text-sm); border: 1px solid var(--border); }
+.hand-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 /* the Collection tab: one section per kind of list, each opening and closing (collections.js) */
 .list-section { margin-bottom: 8px; }
 .list-section-head {
@@ -1880,6 +1900,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .viewed-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .viewed-card .market-art { width: 24px; height: 34px; flex: none; }
 .viewed-card span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.low-stock { color: var(--warning, #d97706); font-weight: 650; }
+.recent-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.recent-searches.hidden { display: none; }
 .filter-sort { flex: none; }
 .filter-select { margin-left: 0; }
 .filter-price { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); }
@@ -1903,4 +1926,18 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   width: 4.2ch; min-width: 44px; padding: 4px 2px; text-align: center; font: inherit; font-variant-numeric: tabular-nums;
   color: var(--text); background: var(--surface-2); border: 1px solid var(--accent); border-radius: 8px; outline: none;
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
+}
+
+/* printing a list (printList.js): only the list's own page is shown */
+#print-page { display: none; }
+@media print {
+  body.is-printing > *:not(#print-page) { display: none !important; }
+  body.is-printing #print-page { display: block; color: #000; background: #fff; font: 12pt/1.4 Georgia, serif; padding: 0; }
+  #print-page h1 { font-size: 20pt; margin: 0; }
+  #print-page .print-sub { margin: 2pt 0 12pt; color: #444; }
+  #print-page h2 { font-size: 13pt; margin: 14pt 0 4pt; border-bottom: 1px solid #999; }
+  #print-page ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24pt; }
+  #print-page li { break-inside: avoid; padding: 1pt 0; }
+  #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
+  #print-page .print-set { color: #666; font-size: 10pt; }
 }
