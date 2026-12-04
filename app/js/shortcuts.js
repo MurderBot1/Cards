@@ -1,7 +1,9 @@
 /**
  * shortcuts.js — keyboard shortcuts for the desktop:
  *   /      jumps to the search box of the page you are on (the shop's, or the open list's)
+ *   n      adds a card (the + button of the open list)
  *   Esc    closes the sheet on top: the fixed ones in index.html here (the sheets made in code close themselves, sheet.js)
+ *   1 2 3  go to the Shop, Collection or Settings tab
  *   ?      lists the shortcuts
  */
 import { openSheet } from './sheet.js';
@@ -18,9 +20,16 @@ export function isTyping(el) {
 
 export const SHORTCUTS = [
   ['/', 'Search'],
-  ['Esc', 'Close the open sheet'],
+  ['n', 'Add a card to the open list'],
+  ['1', 'Shop'],
+  ['2', 'Collection'],
+  ['3', 'Settings'],
+  ['Esc', 'Close the open sheet, or go back'],
   ['?', 'Show these shortcuts'],
 ];
+
+/** The tab a number key opens (the same order as the tab bar). */
+export const TAB_KEYS = { 1: 'shop', 2: 'collection', 3: 'settings' };
 
 const SEARCH_IDS = ['market-search', 'collection-search-input'];
 
@@ -58,12 +67,27 @@ export function initShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') {
-      if (closeFixedSheet()) e.preventDefault();
+      if (closeFixedSheet()) { e.preventDefault(); return; }
+      // nothing open on top: Esc is the Back button (out of an open list, or a settings page) when it is showing
+      const back = document.getElementById('header-back-btn');
+      if (!isTyping(e.target) && !document.querySelector('.overlay:not(.hidden), .more-menu:not(.hidden)') && visible(back)) {
+        e.preventDefault();
+        back.click();
+      }
       return;
     }
     if (isTyping(e.target)) return;
     if (e.key === '/') {
       if (focusSearch()) e.preventDefault();
+    } else if (e.key === 'n' && !e.shiftKey) {
+      const add = document.getElementById('fab-add-card');
+      if (visible(add) && !document.querySelector('.overlay:not(.hidden)')) {
+        e.preventDefault();
+        add.click();
+      }
+    } else if (TAB_KEYS[e.key] && !document.querySelector('.overlay:not(.hidden)')) {
+      const tab = document.querySelector(`.tab-btn[data-tab="${TAB_KEYS[e.key]}"]`);
+      if (tab && tab.offsetParent !== null) { e.preventDefault(); tab.click(); }
     } else if (e.key === '?' && !document.querySelector('.overlay:not(.hidden)')) {
       e.preventDefault();
       showHelp();
