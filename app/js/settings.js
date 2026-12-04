@@ -150,6 +150,12 @@ accountEls.submit.addEventListener('click', async () => {
   }
 });
 
+const MOTION_KEY = 'binder_reduce_motion';
+export function applyMotion(value) {
+  if (value === 'reduced') document.documentElement.setAttribute('data-motion', 'reduced');
+  else document.documentElement.removeAttribute('data-motion');
+}
+
 export function applyAppearance(settings) {
   const root = document.documentElement;
 
@@ -233,6 +239,17 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "Reduce motion": Follow device / Reduce, kept on this device
+  const motion = document.getElementById('reduce-motion');
+  let motionValue = 'system';
+  try { motionValue = localStorage.getItem(MOTION_KEY) === 'reduced' ? 'reduced' : 'system'; } catch (e) { /* follow the device */ }
+  applyMotion(motionValue);
+  setSegmentedValue(motion, motionValue);
+  wireSegmented(motion, (value) => {
+    applyMotion(value);
+    try { localStorage.setItem(MOTION_KEY, value); } catch (e) { /* not remembered */ }
   });
 
   // "Show card prices": On / Off, kept on this device

@@ -192,6 +192,14 @@ svg {
     scroll-behavior: auto !important;
   }
 }
+/* the same, when "Reduce motion" is turned on in Settings */
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
 
 /* ===================================================================
    App frame — centers as a phone-width column on wide viewports
