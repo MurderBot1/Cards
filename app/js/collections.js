@@ -1390,6 +1390,15 @@ function openCardDetail(card) {
   showCardDetailBoard(card);
   els.cardDetailModal.classList.remove('hidden');
 }
+document.getElementById('card-detail-copy').addEventListener('click', async () => {
+  if (!detailCard) return;
+  try {
+    await navigator.clipboard.writeText(detailCard.name);
+    showToast(`Copied "${detailCard.name}"`);
+  } catch (e) {
+    showToast('Could not copy: press and hold the name instead', 3500);
+  }
+});
 function closeCardDetail() {
   detailCard = null;
   els.cardDetailModal.classList.add('hidden');
