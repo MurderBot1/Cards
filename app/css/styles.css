@@ -1352,6 +1352,24 @@ html.is-web [data-app-only] { display: none !important; }
 .filter-clear { margin-top: 14px; }
 
 /* ---- kinds of list: collections, decks, tradelist, wishlist (js/listKinds.js) ---- */
+.list-toolbar-links { display: inline-flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.extras-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.extras-name { font-weight: 600; overflow-wrap: anywhere; }
+.extras-count { color: var(--text-dim); white-space: nowrap; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.stat-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.stat-n { font-size: 1.3rem; font-weight: 700; }
+.stat-l { color: var(--text-dim); font-size: var(--text-sm); }
+.stat-h { margin: 18px 0 8px; font-size: var(--text-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--text-dim); }
+.stat-bar { display: grid; grid-template-columns: minmax(80px, 38%) 1fr auto; align-items: center; gap: 10px; padding: 4px 0; font-size: var(--text-sm); }
+.stat-bar-track { height: 8px; border-radius: 99px; background: var(--surface-2, var(--surface)); overflow: hidden; }
+.stat-bar-track > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.stat-bar-n { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.hand-note { margin: 0 0 12px; color: var(--text-dim); font-size: var(--text-sm); }
+.hand-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.hand-card { width: 100%; aspect-ratio: 5 / 7; border-radius: 8px; object-fit: cover; background: var(--surface); }
+.hand-card--name { display: flex; align-items: center; justify-content: center; padding: 8px; text-align: center; font-size: var(--text-sm); border: 1px solid var(--border); }
+.hand-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 /* the Collection tab: one section per kind of list, each opening and closing (collections.js) */
 .list-section { margin-bottom: 8px; }
 .list-section-head {
