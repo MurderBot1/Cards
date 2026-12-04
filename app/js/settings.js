@@ -150,6 +150,12 @@ accountEls.submit.addEventListener('click', async () => {
   }
 });
 
+const DENSITY_KEY = 'binder_list_density';
+export function applyDensity(value) {
+  if (value === 'compact') document.documentElement.setAttribute('data-density', 'compact');
+  else document.documentElement.removeAttribute('data-density');
+}
+
 const MOTION_KEY = 'binder_reduce_motion';
 export function applyMotion(value) {
   if (value === 'reduced') document.documentElement.setAttribute('data-motion', 'reduced');
@@ -239,6 +245,17 @@ export async function initSettings() {
     const key = group.dataset.setting;
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
+  });
+
+  // "List rows": Comfortable / Compact, kept on this device
+  const density = document.getElementById('list-density');
+  let densityValue = 'comfortable';
+  try { densityValue = localStorage.getItem(DENSITY_KEY) === 'compact' ? 'compact' : 'comfortable'; } catch (e) { /* comfortable */ }
+  applyDensity(densityValue);
+  setSegmentedValue(density, densityValue);
+  wireSegmented(density, (value) => {
+    applyDensity(value);
+    try { localStorage.setItem(DENSITY_KEY, value); } catch (e) { /* not remembered */ }
   });
 
   // "Reduce motion": Follow device / Reduce, kept on this device
