@@ -11,10 +11,13 @@ import { getSession } from './session.js';
 import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
-import { showToast } from './ui.js';
+import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
 import { keepPresent, toggle as toggleId, toggleAll } from './selection.js';
+import { openTopCards } from './topCardsView.js';
+import { averagePrice } from './avgPrice.js';
+import { groupBySet } from './setGroups.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -22,13 +25,19 @@ import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
 import { cardInfo } from './cardInfo.js';
+import { findRestored, restoreMarks, restorePayload } from './undoRemove.js';
+import { LIST_SORTS, sortLists } from './listSort.js';
+import { openStats } from './statsView.js';
+import { cardsToCopy, copyName, deckMarks } from './listCopy.js';
+import { openTradeExtras } from './extrasView.js';
+import { openSampleHand } from './handView.js';
 import { manaCurve } from './manaCurve.js';
 import { curveHtml } from './curveView.js';
 import { deckFormatOf, deckFormatText, formatLabel, formatsOf, gameOfCards } from './deckFormats.js';
 import { makeQuantityEditable } from './qtyEdit.js';
 import { FORMATS, cardStatus, checkFormat, formatByKey, statusWord } from './deckLegality.js';
 import { legalityHtml } from './legalityView.js';
-import { missingCards } from './deckMissing.js';
+import { missingCards, wishlistCards } from './deckMissing.js';
 import { deckStats } from './deckStats.js';
 import { deckStatsHtml } from './deckStatsView.js';
 import { deckTotals, missingOf, ownedFromCollections, ownedOf } from './deckOwnership.js';
@@ -46,6 +55,11 @@ const CONDITION_ABBR = {
 };
 
 let collections = [];
+// how the lists on the Collection tab are ordered (listSort.js), kept between launches
+const SORT_KEY = 'binder_list_sort';
+let listSortMode = '';
+try { listSortMode = localStorage.getItem(SORT_KEY) || ''; } catch (e) { /* as made */ }
+if (!LIST_SORTS.some((s) => s.value === listSortMode)) listSortMode = '';
 // which kind of list the Collection tab is showing (collections, decks, tradelist or wishlist), kept between launches
 const KIND_KEY = 'binder_list_kind';
 let activeKind = DEFAULT_KIND;   // the section last used: what "New", and importing from a file, make
@@ -101,6 +115,7 @@ const els = {
   filterPriceLabel: document.getElementById('filter-price-label'),
   filterOwnedField: document.getElementById('filter-owned-field'),
   ownCheckBtn: document.getElementById('own-check-btn'),
+  handBtn: document.getElementById('deck-hand-btn'),
   curveBox: document.getElementById('deck-curve'),
   curveToggle: document.getElementById('deck-curve-toggle'),
   curvePanel: document.getElementById('deck-curve-panel'),
@@ -258,7 +273,7 @@ function renderCollectionGrid() {
 
 // One section of the Collection tab: a header that opens and closes it, and the lists of that kind inside.
 function kindSection(kind, enter) {
-  const shown = listsOfKind(collections, kind);
+  const shown = sortLists(listsOfKind(collections, kind), listSortMode, (l) => (pricesEnabled() && l.cards.length ? collectionValue(l.cards).total : null));
   const words = kindWords(kind);
   const open = openKinds.includes(kind);
   const section = document.createElement('section');
@@ -337,7 +352,7 @@ function kindSection(kind, enter) {
   return section;
 }
 
-async function refreshCollections() {
+export async function refreshCollections() {
   collections = await api.getCollections();
   renderCollectionGrid();
   loadGridPrices();
@@ -345,11 +360,12 @@ async function refreshCollections() {
 
 // ---- prices (prices.js) --------------------------------------------------------------------------
 // " · $123.45" for a list of cards, with a "+" when some have no known price; "" when there is nothing to show.
-function valueSuffix(cards) {
+function valueSuffix(cards, withAverage = false) {
   if (!pricesEnabled()) return '';
   const value = collectionValue(cards);
   if (value.priced === 0) return '';
-  return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}`;
+  const avg = withAverage ? averagePrice(cards, unitPrice) : null;
+  return ` · ${formatPrice(value.total)}${value.unpriced ? '+' : ''}${avg === null ? '' : ` · avg ${formatPrice(avg)}`}`;
 }
 
 function priceBadge(card) {
@@ -651,6 +667,34 @@ function openRename(list) {
   sheet.body.querySelector('[data-role="cancel"]').addEventListener('click', () => sheet.close());
 }
 document.getElementById('rename-collection-btn').addEventListener('click', () => { if (activeCollection) openRename(activeCollection); });
+
+// "Duplicate": a copy of the open collection or deck (the tradelist and the wishlist are one each, so they have no copy)
+async function duplicateActiveList() {
+  const source = activeCollection;
+  const kind = kindOf(source);
+  if (!source || isSingleList(kind)) return;
+  try {
+    const made = await api.createCollection(copyName(source.name, collections.map((c) => c.name)), kind, newListExtra(kind, kind === 'deck' ? { game: source.game, format: source.format } : null));
+    let copy = made;
+    const cards = cardsToCopy(source.cards);
+    if (cards.length) copy = await api.addCardsToCollection(made.id, cards);
+    if (kind === 'deck') {
+      const marks = deckMarks(source.cards, copy.cards);
+      for (const m of marks) {
+        if (m.board) await api.setCardBoard(copy.id, m.id, m.board);
+        if (m.commander) await api.setCardCommander(copy.id, m.id, true);
+      }
+      const owned = Object.fromEntries(marks.filter((m) => m.owned).map((m) => [m.id, m.owned]));
+      if (Object.keys(owned).length) await api.setDeckOwned(copy.id, owned);
+    }
+    await refreshCollections();
+    showToast(`Made ${copy.name}`, 3000);
+    await openCollection(copy.id);
+  } catch (err) {
+    showToast(err.message || 'Could not make a copy', 3500);
+  }
+}
+document.getElementById('duplicate-collection-btn').addEventListener('click', duplicateActiveList);
 els.deleteCollectionBtn.addEventListener('click', () => {
   if (!activeCollection) return;
   openConfirmDelete(activeCollection.id, activeCollection.name);
@@ -717,9 +761,11 @@ function renderCardList(filter) {
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
   const picked = isDeckList ? deckFormatOf(activeCollection) : null;
   const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
-  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards)}`;
+  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards, isDeckList)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  document.getElementById('duplicate-collection-btn').classList.toggle('hidden', isSingleList(kindOf(activeCollection)));
+  els.handBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
   if (isDeckList) {
     const label = deckFormatText(activeCollection) ? `${deckFormatText(activeCollection)} · change the game and format` : 'Set the game and format';
@@ -733,6 +779,9 @@ function renderCardList(filter) {
   els.detailEmpty.classList.toggle('hidden', total > 0);
   els.noMatches.classList.toggle('hidden', total === 0 || cards.length > 0);
   updateFilterControls();
+  const groupField = document.getElementById('group-set-field');
+  groupField.classList.toggle('hidden', isDeckList);
+  document.getElementById('group-set-toggle').checked = groupBySetOn;
 
   const makeRow = (card) => {
     const condition = card.condition || DEFAULT_CONDITION;
@@ -810,10 +859,23 @@ function renderCardList(filter) {
       }
       section.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
     }
+  } else if (groupBySetOn) {
+    for (const group of groupBySet(cards)) {
+      const head = document.createElement('div');
+      head.className = 'card-group-head';
+      head.innerHTML = `<span>${escapeHtml(group.title)}</span><span class="card-group-count">${group.count}</span>`;
+      els.cardList.appendChild(head);
+      group.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
+    }
   } else {
     cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
   }
 }
+
+// "Group cards by set" (not for a deck, which is laid out by card type): kept between launches
+const GROUP_SET_KEY = 'binder_group_by_set';
+let groupBySetOn = false;
+try { groupBySetOn = localStorage.getItem(GROUP_SET_KEY) === '1'; } catch (e) { /* off */ }
 
 
 
@@ -870,12 +932,30 @@ function updateMissing() {
     return;
   }
   const cost = pricesEnabled() && m.cost > 0 ? ` &middot; about ${escapeHtml(formatPrice(m.cost))}${m.unpriced ? '+' : ''} to buy` : '';
-  els.missingPanel.innerHTML = `<p class="missing-summary">${m.copies} card${m.copies === 1 ? '' : 's'} to find${cost}</p>` + m.rows.map((r, i) => `
+  els.missingPanel.innerHTML = `<p class="missing-summary">${m.copies} card${m.copies === 1 ? '' : 's'} to find${cost} <button class="link-btn" type="button" id="missing-to-wishlist">Add all to wishlist</button></p>` + m.rows.map((r, i) => `
     <button class="missing-row" type="button" data-i="${i}" aria-label="Find ${escapeHtml(r.card.name)} in the shop">
       <span class="missing-name">${escapeHtml(r.card.name)}</span>
       <span class="missing-need">${r.missing} needed</span>
       <span class="missing-find">Find in shop <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span>
     </button>`).join('');
+  const toWishlist = document.getElementById('missing-to-wishlist');
+  if (toWishlist) toWishlist.addEventListener('click', async () => {
+    toWishlist.disabled = true;
+    try {
+      let list = listsOfKind(collections, 'wishlist')[0];
+      if (!list) {
+        list = await api.createCollection(kindWords('wishlist').tab, 'wishlist', { id: 'wishlist' });
+        collections.push(list);
+      }
+      await api.addCardsToCollection(list.id, wishlistCards(m));
+      await refreshCollections();
+      showToast(`Added ${m.copies} card${m.copies === 1 ? '' : 's'} to your wishlist`, 3000);
+    } catch (err) {
+      showToast(err.message || 'Could not add to your wishlist', 3500);
+    } finally {
+      toWishlist.disabled = false;
+    }
+  });
   els.missingPanel.querySelectorAll('.missing-row').forEach((b) => b.addEventListener('click', () => {
     const row = m.rows[Number(b.dataset.i)];
     window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'shop' } }));
@@ -1101,10 +1181,46 @@ async function checkOwnedFromCollections() {
   showToast(t.owned === before ? `Nothing new found: you have ${t.owned} of ${t.needed}` : `Marked ${t.owned - before} more as owned: you have ${t.owned} of ${t.needed}`, 3500);
 }
 els.ownCheckBtn.addEventListener('click', checkOwnedFromCollections);
+{
+  const select = document.getElementById('list-sort');
+  select.innerHTML = LIST_SORTS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+  select.value = listSortMode;
+  select.addEventListener('change', () => {
+    listSortMode = select.value;
+    try { localStorage.setItem(SORT_KEY, listSortMode); } catch (e) { /* not remembered */ }
+    renderCollectionGrid();
+  });
+}
+document.getElementById('stats-btn').addEventListener('click', () => openStats(collections));
+document.getElementById('trade-extras-btn').addEventListener('click', () => openTradeExtras(collections, refreshCollections));
+els.handBtn.addEventListener('click', () => { if (activeCollection) openSampleHand(activeCollection); });
 
 const changeQty = (card, delta) => setQty(card, card.quantity + delta);
 
+// Taking the last copy out of a list says so, with Undo: the card goes back with its copies and its deck marks.
+function offerUndoRemove(card, copies) {
+  const listId = activeCollection.id;
+  showActionToast(`Removed ${card.name}`, 'Undo', async () => {
+    try {
+      let list = await api.addCardsToCollection(listId, [restorePayload(card, copies)]);
+      const back = findRestored(list.cards, card);
+      const marks = restoreMarks(card);
+      if (back && marks.board) list = await api.setCardBoard(listId, back.id, marks.board);
+      if (back && marks.commander) list = await api.setCardCommander(listId, back.id, true);
+      if (back && marks.owned) list = await api.setDeckOwned(listId, { [back.id]: marks.owned });
+      if (activeCollection && activeCollection.id === listId) {
+        activeCollection = list;
+        renderCardList(els.detailSearch.value);
+        syncActiveCollectionIntoList();
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not put it back', 3500);
+    }
+  });
+}
+
 async function setQty(card, newQty) {
+  const before = card.quantity;
   try {
     activeCollection = await api.updateCardQuantity(activeCollection.id, card.id, Math.max(0, newQty));
   } catch (err) {
@@ -1113,6 +1229,7 @@ async function setQty(card, newQty) {
   }
   renderCardList(els.detailSearch.value);
   syncActiveCollectionIntoList();
+  if (before > 0 && newQty <= 0) offerUndoRemove(card, before);
 }
 
 function syncActiveCollectionIntoList() {
@@ -1233,6 +1350,11 @@ els.filterToggle.addEventListener('click', () => {
   clearTimeout(detailSearchDebounce);
   detailSearchDebounce = setTimeout(readFilterControls, 200);
 }));
+document.getElementById('group-set-toggle').addEventListener('change', (e) => {
+  groupBySetOn = e.target.checked;
+  try { localStorage.setItem(GROUP_SET_KEY, groupBySetOn ? '1' : '0'); } catch (err) { /* not remembered */ }
+  renderCardList(els.detailSearch.value);
+});
 els.filterClear.addEventListener('click', () => {
   els.filterMin.value = '';
   els.filterMax.value = '';
@@ -1550,6 +1672,7 @@ async function copyShareLink() {
   showToast(done ? 'Link copied' : 'Press and hold the link to copy it');
 }
 els.shareBtn.addEventListener('click', openShare);
+document.getElementById('top-cards-btn').addEventListener('click', () => { if (activeCollection) openTopCards(activeCollection); });
 
 // the "more" menu (import, export, share, delete): opens under its button, closes on a pick, a tap elsewhere, or Escape
 const moreBtn = document.getElementById('more-btn');
@@ -1624,6 +1747,8 @@ els.cardDetailModal.querySelectorAll('.card-qty [data-action="inc"], .card-qty [
 });
 setDetailQty = async (newQty) => {
     if (!detailCard || !activeCollection) return;
+    const was = detailCard;
+    const copies = detailCard.quantity;
     try {
       activeCollection = await api.updateCardQuantity(activeCollection.id, detailCard.id, newQty);
     } catch (err) {
@@ -1634,6 +1759,7 @@ setDetailQty = async (newQty) => {
     syncActiveCollectionIntoList();
     if (newQty <= 0) {
       closeCardDetail();
+      if (copies > 0) offerUndoRemove(was, copies);
       return;
     }
     detailCard = activeCollection.cards.find((c) => c.id === detailCard.id) || null;
