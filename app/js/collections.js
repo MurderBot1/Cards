@@ -30,6 +30,7 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { copiesSuffix } from './totalCopies.js';
 import { inStock, stockIds, stockText } from './shopStock.js';
 import { shopApi } from './shopApi.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
@@ -805,7 +806,8 @@ function renderCardList(filter) {
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
   const picked = isDeckList ? deckFormatOf(activeCollection) : null;
   const chips = picked ? `<span class="chip">${escapeHtml(gameName(picked.game))}</span><span class="chip chip--accent">${escapeHtml(formatLabel(picked.game, picked.format))}</span>` : '';
-  const counts = `${totalText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards, isDeckList)}`;
+  const copiesText = isDeckList ? '' : copiesSuffix(activeCollection.cards);   // (a deck's "have x of y" already counts copies)
+  const counts = `${totalText}${copiesText}${haveText}${narrowed ? ` · ${cards.length} match${cards.length === 1 ? '' : 'es'}` : ''}${valueSuffix(activeCollection.cards, isDeckList)}`;
   els.detailCount.innerHTML = `${chips}<span>${escapeHtml(counts)}</span>`;
   // "Common 12 · Rare 3" under the count (not for a deck, whose panels already say plenty)
   const rarityText = isDeckList ? '' : rarityLine(activeCollection.cards);
