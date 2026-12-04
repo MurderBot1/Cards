@@ -52,6 +52,7 @@
               <svg viewBox="0 0 24 24"><path d="M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
             </button>
           </div>
+          <div class="recent-searches hidden" id="market-recent" role="group" aria-label="Recent searches"></div>
           <div class="filter-row" id="market-filters" role="group" aria-label="Filter the results">
             <button class="filter-chip is-on" type="button" data-game="">All games</button>
             <button class="filter-chip" type="button" data-game="mtg">Magic</button>
@@ -77,6 +78,7 @@
             <span class="filter-price"><label class="sr-only" for="market-min">Lowest price in dollars</label><input id="market-min" type="text" inputmode="decimal" placeholder="Min $" autocomplete="off"><span aria-hidden="true">&ndash;</span><label class="sr-only" for="market-max">Highest price in dollars</label><input id="market-max" type="text" inputmode="decimal" placeholder="Max $" autocomplete="off"></span>
           </div>
         </div>
+        <div class="viewed-strip hidden" id="market-viewed" role="group" aria-label="Recently viewed cards"></div>
         <p class="market-heading" id="market-heading">Just listed</p>
         <div class="market-list market-grid" id="market-list"></div>
         <div class="empty-state hidden" id="market-empty">
@@ -91,13 +93,15 @@
     </section>
 
     <!-- ---------- COLLECTION ---------- -->
+    <button class="to-top hidden" id="shop-to-top" type="button" aria-label="Back to the top" title="Back to the top"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
     <section class="view" id="view-collection" data-view="collection">
 
       <!-- collection list sub-view -->
       <div class="subview" id="subview-collection-list">
         <div class="list-toolbar">
           <p class="list-count" id="collection-count">Your lists</p>
-          <button class="link-btn link-btn--inline" id="import-new-collection-btn" type="button">Import from a file</button>
+          <label class="list-sort"><span class="sr-only">Order of your lists</span><select id="list-sort" class="field-input" aria-label="Order of your lists"></select></label>
+          <span class="list-toolbar-links"><button class="link-btn link-btn--inline" id="stats-btn" type="button">Statistics</button><button class="link-btn link-btn--inline" id="trade-extras-btn" type="button">Trade extras</button><button class="link-btn link-btn--inline" id="import-new-collection-btn" type="button">Import from a file</button></span>
         </div>
         <div class="list-sections" id="collection-grid"><!-- one expandable section per kind of list --></div>
       </div>
@@ -120,10 +124,16 @@
             <div class="more-menu hidden" id="more-menu" role="menu">
               <button class="more-item" id="import-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Import cards</span></button>
               <button class="more-item" id="export-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export as CSV</span></button>
+              <button class="more-item" id="print-list-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 01-1-1v-5a2 2 0 012-2h12a2 2 0 012 2v5a1 1 0 01-1 1h-2M7 14h10v6H7z"/></svg><span>Print</span></button>
+              <button class="more-item" id="copy-text-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg><span>Copy as text</span></button>
               <button class="more-item" id="export-moxfield-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export for Moxfield</span></button>
               <button class="more-item" id="export-archidekt-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 4v11M8 11l4 4 4-4M4 15v4a1 1 0 001 1h14a1 1 0 001-1v-4"/></svg><span>Export for Archidekt</span></button>
+              <button class="more-item" id="random-card-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/></svg><span>Random card</span></button>
+              <button class="more-item" id="select-cards-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/></svg><span>Select cards</span></button>
+              <button class="more-item" id="top-cards-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/></svg><span>Most valuable cards</span></button>
               <button class="more-item" id="share-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg><span>Share with a link</span></button>
               <button class="more-item" id="rename-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg><span>Rename</span></button>
+              <button class="more-item" id="duplicate-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg><span>Duplicate</span></button>
               <button class="more-item more-item--danger" id="delete-collection-btn" type="button" role="menuitem"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span>Delete</span></button>
             </div>
           </div>
@@ -131,6 +141,7 @@
         <div class="deck-tools">
           <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-hand-btn" type="button" aria-label="Sample hand" title="Sample hand"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="14" rx="1.5" transform="rotate(-10 8 13)"/><rect x="11" y="5" width="10" height="14" rx="1.5" transform="rotate(8 16 12)"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-missing-toggle" type="button" aria-label="What am I missing?" title="What am I missing?" aria-expanded="false" aria-controls="deck-missing-panel"><svg viewBox="0 0 24 24"><path d="M6 7h13l-1.5 8.5a2 2 0 01-2 1.5H9.5a2 2 0 01-2-1.6L5.5 4H3"/><circle cx="10" cy="20" r="1"/><circle cx="16" cy="20" r="1"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
@@ -166,6 +177,7 @@
               <input class="field-input" id="filter-max-price" type="text" inputmode="decimal" placeholder="Max" aria-label="Maximum price">
             </div>
           </div>
+          <label class="filter-check hidden" id="group-set-field"><input type="checkbox" id="group-set-toggle"> <span>Group cards by set</span></label>
           <button class="btn btn-secondary filter-clear" id="filter-clear-btn" type="button">Clear filters</button>
         </div>
         <p class="list-count" id="collection-detail-count">0 cards</p>
@@ -181,6 +193,12 @@
             <select class="field-input" id="legality-format"></select>
             <div id="legality-result" aria-live="polite"></div>
           </div>
+        </div>
+        <div class="select-bar hidden" id="select-bar" role="group" aria-label="Selected cards">
+          <span id="select-count">0 selected</span>
+          <button class="link-btn" type="button" id="select-all">Select all</button>
+          <button class="btn btn-secondary" type="button" id="select-remove" disabled>Remove</button>
+          <button class="link-btn" type="button" id="select-done">Done</button>
         </div>
         <div class="card-list" id="collection-card-list"><!-- cards injected --></div>
         <div class="empty-state hidden" id="collection-no-matches">
@@ -272,6 +290,7 @@
               <button data-value="light" role="tab">Light</button>
               <button data-value="dark" role="tab">Dark</button>
               <button data-value="system" role="tab">System</button>
+              <button data-value="contrast" role="tab">High contrast</button>
             </div>
           </div>
 
@@ -284,6 +303,14 @@
               <button data-value="medium" role="tab">Medium</button>
               <button data-value="large" role="tab">Large</button>
             </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Reset appearance</span>
+              <span class="setting-hint">Back to the dark theme and medium text.</span>
+            </div>
+            <button class="btn btn-secondary btn-small" id="reset-appearance" type="button">Reset</button>
           </div>
         </div>
 
@@ -330,6 +357,25 @@
               <button data-value="medium" role="tab">Medium</button>
               <button data-value="high" role="tab">High</button>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-group" data-section="backup">
+          <h3 class="settings-group-title">Backup</h3>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Save a backup</span>
+              <span class="setting-hint">Every list and card in one file you can keep.</span>
+            </div>
+            <button class="btn btn-secondary" id="backup-save" type="button">Save</button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Restore from a backup</span>
+              <span class="setting-hint">Adds the lists in the file next to yours; nothing here is changed.</span>
+            </div>
+            <button class="btn btn-secondary" id="backup-restore" type="button">Choose a file</button>
+            <input type="file" id="backup-file" accept=".json,application/json" class="hidden">
           </div>
         </div>
 
@@ -565,6 +611,8 @@
     <h2 class="card-detail-name" id="card-detail-name"></h2>
     <p class="card-detail-meta" id="card-detail-meta"></p>
     <p class="card-detail-price" id="card-detail-price"></p>
+    <button class="link-btn card-detail-site hidden" id="card-detail-site" type="button"></button>
+    <button class="link-btn card-detail-copy" id="card-detail-copy" type="button">Copy card name</button>
 
     <p class="field-label">Condition</p>
     <div class="segmented segmented--condition" id="card-detail-condition" role="tablist" aria-label="Condition">
