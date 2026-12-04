@@ -12,9 +12,13 @@ export const SORTS = [
   { value: 'name-desc', label: 'Name Z–A' },
   { value: 'price-asc', label: 'Price low–high' },
   { value: 'price-desc', label: 'Price high–low' },
+  { value: 'condition-best', label: 'Condition best–worst' },
   { value: 'copies-desc', label: 'Most copies' },
   { value: 'set-asc', label: 'Set A–Z' },
 ];
+
+// best to worst (the same order as CONDITIONS in api.js, which this pure module does not import)
+const CONDITION_RANK = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
 
 const SORT_VALUES = new Set(SORTS.map((s) => s.value));
 
@@ -120,6 +124,10 @@ export function filterCards(cards, query, filter, priceOf = () => null, defaultC
     'name-desc': (a, b) => byName(b, a),
     'price-asc': byPrice(1),
     'price-desc': byPrice(-1),
+    'condition-best': (a, b) => {
+      const rank = (c) => { const i = CONDITION_RANK.indexOf(c.condition || defaultCondition); return i === -1 ? CONDITION_RANK.length : i; };   // unknown conditions last
+      return rank(a.card) - rank(b.card);
+    },
     'copies-desc': (a, b) => (Number(b.card.quantity) || 0) - (Number(a.card.quantity) || 0),
     'set-asc': (a, b) => {
       const sa = String(a.card.set || ''), sb = String(b.card.set || '');
