@@ -1928,6 +1928,8 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   box-shadow: 0 0 0 3px var(--accent-glow); animation: pop var(--dur) var(--ease-out);
 }
 
+.filter-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
+.filter-check.hidden { display: none; }
 /* printing a list (printList.js): only the list's own page is shown */
 #print-page { display: none; }
 @media print {

@@ -14,6 +14,7 @@ import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
 import { artHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
+import { groupBySet } from './setGroups.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
@@ -770,6 +771,9 @@ function renderCardList(filter) {
   els.detailEmpty.classList.toggle('hidden', total > 0);
   els.noMatches.classList.toggle('hidden', total === 0 || cards.length > 0);
   updateFilterControls();
+  const groupField = document.getElementById('group-set-field');
+  groupField.classList.toggle('hidden', isDeckList);
+  document.getElementById('group-set-toggle').checked = groupBySetOn;
 
   const makeRow = (card) => {
     const condition = card.condition || DEFAULT_CONDITION;
@@ -835,10 +839,23 @@ function renderCardList(filter) {
       }
       section.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
     }
+  } else if (groupBySetOn) {
+    for (const group of groupBySet(cards)) {
+      const head = document.createElement('div');
+      head.className = 'card-group-head';
+      head.innerHTML = `<span>${escapeHtml(group.title)}</span><span class="card-group-count">${group.count}</span>`;
+      els.cardList.appendChild(head);
+      group.cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
+    }
   } else {
     cards.forEach((card) => els.cardList.appendChild(makeRow(card)));
   }
 }
+
+// "Group cards by set" (not for a deck, which is laid out by card type): kept between launches
+const GROUP_SET_KEY = 'binder_group_by_set';
+let groupBySetOn = false;
+try { groupBySetOn = localStorage.getItem(GROUP_SET_KEY) === '1'; } catch (e) { /* off */ }
 
 
 
@@ -1270,6 +1287,11 @@ els.filterToggle.addEventListener('click', () => {
   clearTimeout(detailSearchDebounce);
   detailSearchDebounce = setTimeout(readFilterControls, 200);
 }));
+document.getElementById('group-set-toggle').addEventListener('change', (e) => {
+  groupBySetOn = e.target.checked;
+  try { localStorage.setItem(GROUP_SET_KEY, groupBySetOn ? '1' : '0'); } catch (err) { /* not remembered */ }
+  renderCardList(els.detailSearch.value);
+});
 els.filterClear.addEventListener('click', () => {
   els.filterMin.value = '';
   els.filterMax.value = '';
