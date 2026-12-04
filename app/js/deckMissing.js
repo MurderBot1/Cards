@@ -26,3 +26,12 @@ export function missingCards(cards, priceOf = () => null) {
   rows.sort((a, b) => String(a.card.name).localeCompare(String(b.card.name)));
   return { rows, copies, cost, unpriced };
 }
+
+/** The missing copies as cards for a wishlist: the same cards, one row each, `quantity` the copies still needed (no deck marks). */
+export function wishlistCards(missing) {
+  return (missing.rows || []).map(({ card, missing: need }) => {
+    const out = { name: card.name, game: card.game, set: card.set, rarity: card.rarity, image: card.image, condition: card.condition, quantity: need };
+    for (const key of ['number', 'foil', 'language']) if (card[key] !== undefined) out[key] = card[key];
+    return out;
+  });
+}
