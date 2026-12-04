@@ -8,6 +8,7 @@
 import { api } from './api.js';
 import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
+import { clearPrices, pricesEnabled, setPricesEnabled } from './prices.js';
 import { onSyncStatus, syncNow } from './sync.js';
 
 let currentSettings = null;
@@ -249,6 +250,27 @@ export async function initSettings() {
   wireSegmented(motion, (value) => {
     applyMotion(value);
     try { localStorage.setItem(MOTION_KEY, value); } catch (e) { /* not remembered */ }
+  });
+
+  // "Show card prices": On / Off, kept on this device
+  const showPrices = document.getElementById('show-prices');
+  setSegmentedValue(showPrices, pricesEnabled() ? 'on' : 'off');
+  wireSegmented(showPrices, (value) => {
+    setPricesEnabled(value === 'on');
+    window.dispatchEvent(new CustomEvent('binder:currency-changed'));   // lists redraw with or without prices
+  });
+
+  // "Saved prices: Clear"
+  document.getElementById('clear-prices').addEventListener('click', () => {
+    const n = clearPrices();
+    showToast(n ? `Cleared ${n} saved price${n === 1 ? '' : 's'}` : 'No saved prices');
+  });
+
+  // "Reset appearance": the dark theme and medium text again
+  document.getElementById('reset-appearance').addEventListener('click', async () => {
+    const defaults = { theme: 'dark', fontSize: 'medium' };
+    groups.forEach((group) => { if (group.dataset.setting in defaults) setSegmentedValue(group, defaults[group.dataset.setting]); });
+    await persist(defaults);
   });
 
   // keep appearance in sync if the OS theme changes while "system" is selected
