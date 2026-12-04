@@ -75,12 +75,17 @@ export function facetValues(cards, defaultCondition = 'Near Mint', conditionOrde
  * `priceOf(card)` is the price of one copy or null; cards with no known price fail a price limit and sort last.
  */
 export function filterCards(cards, query, filter, priceOf = () => null, defaultCondition = 'Near Mint') {
-  const q = String(query || '').trim().toLowerCase();
+  // every word of the search must be found in the card's name, set or rarity ("bolt m11" finds Lightning Bolt from M11)
+  const words = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const q = words.length > 0;
   const min = parsePrice(filter.minPrice);
   const max = parsePrice(filter.maxPrice);
   const out = [];
   cards.forEach((card, index) => {
-    if (q && !String(card.name || '').toLowerCase().includes(q)) return;
+    if (q) {
+      const haystack = `${card.name || ''} ${card.set || ''} ${card.rarity || ''}`.toLowerCase();
+      if (!words.every((w) => haystack.includes(w))) return;
+    }
     if (filter.game && card.game !== filter.game) return;
     if (filter.set && !same(card.set, filter.set)) return;
     if (filter.rarity && !same(card.rarity, filter.rarity)) return;
