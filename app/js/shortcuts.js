@@ -2,6 +2,7 @@
  * shortcuts.js — keyboard shortcuts for the desktop:
  *   /      jumps to the search box of the page you are on (the shop's, or the open list's)
  *   Esc    closes the sheet on top: the fixed ones in index.html here (the sheets made in code close themselves, sheet.js)
+ *   1 2 3  go to the Shop, Collection or Settings tab
  *   ?      lists the shortcuts
  */
 import { openSheet } from './sheet.js';
@@ -18,9 +19,15 @@ export function isTyping(el) {
 
 export const SHORTCUTS = [
   ['/', 'Search'],
+  ['1', 'Shop'],
+  ['2', 'Collection'],
+  ['3', 'Settings'],
   ['Esc', 'Close the open sheet'],
   ['?', 'Show these shortcuts'],
 ];
+
+/** The tab a number key opens (the same order as the tab bar). */
+export const TAB_KEYS = { 1: 'shop', 2: 'collection', 3: 'settings' };
 
 const SEARCH_IDS = ['market-search', 'collection-search-input'];
 
@@ -64,6 +71,9 @@ export function initShortcuts() {
     if (isTyping(e.target)) return;
     if (e.key === '/') {
       if (focusSearch()) e.preventDefault();
+    } else if (TAB_KEYS[e.key] && !document.querySelector('.overlay:not(.hidden)')) {
+      const tab = document.querySelector(`.tab-btn[data-tab="${TAB_KEYS[e.key]}"]`);
+      if (tab && tab.offsetParent !== null) { e.preventDefault(); tab.click(); }
     } else if (e.key === '?' && !document.querySelector('.overlay:not(.hidden)')) {
       e.preventDefault();
       showHelp();
