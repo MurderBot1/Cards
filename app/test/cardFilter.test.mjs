@@ -105,6 +105,16 @@ test('deck cards by what the person has: missing or complete', () => {
   assert.equal(activeFilterCount({ ...emptyFilter(), ownership: 'nonsense' }), 0);
 });
 
+test('filter by finish: foil only or non-foil only', () => {
+  const deck = [{ id: 'a', name: 'A', foil: true }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', foil: false }];
+  const f = (finish) => filterCards(deck, '', { ...emptyFilter(), finish }).map((c) => c.id).join('');
+  assert.equal(f(''), 'abc');
+  assert.equal(f('foil'), 'a');
+  assert.equal(f('nonfoil'), 'bc');
+  assert.equal(f('nonsense'), 'abc');
+  assert.equal(activeFilterCount({ ...emptyFilter(), finish: 'foil' }), 1);
+});
+
 test('sorting by copies (most first) and by set (A to Z, no set last)', () => {
   assert.equal(view({ sort: 'copies-desc' }), 'abcde', 'a has 2, the rest 1: ties keep stored order');
   assert.equal(view({ sort: 'set-asc' }), 'cebda', 'BS, CMR (by name: Counterspell, Sol Ring), LOB, M11');
