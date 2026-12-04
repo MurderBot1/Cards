@@ -32,6 +32,13 @@ export function pricesEnabled() {
 export function setPricesEnabled(on) {
   try { localStorage.setItem(SHOW_KEY, on ? '1' : '0'); } catch (e) { /* not remembered */ }
 }
+/** Forgets every saved price, so the next look-up asks the card sites again. Returns how many were forgotten. */
+export function clearPrices() {
+  const n = Object.keys(cache).length;
+  cache = {};
+  save();
+  return n;
+}
 
 export function priceKey(card) {
   return card.uid || `${card.game}|${String(card.name).toLowerCase()}|${card.set || ''}`;
