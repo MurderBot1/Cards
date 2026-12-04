@@ -14,7 +14,10 @@ import { getSellerState } from './shop.js';
 import { openSheet } from './sheet.js';
 import { openReport } from './reportsView.js';
 import { openSellerReviews, ratingLabel } from './reviewsView.js';
+import { addViewed, loadViewed, saveViewed } from './recentlyViewed.js';
+import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
+import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
 
 const PAGE = 24;
@@ -44,7 +47,7 @@ let rendered = 0;   // how many tiles are already on screen: only the ones after
 function itemHtml(card, index) {
   const p = prices[card.id];
   const price = p
-    ? `<span class="market-price">${usd(p.fromCents)}</span><span class="market-sub">${p.count} ${p.count === 1 ? 'seller' : 'sellers'}</span>`
+    ? `<span class="market-price">${usd(p.fromCents)}</span><span class="market-sub">${p.count} ${p.count === 1 ? 'seller' : 'sellers'}${Number.isFinite(p.quantity) && stockNote(p.quantity).low ? ` · <span class="low-stock">${escapeHtml(stockNote(p.quantity).text)}</span>` : ''}</span>`
     : '<span class="market-nosellers">No sellers</span>';
   const meta = [card.set, card.number].filter(Boolean).map(escapeHtml).join(' · ');
   const fresh = index >= rendered;
@@ -124,6 +127,7 @@ async function load(reset) {
     exhausted = false;
     loading = false;
     failed = '';
+    if (viewedBox) drawViewed();
     cross = query ? createCrossSearch((g, q, o) => api.searchCards(g, q, o), query) : null;
     rendered = 0;
   }
@@ -201,7 +205,8 @@ function offerHtml(l) {
   const control = mine > 0
     ? `<span class="stepper"><button type="button" data-act="dec" aria-label="One fewer">&minus;</button><span>${mine}</span><button type="button" data-act="inc" aria-label="One more">+</button></span>`
     : '<button class="btn btn-primary btn-small" type="button" data-act="inc">Add</button>';
-  const detail = [l.language !== 'English' ? l.language : '', `${l.quantity} left`].filter(Boolean).map(escapeHtml).join(' · ');
+  const stock = stockNote(l.quantity);
+  const detail = [l.language !== 'English' ? escapeHtml(l.language) : '', stock.low ? `<span class="low-stock">${escapeHtml(stock.text)}</span>` : escapeHtml(stock.text)].filter(Boolean).join(' · ');
   return `
     <div class="offer" data-id="${escapeHtml(l.id)}" data-qty="${l.quantity}">
       <div class="offer-main">
@@ -214,7 +219,19 @@ function offerHtml(l) {
 
 const offerSkeleton = () => '<div class="offer offer--skel" aria-hidden="true"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>';
 
+let viewed = [];
+let viewedBox = null;
+
+function drawViewed() {
+  const show = viewed.length > 0 && !query;
+  viewedBox.classList.toggle('hidden', !show);
+  viewedBox.innerHTML = show ? `<span class="viewed-label">Recently viewed</span>${viewed.map((c, i) => `<button class="viewed-card" type="button" data-viewed="${i}"><span class="market-art">${artHtml(c.image, c.name)}</span><span>${escapeHtml(c.name)}</span></button>`).join('')}` : '';
+}
+
 async function openOffers(card) {
+  viewed = addViewed(viewed, card);
+  saveViewed(viewed);
+  if (viewedBox) drawViewed();
   const sheet = openSheet({ title: '' });
   const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
   sheet.body.innerHTML = `
@@ -314,17 +331,45 @@ export function initMarket() {
     empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
+  viewedBox = $('market-viewed');
+  viewed = loadViewed();
+  viewedBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-viewed]');
+    if (b) openOffers(viewed[Number(b.dataset.viewed)]);
+  });
+  drawViewed();
   let timer = null;
+  // what was searched for before: chips under the empty search box
+  let recent = loadRecent();
+  const recentBox = $('market-recent');
+  function drawRecent() {
+    const show = !els.search.value.trim() && recent.length > 0;
+    recentBox.classList.toggle('hidden', !show);
+    recentBox.innerHTML = show ? `${recent.map((q) => `<button class="filter-chip" type="button" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}<button class="link-btn" type="button" data-clear>Clear</button>` : '';
+  }
+  recentBox.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear]')) { recent = []; saveRecent(recent); drawRecent(); return; }
+    const chip = e.target.closest('[data-q]');
+    if (chip) window.dispatchEvent(new CustomEvent('binder:shop-search', { detail: { query: chip.dataset.q } }));
+  });
+  drawRecent();
   els.search.addEventListener('input', () => {
     els.clear.classList.toggle('hidden', !els.search.value);
     clearTimeout(timer);
-    timer = setTimeout(() => { query = els.search.value.trim(); load(true); }, 250);
+    timer = setTimeout(() => {
+      query = els.search.value.trim();
+      if (query) { recent = addRecent(recent, query); saveRecent(recent); }
+      drawRecent();
+      load(true);
+    }, 250);
+    drawRecent();
   });
   els.clear.addEventListener('click', () => {
     els.search.value = '';
     els.clear.classList.add('hidden');
     els.search.focus();
     clearTimeout(timer);
+    drawRecent();
     if (query) { query = ''; load(true); }
   });
   els.list.addEventListener('click', (e) => {
@@ -341,6 +386,8 @@ export function initMarket() {
     els.clear.classList.toggle('hidden', !text);
     clearTimeout(timer);
     query = text;
+    if (text) { recent = addRecent(recent, text); saveRecent(recent); }
+    drawRecent();
     load(true);
   });
   els.filterRow.addEventListener('click', (e) => {
