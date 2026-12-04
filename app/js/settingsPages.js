@@ -16,7 +16,7 @@ import { getSellerState } from './shop.js';
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const CHEVRON = '<svg class="settings-row-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 
-const THEMES = { light: 'Light', dark: 'Dark', system: 'System' };
+const THEMES = { light: 'Light', dark: 'Dark', system: 'System', contrast: 'High contrast' };
 const SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
 
 // the rows, in order: `sub` is the line under the title, read each time the list is shown
