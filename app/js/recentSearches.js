@@ -1,6 +1,6 @@
 /**
  * recentSearches.js
- * The last few things searched for in the shop, newest first, kept between visits (the shop shows them as chips under the empty search box). Pure
+ * The last few things searched for in the shop, newest first, kept between visits (the shop lists them under the search box while it is focused and empty). Pure
  * list handling plus a small saved-in-the-browser store.
  */
 export const MAX_RECENT = 8;
@@ -10,7 +10,9 @@ const KEY = 'binder_recent_searches';
 export function addRecent(list, query, max = MAX_RECENT) {
   const text = String(query || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (text.length < 2) return list.slice(0, max);
-  return [text, ...list.filter((q) => q.toLowerCase() !== text.toLowerCase())].slice(0, max);
+  const low = text.toLowerCase();
+  // an earlier, shorter try at the same word ("pika" before "pikachu") is replaced by the full one
+  return [text, ...list.filter((q) => !low.startsWith(q.toLowerCase()))].slice(0, max);
 }
 
 /** Reads a saved list defensively: only strings, at most `max`. */
