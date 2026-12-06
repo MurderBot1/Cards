@@ -15,8 +15,9 @@ on:
         required: false
         type: string
   push:
-    branches:
-      - "**"
+    # (every branch but pr-screenshots, which only holds the pictures the "PR screenshots" workflow keeps for pull requests)
+    branches-ignore:
+      - "pr-screenshots"
     tags:
       - "v*"
 

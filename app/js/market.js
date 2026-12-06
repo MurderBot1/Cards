@@ -22,6 +22,7 @@ import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
+import { bigImage, lookUpCardText } from './cardText.js';
 
 const PAGE = 24;
 const CONDITION_ABBR = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'DMG' };
@@ -238,13 +239,31 @@ async function openOffers(card) {
   viewed = addViewed(viewed, card);
   saveViewed(viewed);
   if (viewedBox) drawViewed();
-  const sheet = openSheet({ title: '' });
+  const sheet = openSheet({ title: '', wide: true });
   const meta = [gameName(card.game), card.set, card.number, card.rarity].filter(Boolean).map(escapeHtml).join(' · ');
+  const big = bigImage(card.image);
   sheet.body.innerHTML = `
-    <div class="offers-head"><span class="market-art">${artHtml(card.image, card.name)}</span><div class="offers-title"><p class="offers-name">${escapeHtml(card.name)}</p><p class="market-meta">${meta}</p><p class="offers-from" data-role="from"></p></div></div>
+    <div class="offers-head">
+      <span class="offers-art">${big ? `<img src="${escapeHtml(big)}" alt="${escapeHtml(card.name)}">` : artHtml('', card.name)}</span>
+      <div class="offers-title">
+        <p class="offers-name">${escapeHtml(card.name)}</p>
+        <p class="market-meta">${meta}</p>
+        <div class="offers-text" data-role="text" aria-live="polite"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>
+      </div>
+    </div>
+    <hr class="offers-rule">
+    <p class="offers-from" data-role="from"></p>
     <label class="offers-sort hidden"><span class="sr-only">Order the offers</span><select class="field-input" data-role="offer-sort">${OFFER_SORTS.map((o) => `<option value="${o.value}">${o.label}</option>`).join('')}</select></label>
     <div class="offers-list" aria-busy="true">${offerSkeleton()}${offerSkeleton()}</div>
     <div class="sheet-actions sheet-actions--stack" data-role="actions"></div>`;
+  // the larger picture falls back to the small one if the site has no large copy
+  const bigImg = sheet.body.querySelector('.offers-art img');
+  if (bigImg && card.image && big !== card.image) bigImg.addEventListener('error', () => { bigImg.src = card.image; }, { once: true });
+  // what the card says, to the right of its picture (looked up from the card site; the sellers do not wait for it)
+  const textBox = sheet.body.querySelector('[data-role="text"]');
+  lookUpCardText(card).then((text) => {
+    if (text) textBox.textContent = text; else textBox.remove();
+  }).catch(() => textBox.remove());
   const list = sheet.body.querySelector('.offers-list');
   const from = sheet.body.querySelector('[data-role="from"]');
   const actions = sheet.body.querySelector('[data-role="actions"]');
