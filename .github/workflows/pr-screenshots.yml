@@ -1,0 +1,105 @@
+name: PR screenshots
+
+# Takes a picture of each page of the web app (phone and desktop, e2e/screens.mjs) for every pull request and attaches them to it as a
+# comment, so a change can be reviewed by looking at it. The pictures are kept on the `pr-screenshots` branch under pr-<number>/<commit>/
+# (each push gets its own folder, so the comment never shows a stale picture), and that folder is removed when the pull request closes.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pr-screenshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Screenshots
+    runs-on: ubuntu-22.04
+    # (a pull request from a fork gets no write access, so it is left alone)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event.action != 'closed'
+
+      - uses: actions/setup-node@v4
+        if: github.event.action != 'closed'
+        with:
+          node-version: 22
+
+      - name: Take the pictures
+        if: github.event.action != 'closed'
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node screens.mjs "$RUNNER_TEMP/screens"
+
+      - name: Keep the pictures on the pr-screenshots branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          set -e
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git ls-remote --exit-code --heads "$remote" pr-screenshots >/dev/null 2>&1; then
+            git clone --quiet --depth 1 --branch pr-screenshots "$remote" "$RUNNER_TEMP/shots"
+          else
+            mkdir "$RUNNER_TEMP/shots"
+            git -C "$RUNNER_TEMP/shots" init --quiet -b pr-screenshots
+            git -C "$RUNNER_TEMP/shots" remote add origin "$remote"
+          fi
+          cd "$RUNNER_TEMP/shots"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf "pr-${PR}"
+          if [ "$ACTION" != "closed" ]; then
+            mkdir -p "pr-${PR}/${SHA}"
+            cp "$RUNNER_TEMP"/screens/*.png "pr-${PR}/${SHA}/"
+          fi
+          echo "These pictures are made by .github/workflows/pr-screenshots.yml; do not edit." > README.md
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; else
+            git commit --quiet -m "Screenshots for pull request ${PR} (${SHA:0:7})"
+            for try in 1 2 3; do
+              git push --quiet origin pr-screenshots && break
+              git pull --quiet --rebase origin pr-screenshots
+            done
+          fi
+
+      - name: Put the pictures in a comment on the pull request
+        if: github.event.action != 'closed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          base="https://raw.githubusercontent.com/${REPO}/pr-screenshots/pr-${PR}/${SHA}"
+          {
+            echo "<!-- pr-screenshots -->"
+            echo "### Screenshots of this change (\`${SHA:0:7}\`)"
+            echo
+            echo "Phone (412 px wide) on the left, desktop (1280 px) on the right: made by \`e2e/screens.mjs\` against stubbed data."
+            echo
+            for phone in "$RUNNER_TEMP"/screens/*-phone.png; do
+              name="$(basename "$phone" -phone.png)"
+              title="$(echo "${name#*-}" | tr '-' ' ')"
+              echo "#### ${title}"
+              echo "<img src=\"${base}/${name}-phone.png\" width=\"240\" alt=\"${title} on a phone\"> <img src=\"${base}/${name}-desktop.png\" width=\"640\" alt=\"${title} on a desktop\">"
+              echo
+            done
+          } > "$RUNNER_TEMP/comment.md"
+          existing="$(gh api "repos/${REPO}/issues/${PR}/comments" --paginate --jq '[.[] | select(.body | startswith("<!-- pr-screenshots -->"))][0].id // empty')"
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/${REPO}/issues/comments/${existing}" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/issues/${PR}/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi

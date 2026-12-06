@@ -1721,11 +1721,22 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .sheet-actions--stack { flex-direction: column; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; margin-bottom: 8px; }
 
-.offers-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
-.offers-head .market-art { flex: 0 0 104px; box-shadow: var(--shadow-card); }
+/* the big card view in the shop: the whole card on the left, its name, set, rarity and text on the right, then a line, then the sellers */
+.sheet--wide { width: calc(100% - 24px); max-height: 94%; margin: 0 12px 12px; border-radius: var(--radius-lg); }
+.offers-head { display: grid; grid-template-columns: minmax(150px, 47%) minmax(0, 1fr); gap: 16px; align-items: start; }
+.offers-art { display: block; aspect-ratio: 5 / 7; border-radius: 5% / 3.6%; overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow-card); }
+.offers-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .offers-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
-.offers-from { font-size: var(--text-md); font-weight: 650; color: var(--accent-text); margin-top: 6px; }
+.offers-text { margin-top: 10px; font-size: var(--text-sm); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
+.offers-rule { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
+.offers-from { font-size: var(--text-md); font-weight: 650; color: var(--accent-text); margin: 0 0 10px; }
+@media (min-width: 900px) {
+  .sheet.sheet--wide { width: 92%; max-width: 1000px; max-height: 92vh; margin: 0; }
+  .offers-head { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 28px; }
+  .offers-name { font-size: var(--text-xl, 1.5rem); }
+  .offers-text { font-size: var(--text-md); }
+}
 .offers-list { display: flex; flex-direction: column; gap: 8px; }
 .offers-none { text-align: center; padding: 24px 8px; }
 .offers-none-title { font-weight: 650; margin-bottom: 2px; }
