@@ -1723,7 +1723,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 
 /* the big card view in the shop: the whole card on the left, its name, set, rarity and text on the right, then a line, then the sellers */
 .sheet--wide { width: calc(100% - 24px); max-height: 94%; margin: 0 12px 12px; border-radius: var(--radius-lg); }
-.offers-head { display: grid; grid-template-columns: minmax(130px, 42%) minmax(0, 1fr); gap: 18px; align-items: start; }
+.offers-head { display: grid; grid-template-columns: minmax(150px, 47%) minmax(0, 1fr); gap: 16px; align-items: start; }
 .offers-art { display: block; aspect-ratio: 5 / 7; border-radius: 5% / 3.6%; overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow-card); }
 .offers-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
