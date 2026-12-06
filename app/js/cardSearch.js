@@ -10,13 +10,14 @@
  * An empty query lists nothing (the sites have no "everything" to page through).
  */
 const TIMEOUT_MS = 8000;
+const POKEMON_TIMEOUT_MS = 20000;   // pokemontcg.io is often slow: 8 seconds gave up on searches that would have answered
 const SCRYFALL_PAGE = 175;
 
 const titleCase = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '');
 
-async function getJson(fetchFn, url, { allowMissing = [] } = {}) {
+async function getJson(fetchFn, url, { allowMissing = [], timeoutMs = TIMEOUT_MS } = {}) {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), TIMEOUT_MS) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetchFn(url, { headers: { Accept: 'application/json' }, signal: controller ? controller.signal : undefined });
     if (allowMissing.includes(res.status)) return null;  // "no results" is a 404 / 400 at some of the sites
@@ -103,7 +104,12 @@ async function searchPokemon(fetchFn, query, limit, offset) {
   const pageSize = aligned ? limit : Math.min(250, offset + limit);
   const page = aligned ? offset / limit + 1 : 1;
   const url = `https://api.pokemontcg.io/v2/cards?q=${encodeURIComponent(terms.join(' '))}&orderBy=name&pageSize=${pageSize}&page=${page}&select=id,name,number,set,rarity,images`;
-  const data = await getJson(fetchFn, url);
+  let data;
+  try {
+    data = await getJson(fetchFn, url, { timeoutMs: POKEMON_TIMEOUT_MS });
+  } catch (err) {
+    data = await getJson(fetchFn, url, { timeoutMs: POKEMON_TIMEOUT_MS });   // pokemontcg.io often fails once (a 504, a timeout) and answers the second time
+  }
   const cards = (data && Array.isArray(data.data) ? data.data : []).map(pokemonResult);
   return aligned ? cards : cards.slice(offset, offset + limit);
 }
@@ -126,7 +132,9 @@ export async function searchCardsWeb(game, query, { limit = 30, offset = 0 } = {
   const hit = answers.get(key);
   if (hit) return hit;
   const found = await search(fetchFn, q, limit, offset);
-  if (answers.size >= 60) answers.delete(answers.keys().next().value);
-  answers.set(key, found);
+  if (found.length > 0) {   // (an empty answer is not remembered: it may only have been a hiccup, and asking again is cheap)
+    if (answers.size >= 60) answers.delete(answers.keys().next().value);
+    answers.set(key, found);
+  }
   return found;
 }

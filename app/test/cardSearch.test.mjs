@@ -72,3 +72,79 @@ test('the same search asked twice is answered from memory', async () => {
   assert.equal(asked, 1);
   assert.deepEqual(two, one);
 });
+
+// ---- Pokémon search: the names people actually type -------------------------------------------------------------
+
+const pokemonUrl = async (query, window = { limit: 12, offset: 0 }) => {
+  const urls = [];
+  await searchCardsWeb('pokemon', query, window, async (url) => { urls.push(decodeURIComponent(String(url))); return reply({ data: [] }); });
+  return urls[0];
+};
+
+test('Pokémon: a name is searched as a prefix, whatever its case or spacing', async () => {
+  assert.match(await pokemonUrl('pikachu'), /q=name:pikachu\*&orderBy=name&pageSize=12&page=1/);
+  assert.match(await pokemonUrl('RAICHU'), /q=name:RAICHU\*/, 'the site ignores case; the term is passed through as typed');
+  assert.match(await pokemonUrl('  pika   chu  '), /q=name:pika\* name:chu\*&/, 'extra spaces do not make empty terms');
+  assert.match(await pokemonUrl('pi'), /q=name:pi\*&/, 'two letters is enough');
+  assert.match(await pokemonUrl('p'), /q=name:p\*&/, 'one letter is searched too');
+});
+
+test('Pokémon: names with a suffix, a hyphen, an apostrophe or an accent are searched whole', async () => {
+  assert.match(await pokemonUrl('pikachu v'), /q=name:pikachu\* name:v\*&/);
+  assert.match(await pokemonUrl('Pikachu-GX'), /q=name:Pikachu-GX\*&/);
+  assert.match(await pokemonUrl("Farfetch'd"), /q=name:Farfetch'd\*&/);
+  assert.match(await pokemonUrl('Flabébé'), /q=name:Flabébé\*&/);
+  assert.match(await pokemonUrl('Mr. Mime'), /q=name:Mr\.\* name:Mime\*&/);
+});
+
+test('Pokémon: characters that mean something in a query are left out, never sent', async () => {
+  const url = await pokemonUrl('pika"chu* (v) a:b \\x');
+  assert.doesNotMatch(url.split('&')[0], /[()"\\]/, 'no quotes, parentheses or backslashes in the query');
+  assert.match(url, /q=name:pikachu\* name:v\* name:ab\* name:x\*&/);
+});
+
+test('Pokémon: windows page from the right place', async () => {
+  assert.match(await pokemonUrl('pikachu', { limit: 12, offset: 24 }), /pageSize=12&page=3/);
+  const odd = await pokemonUrl('pikachu', { limit: 12, offset: 5 });
+  assert.match(odd, /pageSize=17&page=1/, 'a window that does not start on a page reads from the top and cuts');
+  assert.match(await pokemonUrl('pikachu', { limit: 40, offset: 1000 }), /pageSize=40&page=26/);
+});
+
+test('Pokémon: a Pikachu in the answer comes back as a result', async () => {
+  const card = { id: 'base1-58', name: 'Pikachu', number: '58', set: { id: 'base1', ptcgoCode: 'BS' }, rarity: 'Common', images: { small: 'p.png' } };
+  const found = await searchCardsWeb('pokemon', 'pikachu', { limit: 12, offset: 0 }, async () => reply({ data: [card, { ...card, id: 'xy12-35', name: 'Pikachu EX', set: { id: 'xy12' } }] }));
+  assert.deepEqual(found.map((c) => [c.id, c.name, c.set, c.game]), [['pkm-base1-58', 'Pikachu', 'BS', 'pokemon'], ['pkm-xy12-35', 'Pikachu EX', 'XY12', 'pokemon']]);
+  assert.deepEqual(await searchCardsWeb('pokemon', 'pikachu', { limit: 12, offset: 5 }, async () => reply({ data: [card] })), [], 'a window past the end of the answer is empty');
+});
+
+test('Pokémon: one failed try is retried, two are an error, and "nothing found" is not an error', async () => {
+  const card = { id: 'base1-58', name: 'Pikachu', set: { id: 'base1' }, images: {} };
+  let asked = 0;
+  const flaky = async () => { asked += 1; return asked === 1 ? reply({}, 504) : reply({ data: [card] }); };
+  assert.equal((await searchCardsWeb('pokemon', 'retry pikachu one', {}, flaky)).length, 1, 'a 504 once, then the answer');
+  assert.equal(asked, 2);
+  let failed = 0;
+  await assert.rejects(searchCardsWeb('pokemon', 'retry pikachu two', {}, async () => { failed += 1; return reply({}, 504); }), /504/);
+  assert.equal(failed, 2, 'tried twice, then gave up');
+  let dropped = 0;
+  const timesOut = async () => { dropped += 1; if (dropped === 1) throw new Error('The operation was aborted'); return reply({ data: [card] }); };
+  assert.equal((await searchCardsWeb('pokemon', 'retry pikachu three', {}, timesOut)).length, 1, 'a timeout once, then the answer');
+  assert.deepEqual(await searchCardsWeb('pokemon', 'retry nothing here', {}, async () => reply({ data: [] })), []);
+});
+
+test('Magic and Yu-Gi-Oh!: names are sent whole and escaped', async () => {
+  const urls = [];
+  const fetchFn = async (url) => { urls.push(String(url)); return reply({ data: [] }); };
+  await searchCardsWeb('mtg', "Jace's Ruse & more", { limit: 12, offset: 0 }, fetchFn);
+  assert.match(urls[0], /q=Jace's%20Ruse%20%26%20more&/);
+  await searchCardsWeb('yugioh', 'Blue-Eyes White Dragon', { limit: 12, offset: 0 }, fetchFn);
+  assert.match(urls[1], /fname=Blue-Eyes%20White%20Dragon&num=12&offset=0/);
+  await searchCardsWeb('mtg', 'pikachu', { limit: 12, offset: 0 }, async () => reply({ data: [{ id: 'z', name: 'Pikachu Plush', set: 'xyz', rarity: 'rare', image_uris: {} }] })).then((r) => assert.equal(r[0].name, 'Pikachu Plush'));
+});
+
+test('an empty answer is not remembered, so asking again can find the cards', async () => {
+  let n = 0;
+  const hiccup = async () => { n += 1; return reply({ data: n === 1 ? [] : [{ id: 'base1-58', name: 'Pikachu', set: { id: 'base1' }, images: {} }] }); };
+  assert.deepEqual(await searchCardsWeb('pokemon', 'pikachu hiccup', { limit: 12, offset: 0 }, hiccup), []);
+  assert.equal((await searchCardsWeb('pokemon', 'pikachu hiccup', { limit: 12, offset: 0 }, hiccup)).length, 1);
+});

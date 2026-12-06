@@ -69,3 +69,35 @@ test('when every game is slow the first answer is waited for', async () => {
   const search = createCrossSearch(async (game) => { await new Promise((r) => setTimeout(r, 40)); return [{ id: game }]; }, 'x', { perGame: 5, waitMs: 5 });
   assert.equal((await search.more()).length >= 1, true);
 });
+
+test('a card only the slow game has (a Pikachu) is waited for, not reported as "no results"', async () => {
+  // Magic and Yu-Gi-Oh! answer at once with nothing; Pokémon takes longer than waitMs
+  const search = createCrossSearch(async (game) => {
+    if (game !== 'pokemon') return [];
+    await new Promise((r) => setTimeout(r, 80));
+    return [{ id: 'pkm-base1-58', name: 'Pikachu' }];
+  }, 'pikachu', { perGame: 12, waitMs: 10 });
+  const batch = await search.more();
+  assert.deepEqual(batch.map((c) => c.name), ['Pikachu'], 'the first batch is not empty while a game is still looking');
+  assert.equal(batch[0].game, 'pokemon');
+  assert.equal(search.done, true, 'every game finished: Pokémon came back short, the others empty');
+});
+
+test('a slow game that finds nothing ends the search without an endless wait', async () => {
+  const search = createCrossSearch(async (game) => {
+    if (game === 'pokemon') await new Promise((r) => setTimeout(r, 60));
+    return [];
+  }, 'zzzz', { waitMs: 10 });
+  assert.deepEqual(await search.more(), []);
+  assert.equal(search.done, true);
+});
+
+test('a slow game that fails after the quick ones found nothing is an error only if every game failed', async () => {
+  const boom = new Error('pokemontcg.io answered 504');
+  const slowFail = createCrossSearch(async (game) => {
+    if (game === 'pokemon') { await new Promise((r) => setTimeout(r, 40)); throw boom; }
+    return [];
+  }, 'pikachu', { waitMs: 10 });
+  assert.deepEqual(await slowFail.more(), [], 'the others answered (with nothing); only Pokémon failed');
+  assert.equal(slowFail.done, true);
+});
