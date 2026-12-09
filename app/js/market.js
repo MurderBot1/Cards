@@ -383,27 +383,33 @@ export function initMarket() {
   });
   drawViewed();
   let timer = null;
-  // what was searched for before: chips under the empty search box
+  // what was searched for before: saved, and offered in a list under the search bar whenever it is focused and empty
   let recent = loadRecent();
   const recentBox = $('market-recent');
   function drawRecent() {
-    const show = !els.search.value.trim() && recent.length > 0;
+    const show = document.activeElement === els.search && !els.search.value.trim() && recent.length > 0;
     recentBox.classList.toggle('hidden', !show);
-    recentBox.innerHTML = show ? `${recent.map((q) => `<button class="filter-chip" type="button" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}<button class="link-btn" type="button" data-clear>Clear</button>` : '';
+    recentBox.innerHTML = show ? `${recent.map((q) => `<button class="recent-item" type="button" data-q="${escapeHtml(q)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>${escapeHtml(q)}</span></button>`).join('')}<button class="recent-clear link-btn" type="button" data-clear>Clear searches</button>` : '';
   }
+  // only a finished search is remembered (Enter, leaving the box, opening a card), not every half-typed word
+  function rememberQuery() {
+    const text = els.search.value.trim();
+    if (text) { recent = addRecent(recent, text); saveRecent(recent); }
+  }
+  recentBox.addEventListener('mousedown', (e) => e.preventDefault()); // keep the box focused while a suggestion is tapped
   recentBox.addEventListener('click', (e) => {
     if (e.target.closest('[data-clear]')) { recent = []; saveRecent(recent); drawRecent(); return; }
     const chip = e.target.closest('[data-q]');
     if (chip) window.dispatchEvent(new CustomEvent('binder:shop-search', { detail: { query: chip.dataset.q } }));
   });
-  drawRecent();
+  els.search.addEventListener('focus', drawRecent);
+  els.search.addEventListener('blur', () => { rememberQuery(); drawRecent(); });
+  els.search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { rememberQuery(); els.search.blur(); } });
   els.search.addEventListener('input', () => {
     els.clear.classList.toggle('hidden', !els.search.value);
     clearTimeout(timer);
     timer = setTimeout(() => {
       query = els.search.value.trim();
-      if (query) { recent = addRecent(recent, query); saveRecent(recent); }
-      drawRecent();
       load(true);
     }, 250);
     drawRecent();
@@ -418,7 +424,7 @@ export function initMarket() {
   });
   els.list.addEventListener('click', (e) => {
     const item = e.target.closest('.market-item');
-    if (item) openOffers(shown[Number(item.dataset.index)]);
+    if (item) { rememberQuery(); openOffers(shown[Number(item.dataset.index)]); }
   });
   const retry = () => { if (failed && !results.length) load(true); };
   els.retry.addEventListener('click', retry);
@@ -430,7 +436,7 @@ export function initMarket() {
     els.clear.classList.toggle('hidden', !text);
     clearTimeout(timer);
     query = text;
-    if (text) { recent = addRecent(recent, text); saveRecent(recent); }
+    rememberQuery();
     drawRecent();
     load(true);
   });

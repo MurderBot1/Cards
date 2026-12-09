@@ -1948,7 +1948,12 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .viewed-card .market-art { width: 24px; height: 34px; flex: none; }
 .viewed-card span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .low-stock { color: var(--warning, #d97706); font-weight: 650; }
-.recent-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.market-search-row { position: relative; }
+.recent-searches { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius, 14px); background: var(--surface-2, var(--surface)); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.recent-item { display: flex; align-items: center; gap: 10px; padding: 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.recent-item:hover, .recent-item:focus-visible { background: var(--surface-3, var(--surface)); }
+.recent-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--text-dim); stroke-width: 2; stroke-linecap: round; }
+.recent-clear { align-self: flex-end; padding: 6px 10px; }
 .recent-searches.hidden { display: none; }
 .filter-sort { flex: none; }
 .filter-select { margin-left: 0; }

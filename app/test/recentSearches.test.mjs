@@ -28,3 +28,11 @@ test('saving and loading go through the storage given', () => {
   assert.deepEqual(loadRecent(storage), ['a card']);
   assert.deepEqual(loadRecent({ getItem() { throw new Error('blocked'); } }), []);
 });
+
+test('a half-typed word is replaced by the full search, not kept beside it', () => {
+  let list = addRecent([], 'pika');
+  list = addRecent(list, 'pikac');
+  list = addRecent(list, 'Pikachu');
+  assert.deepEqual(list, ['Pikachu']);
+  assert.deepEqual(addRecent(['energy'], 'pikachu'), ['pikachu', 'energy']);
+});
