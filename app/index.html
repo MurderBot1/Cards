@@ -54,18 +54,17 @@
             </button>
           </div>
           <div class="filter-row" id="market-filters" role="group" aria-label="Filter the results">
-            <button class="filter-chip is-on" type="button" data-game="">All games</button>
-            <button class="filter-chip" type="button" data-game="mtg">Magic</button>
-            <button class="filter-chip" type="button" data-game="pokemon">Pok&eacute;mon</button>
-            <button class="filter-chip" type="button" data-game="yugioh">Yu-Gi-Oh!</button>
-            <span class="filter-sep" aria-hidden="true"></span>
-            <button class="filter-chip" type="button" id="market-forsale" aria-pressed="false">For sale</button>
+            <label class="filter-sort"><span class="sr-only">Game</span>
+              <select id="market-game"><option value="">All games</option><option value="mtg">Magic</option><option value="pokemon">Pok&eacute;mon</option><option value="yugioh">Yu-Gi-Oh!</option></select>
+            </label>
             <label class="filter-sort"><span class="sr-only">Sort by</span>
               <select id="market-sort"><option value="best">Best match</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option><option value="name">Name A to Z</option></select>
             </label>
+            <button class="filter-chip" type="button" id="market-more" aria-expanded="false" aria-controls="market-offer-filters">Filters</button>
             <button class="link-btn hidden" type="button" id="market-clearfilters">Clear</button>
           </div>
-          <div class="filter-row filter-row--offers" id="market-offer-filters" role="group" aria-label="What the offers must be like">
+          <div class="filter-row filter-row--offers hidden" id="market-offer-filters" role="group" aria-label="What the offers must be like">
+            <button class="filter-chip" type="button" id="market-forsale" aria-pressed="false">For sale</button>
             <label class="filter-sort filter-select"><span class="sr-only">Condition</span>
               <select id="market-condition"><option value="">Any condition</option><option>Near Mint</option><option>Lightly Played</option><option>Moderately Played</option><option>Heavily Played</option><option>Damaged</option></select>
             </label>

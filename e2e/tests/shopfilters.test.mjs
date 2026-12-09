@@ -14,11 +14,11 @@ const routes = {
 
 test('the shop filters are still set after a reload', async () => {
   const page = await openPage(app, { routes });
-  await page.click('#market-filters [data-game="pokemon"]');
-  await page.click('#market-forsale');
+  await page.selectOption("#market-game", "pokemon");
+  await page.click('#market-more'); await page.click('#market-forsale');
   await page.selectOption('#market-sort', 'low');
   await page.reload({ waitUntil: 'load' });
-  assert.equal(await page.locator('#market-filters [data-game="pokemon"].is-on').count(), 1);
+  assert.equal(await page.inputValue("#market-game"), "pokemon");
   assert.equal(await page.getAttribute('#market-forsale', 'aria-pressed'), 'true');
   assert.equal(await page.inputValue('#market-sort'), 'low');
   await page.click('#market-clearfilters');
