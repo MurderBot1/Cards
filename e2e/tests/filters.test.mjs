@@ -18,15 +18,15 @@ test('the shop filters by game, for sale and sort, and clears', async () => {
   await page.waitForSelector('.market-name');
   assert.deepEqual((await names()).sort(), ['Bulbasaur', 'Elf', 'Forest']);
 
-  await page.click('[data-game="mtg"]');
+  await page.selectOption("#market-game", "mtg");
   assert.deepEqual((await names()).sort(), ['Elf', 'Forest']);
-  await page.click('#market-forsale');
+  await page.click('#market-more'); await page.click('#market-forsale');
   assert.deepEqual(await names(), ['Forest'], 'Elf has no sellers');
 
   await page.click('#market-clearfilters');
   assert.deepEqual((await names()).sort(), ['Bulbasaur', 'Elf', 'Forest']);
 
-  await page.click('[data-game="yugioh"]');
+  await page.selectOption("#market-game", "yugioh");
   assert.equal(await page.textContent('#market-empty-title'), 'Nothing matches');
   assert.deepEqual(page.errors, []);
 });

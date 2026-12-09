@@ -172,9 +172,17 @@ async function load(reset) {
   render();
 }
 
+let moreShown = false;
+/** The less used filters (for sale, condition, foil, language, price) stay folded away until asked for. */
+function setMore(on) {
+  moreShown = on;
+  els.offerRow.classList.toggle('hidden', !on);
+  els.more.setAttribute('aria-expanded', String(on));
+}
+
 /** Shows which filters are on. */
 function drawFilters() {
-  els.filterRow.querySelectorAll('[data-game]').forEach((chip) => chip.classList.toggle('is-on', (chip.dataset.game || '') === filters.game));
+  els.game.value = filters.game;
   els.forSale.classList.toggle('is-on', filters.forSale);
   els.forSale.setAttribute('aria-pressed', String(filters.forSale));
   els.sort.value = filters.sort;
@@ -184,6 +192,10 @@ function drawFilters() {
   if (document.activeElement !== els.min) els.min.value = filters.min;
   if (document.activeElement !== els.max) els.max.value = filters.max;
   els.clearFilters.classList.toggle('hidden', activeCount(filters) === 0);
+  const extra = (filters.forSale ? 1 : 0) + Object.keys(offerParams(filters)).length;
+  els.more.textContent = extra ? `Filters · ${extra}` : 'Filters';
+  els.more.classList.toggle('is-on', extra > 0);
+  if (extra && !moreShown) setMore(true);
   saveFilters(filters);
 }
 
@@ -364,7 +376,7 @@ function updateSellButton() {
 export function initMarket() {
   els = {
     search: $('market-search'), heading: $('market-heading'), list: $('market-list'),
-    filterRow: $('market-filters'), condition: $('market-condition'), foil: $('market-foil'), language: $('market-language'), min: $('market-min'), max: $('market-max'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
+    filterRow: $('market-filters'), game: $('market-game'), more: $('market-more'), offerRow: $('market-offer-filters'), condition: $('market-condition'), foil: $('market-foil'), language: $('market-language'), min: $('market-min'), max: $('market-max'), forSale: $('market-forsale'), sort: $('market-sort'), clearFilters: $('market-clearfilters'),
     empty: $('market-empty'), retry: $('market-retry'), emptyTitle: $('market-empty-title'), emptyText: $('market-empty-text'), sell: $('market-sell'), clear: $('market-clear'),
   };
   initCart();
@@ -440,13 +452,9 @@ export function initMarket() {
     drawRecent();
     load(true);
   });
-  els.filterRow.addEventListener('click', (e) => {
-    const chip = e.target.closest('.filter-chip');
-    if (!chip) return;
-    if (chip.id === 'market-forsale') filters.forSale = !filters.forSale;
-    else filters.game = chip.dataset.game || '';
-    render();
-  });
+  els.game.addEventListener('change', () => { filters.game = els.game.value; render(); });
+  els.forSale.addEventListener('click', () => { filters.forSale = !filters.forSale; render(); });
+  els.more.addEventListener('click', () => setMore(!moreShown));
   els.sort.addEventListener('change', () => { filters.sort = els.sort.value; render(); });
   // what the offers must be like is decided by the Worker, so a change asks again (the feed, or the prices of what is already shown)
   const offerChanged = () => { if (query) repriceAll(); else load(true); };
