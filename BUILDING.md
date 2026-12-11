@@ -148,7 +148,7 @@ background from the [`Assets` release](https://github.com/MurderBot1/Cards/relea
 already there are never replaced, and a `.part` file is only renamed once complete, so an interrupted download retries on
 the next launch). While it runs the app shows a "Setting up the app for you" screen with the current task (`GET /api/setup`; other
 first-run work can report itself through `binder::SetupStatus`). Pass `--no-download` to skip the download. It needs the build to have libcurl (the same requirement as
-`binder-catalog`); to publish a newer catalog, replace the two assets on that release. The Android APK doesn't
+`binder-catalog`); to publish a newer catalog, replace the two assets on that release. A weekly workflow (`.github/workflows/catalog-update.yml`, also runnable by hand from the Actions tab) does this for you: it downloads the two assets, runs `binder-catalog` so only the new cards are added, checks the result (integrity, no fewer cards, no smaller index) and uploads it over the old assets. The Android APK doesn't
 bundle any models.
 
 The CI (`.github/workflows/build.yml`) runs the whole test suite first, then builds, tests, packages and uploads each

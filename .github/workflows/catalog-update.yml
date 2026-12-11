@@ -1,0 +1,93 @@
+name: Update scan catalog
+
+# Every week: take the published scanning catalog (cards.sqlite3 + card-vectors.cvi on the `Assets` release), let
+# binder-catalog add whatever is new in Scryfall, PokemonTCG and YGOPRODeck (it skips every card it already has, so
+# only the new cards' images are downloaded and embedded), check the result, and upload it over the old assets.
+# Can also be run by hand from the Actions tab.
+on:
+  schedule:
+    - cron: "17 5 * * 1"   # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: catalog-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # replace assets on the Assets release
+
+jobs:
+  update:
+    name: Add new cards and re-upload
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATA: ${{ github.workspace }}/catalog-data
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libopencv-dev libsqlite3-dev libcurl4-openssl-dev zlib1g-dev sqlite3
+
+      # The embedder has to be the same model the catalog was built with, so it comes from the same export script the
+      # Models job uses (cached: it only changes when the script does).
+      - uses: actions/cache@v4
+        id: model
+        with:
+          path: dinov2_vits14.onnx
+          key: dino-${{ hashFiles('native/cardnet/export/export_dino.py') }}-v1
+      - uses: actions/setup-python@v5
+        if: steps.model.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.11"
+      - name: Convert the DINOv2 model
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install onnx
+          python native/cardnet/export/export_dino.py --output dinov2_vits14.onnx
+
+      - name: Build binder-catalog
+        run: |
+          cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release -DBINDER_BUILD_TESTS=OFF -DBINDER_WITH_VIEW=OFF
+          cmake --build build/native --parallel --target binder-catalog
+
+      - name: Download the current catalog
+        run: |
+          mkdir -p "$DATA"
+          gh release download Assets --repo "$GITHUB_REPOSITORY" --dir "$DATA" --pattern cards.sqlite3 --pattern card-vectors.cvi
+          cp dinov2_vits14.onnx "$DATA/"
+          sqlite3 "$DATA/cards.sqlite3" 'select count(*) from cards' | tee before.txt
+          ls -l "$DATA"
+
+      # Resumable, so a run that hits the time limit still keeps what it finished (the index is written before the
+      # catalog rows that point into it). --refresh-cache: a fresh runner has no cache, this just makes that explicit.
+      - name: Add the new cards
+        run: |
+          set +e
+          timeout 320m build/native/bin/binder-catalog --data-dir "$DATA" --refresh-cache
+          code=$?
+          echo "binder-catalog exited with $code"
+          # 124 = out of time: what was finished is still good and the next week carries on
+          [ "$code" = 0 ] || [ "$code" = 124 ]
+
+      # Never replace a good catalog with a broken one.
+      - name: Check the result
+        run: |
+          set -e
+          [ "$(sqlite3 "$DATA/cards.sqlite3" 'pragma integrity_check')" = "ok" ]
+          before=$(cat before.txt)
+          after=$(sqlite3 "$DATA/cards.sqlite3" 'select count(*) from cards')
+          echo "cards: $before -> $after"
+          [ "$after" -ge "$before" ]
+          # the vector file is a 24-byte header ("CVI1", dim, ntotal) plus rows; it must not have shrunk
+          old=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/Assets --jq '.assets[]|select(.name=="card-vectors.cvi").size')
+          new=$(stat -c %s "$DATA/card-vectors.cvi")
+          echo "vectors: $old -> $new bytes"
+          [ "$new" -ge "$old" ]
+          echo "added=$((after - before))" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the new catalog
+        run: |
+          gh release upload Assets "$DATA/cards.sqlite3" "$DATA/card-vectors.cvi" --repo "$GITHUB_REPOSITORY" --clobber
