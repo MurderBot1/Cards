@@ -45,6 +45,7 @@ struct State {
     std::map<int, std::string> class_names;
     std::vector<std::vector<float>> index_rows;  // empty -> no vector index
     bool throw_on_ocr_load = false;
+    bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
     std::vector<std::string> log;
 };
@@ -105,11 +106,13 @@ public:
     }
     std::unique_ptr<Ocr> load_ocr() override {
         ++s_.ocr_loads;
+        if (s_.no_ocr_or_embedder) return nullptr;
         if (s_.throw_on_ocr_load) throw std::runtime_error("ocr model is corrupt");
         return std::make_unique<FakeOcr>(s_);
     }
     std::unique_ptr<Embedder> load_embedder() override {
         ++s_.embedder_loads;
+        if (s_.no_ocr_or_embedder) return nullptr;
         return std::make_unique<FakeEmbedder>(s_);
     }
     std::unique_ptr<VectorIndex> load_index() override {
@@ -344,8 +347,9 @@ int main() {
         auto e = make(s);
         auto id = e.identify(flat_frame());  // no OCR text at all, but no crash either
         CHECK(!id.card.has_value());
-        CHECK_EQ(s.log.size(), static_cast<size_t>(1));
-        CHECK(!s.log.empty() && s.log[0].find("ocr model is corrupt") != std::string::npos);
+        // the corrupt model is reported once (other lines, like "no trained card detector", are separate)
+        auto corrupt = [&s] { return std::count_if(s.log.begin(), s.log.end(), [](const std::string& l) { return l.find("ocr model is corrupt") != std::string::npos; }); };
+        CHECK_EQ(corrupt(), 1);
         e.identify(flat_frame());
         CHECK_EQ(s.ocr_loads, 1);  // not retried on every request
     }
@@ -454,6 +458,32 @@ int main() {
         CHECK_EQ(nf.status, 404);
         CHECK(nf.body["error"].get<std::string>().find("confidently identify") != std::string::npos);
         CHECK(nf.body.contains("bbox") && nf.body["image_width"] == 750 && nf.body["image_height"] == 1050);  // bbox info on a miss
+
+        // without the scanner models, say so instead of "couldn't identify", and log which files are missing
+        State nomodels;
+        nomodels.no_ocr_or_embedder = true;
+        auto nm = make(nomodels).scan(sharp, "", 40);
+        CHECK_EQ(nm.status, 503);
+        CHECK(nm.body["error"].get<std::string>().find("models aren't installed") != std::string::npos);
+        bool logged_ocr = false, logged_embedder = false;
+        for (const auto& line : nomodels.log) {
+            if (line.find("ocr_det.onnx") != std::string::npos && line.find("missing") != std::string::npos) logged_ocr = true;
+            if (line.find("dinov2_vits14.onnx") != std::string::npos && line.find("missing") != std::string::npos) logged_embedder = true;
+        }
+        CHECK(logged_ocr && logged_embedder);
+
+        // the models arrive while the app is running (first-run download): reload_data() makes the engine look again
+        {
+            State late;
+            late.no_ocr_or_embedder = true;
+            auto el = make(late);
+            el.scan(sharp, "", 40);                  // models missing: tried once
+            CHECK_EQ(late.ocr_loads, 1);
+            late.no_ocr_or_embedder = false;         // downloaded
+            el.reload_data();
+            el.scan(sharp, "", 40);
+            CHECK_EQ(late.ocr_loads, 2);
+        }
 
         State nc;
         auto no_catalog = make(nc, tmp.path() / "none.sqlite3").scan(sharp, "", 40);

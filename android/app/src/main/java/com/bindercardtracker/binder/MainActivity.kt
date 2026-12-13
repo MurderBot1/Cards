@@ -49,7 +49,7 @@ class MainActivity : AppCompatActivity() {
             "https://shippo-delivery-east.s3.amazonaws.com/", "https://shippo-delivery-west.s3.amazonaws.com/",
             "https://tools.usps.com/", "https://www.ups.com/", "https://www.fedex.com/", "https://www.dhl.com/"
         )
-        private val DATA_FILES = listOf("cards.sqlite3", "card-vectors.cvi") // carddownload::Options::files
+        private val DATA_FILES = listOf("cards.sqlite3", "card-vectors.cvi", "dinov2_vits14.onnx", "ocr_det.onnx", "ocr_rec.onnx", "ocr_dict.txt") // carddownload::Options::files
     }
 
     private var serverUrl = ""

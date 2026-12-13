@@ -14,6 +14,11 @@ on:
         description: "Publish a release with this tag (e.g. v1.0.0) from the commit being built; leave empty to only build"
         required: false
         type: string
+      publish_models:
+        description: "Also upload the scanner models to the Assets release (what a merge to main does automatically); lets a branch's models be put there for testing"
+        required: false
+        type: boolean
+        default: false
   push:
     # (every branch but pr-screenshots, which only holds the pictures the "PR screenshots" workflow keeps for pull requests)
     branches-ignore:
@@ -196,6 +201,34 @@ jobs:
           name: models
           path: models
           if-no-files-found: error
+
+  # The Android app downloads its scanner models from the "Assets" release on first run (next to the card catalog;
+  # desktop and iOS ship them inside the app). This keeps those four files there: it only uploads a file whose size
+  # differs from what is already published, and never touches cards.sqlite3 / card-vectors.cvi.
+  publish-models:
+    name: Publish scanner models
+    needs: [models]
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: models
+      - name: Upload what changed
+        run: |
+          for f in dinov2_vits14.onnx ocr_det.onnx ocr_rec.onnx ocr_dict.txt; do
+            new=$(stat -c %s "models/$f")
+            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.size")
+            if [ "$new" = "$old" ]; then echo "$f unchanged ($new bytes)"; continue; fi
+            echo "$f: ${old:-none} -> $new bytes"
+            gh release upload Assets "models/$f" --clobber
+          done
 
   # The desktop apps. Each one builds in Release with OpenCV and SQLite linked statically (so the
   # app doesn't depend on system copies), runs the same tests on its own platform, installs into the

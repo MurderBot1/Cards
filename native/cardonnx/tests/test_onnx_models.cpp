@@ -162,7 +162,8 @@ int main() {
         auto blue = engine.identify(solid(750, 1050, 220, 30, 30), "mtg");
         CHECK(blue.card.has_value() && (*blue.card)["id"] == "mtg-2");
         CHECK(red.card && (*red.card)["image"] == "http://example/red.jpg");
-        CHECK(log.empty());
+        // only the notes about models that aren't installed (no trained detector, no OCR), no load failures
+        for (auto& line : log) CHECK(line.find("could not") == std::string::npos);
         for (auto& line : log) std::fprintf(stderr, "log: %s\n", line.c_str());
     }
 
