@@ -611,7 +611,7 @@
 
 <!-- scan modal -->
 <div class="overlay hidden" id="modal-scan">
-  <div class="sheet sheet--full">
+  <div class="sheet sheet--full sheet--scan" id="scan-sheet-root">
     <div class="sheet-header">
       <button class="icon-btn" id="scan-modal-back" aria-label="Close">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -632,8 +632,17 @@
     <p class="scan-auto-note">Bulk scan &mdash; hold a card steady and it's added automatically. Then show the next one.</p>
     <button class="link-btn hidden" id="scan-next-btn" type="button">Scan next card now</button>
     <p class="scan-meta" id="scan-meta"></p>
-    <div class="scan-session">
-      <p class="scan-session-title" id="scan-session-title">Scanned cards appear here</p>
+    <!-- the cards scanned this session: the newest one shows under the camera, and the rest are behind a handle you
+         pull up (or tap) to open the full list (scanSheet.js) -->
+    <div class="scan-session-backdrop hidden" id="scan-session-backdrop"></div>
+    <div class="scan-session" id="scan-session">
+      <button class="scan-session-handle" id="scan-session-handle" type="button" aria-expanded="false" aria-controls="scan-session-list">
+        <span class="scan-session-grabber" aria-hidden="true"></span>
+        <span class="scan-session-head">
+          <span class="scan-session-title" id="scan-session-title">Scanned cards appear here</span>
+          <span class="scan-session-more hidden" id="scan-session-more">Pull up for all</span>
+        </span>
+      </button>
       <div class="scan-session-list" id="scan-session-list"><!-- scanned cards injected --></div>
     </div>
   </div>
