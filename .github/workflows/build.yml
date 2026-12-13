@@ -780,8 +780,12 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          ram-size: 3072M
+          disk-size: 6000M
+          # the app starts downloading the 1.2 GB catalog on first run; this test is about launching, so keep the emulator offline
           script: |
             adb install -r dl/Binder-android-debug.apk
+            adb shell svc wifi disable; adb shell svc data disable
             adb logcat -c
             adb shell monkey -p com.bindercardtracker.binder -c android.intent.category.LAUNCHER 1
             sleep 20
