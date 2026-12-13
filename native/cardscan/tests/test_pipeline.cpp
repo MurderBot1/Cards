@@ -380,7 +380,20 @@ int main() {
         with_full_index(s);
         s.embed[kMtgArt] = unit(2);
         auto e = make(s);
-        CHECK_EQ(uid_of(e.identify(flat_frame(), "mtg").card), std::string("mtg-3"));
+        // ...but only when a card is in the frame: a blank wall / table / hand with no text is "no match"
+        CHECK(!e.identify(flat_frame(), "mtg").card.has_value());
+        cv::Mat frame(1050, 750, CV_8UC3, cv::Scalar(30, 30, 30));
+        std::vector<cv::Point> poly = {{60, 80}, {690, 70}, {700, 980}, {50, 990}};
+        cv::fillConvexPoly(frame, poly, cv::Scalar(230, 235, 240));
+        Image card_frame;
+        card_frame.width = 750;
+        card_frame.height = 1050;
+        card_frame.bgr.assign(frame.data, frame.data + frame.total() * 3);
+        CHECK_EQ(uid_of(e.identify(card_frame, "mtg").card), std::string("mtg-3"));
+
+        // a card in view whose art is only a faint resemblance (< the minimum score) is not a match either
+        s.index_rows[2] = {0.f, 0.f, 0.2f, 0.f, 0.f, 0.98f, 0.f, 0.f};
+        CHECK(!make(s).identify(card_frame, "mtg").card.has_value());
     }
 
     // ===== nothing identifiable / degraded environments =====
