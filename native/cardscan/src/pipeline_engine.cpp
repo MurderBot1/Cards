@@ -499,8 +499,9 @@ constexpr float kMinArtScore = 0.35f;
 constexpr double kPrintingTie = 1e-3;
 // Printings of one card often share their artwork, so their art scores differ by a hair (different frames, scan quality)
 // and the art alone can't say which one is in the frame. Within this much of the best score, the printing whose
-// collector number was read off the card wins. (Chosen from the scores logged for real cards; far below the gap
-// between genuinely different artworks.)
+// collector number was read off the card wins. Measured on a real Theros card (2/249): the art scores of its printings
+// were THS 0.844, C20 0.851, DDL 0.855 -- a spread of 0.011, so 0.03 covers reprints with margin, while genuinely
+// different artworks are far further apart.
 constexpr double kCollectorMargin = 0.03;
 
 // Top vector hit within the allowed game / candidate-name set.
@@ -597,14 +598,6 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
     }
     if (!best) return std::nullopt;
     if (preferred && best_score - preferred_score < kPrintingTie) best = preferred;
-    // DIAGNOSTIC (temporary): the art score of every printing, to pick kCollectorMargin from real cards
-    if (t_timings && printings.size() > 1)
-        for (const auto& p : printings) {
-            std::vector<float> v = index->reconstruct(p.vector_idx);
-            double score = 0;
-            for (size_t i = 0; i < v.size() && i < query->size(); ++i) score += static_cast<double>((*query)[i]) * v[i];
-            t_timings->add(("pr_" + p.set_code + "_" + p.collector_number + (collector_hint.empty() ? "" : "_hint" + collector_hint)).c_str(), score * 1000.0);
-        }
     if (!preferred && !collector_hint.empty()) {
         // no set code was read, but a collector number was: among the printings the art can't tell apart from the best,
         // take the one with that number (highest art score first)
