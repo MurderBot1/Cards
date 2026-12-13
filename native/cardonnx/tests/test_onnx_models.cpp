@@ -157,9 +157,21 @@ int main() {
 
         // A frame is a flat colour, so its art crop is too; no OCR model, so the name is unknown and the match is
         // purely art-based (top vector hit, then printing verification).
-        auto red = engine.identify(solid(750, 1050, 30, 30, 220), "mtg");
+        // (a flat colour with no card edge in it is a blank wall, which must NOT match, so the card sits on a dark table)
+        auto on_table = [](std::uint8_t b, std::uint8_t g, std::uint8_t r) {
+            Image im = solid(750, 1050, 20, 20, 20);
+            for (int y = 60; y < 990; ++y)
+                for (int x = 50; x < 700; ++x) {
+                    size_t i = (static_cast<size_t>(y) * 750 + x) * 3;
+                    bool rim = y < 80 || y >= 970 || x < 70 || x >= 680;  // a pale card border, so the edge stands out
+                    im.bgr[i] = rim ? 235 : b, im.bgr[i + 1] = rim ? 235 : g, im.bgr[i + 2] = rim ? 235 : r;
+                }
+            return im;
+        };
+        CHECK(!engine.identify(solid(750, 1050, 30, 30, 220), "mtg").card.has_value());
+        auto red = engine.identify(on_table(30, 30, 220), "mtg");
         CHECK(red.card.has_value() && (*red.card)["id"] == "mtg-1");
-        auto blue = engine.identify(solid(750, 1050, 220, 30, 30), "mtg");
+        auto blue = engine.identify(on_table(220, 30, 30), "mtg");
         CHECK(blue.card.has_value() && (*blue.card)["id"] == "mtg-2");
         CHECK(red.card && (*red.card)["image"] == "http://example/red.jpg");
         // only the notes about models that aren't installed (no trained detector, no OCR), no load failures

@@ -2216,12 +2216,14 @@ let capturingFrame = false;
 let analysisCanvas = null;
 
 // ---- bulk scanning state
+const CARD_FRAMES_TO_CAPTURE = 3;    // consecutive live-detect results with a card before auto-capture may fire
 const NO_CARD_FRAMES_TO_REARM = 3;   // consecutive live-detect results with no card in view
 const SWAP_DIFF_THRESHOLD = 14;      // mean grayscale difference (0-255) that means "a different card is in view"
 let scanSession = [];                // newest first: { n, cardId, card, condition, busy }
 let scanSeq = 0;
 let awaitingNewCard = false;         // a card was just added; wait for it to be replaced or removed
 let noCardStreak = 0;                // updated by the live detect loop
+let cardStreak = 0;                  // consecutive live-detect results WITH a card (auto-capture needs a few)
 let capturedGray = null;             // the downscaled frame the last card was captured from
 let latestGray = null;               // the most recent analyzed frame
 
@@ -2381,6 +2383,12 @@ function checkFrameForAutoCapture() {
     els.scanHint.textContent = 'Warming up the scanner…';
     return;
   }
+  // A sharp, bright frame is not enough: a blank wall is both. The live detector must have seen a card.
+  if (cardStreak < CARD_FRAMES_TO_CAPTURE) {
+    autoGoodStreak = 0;
+    els.scanHint.textContent = 'Point the camera at a card';
+    return;
+  }
   if (sharpOk && brightnessOk) {
     autoGoodStreak++;
     els.scanHint.textContent = autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES ? 'Got it — capturing…' : 'Good shot — hold still…';
@@ -2538,9 +2546,11 @@ async function liveDetectLoop() {
 
       if (result.bbox || result.quad) {
         noCardStreak = 0;
+        cardStreak += 1;
         drawLiveShape(result, result.image_width, result.image_height);
       } else {
         noCardStreak += 1;
+        cardStreak = 0;
         clearBboxOverlay();
       }
     } catch (err) {
@@ -2620,6 +2630,7 @@ function resetBulkScan() {
   scanSession = [];
   awaitingNewCard = false;
   noCardStreak = 0;
+  cardStreak = 0;
   capturedGray = null;
   els.scanNextBtn.classList.add('hidden');
   renderScanSession();
@@ -2643,6 +2654,7 @@ async function addScannedCard(card, grayAtCapture) {
   scanSession.unshift({ n: ++scanSeq, cardId: row ? row.id : null, card, condition: card.condition, busy: false });
   awaitingNewCard = true;
   noCardStreak = 0;
+  cardStreak = 0;
   capturedGray = grayAtCapture ? Float32Array.from(grayAtCapture) : null;
   els.scanMeta.textContent = `Added ${card.name}`;
   els.scanHint.textContent = 'Added — show the next card';
