@@ -1,5 +1,6 @@
 // Expected values below were produced by CPython's difflib / re / str.lower, so these tests
 // pin the C++ port to the behavior the Python scanner had.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,38 @@ int main() {
         const auto many_prepared = prepare_close_match_candidates(many);
         for (const std::string w : {"card name number 12 aabbcc", "kard nam number 7 abc", "aabbccaabbcc"})
             CHECK(get_close_matches(w, many, many_prepared, 5, 0.6) == get_close_matches(w, many, 5, 0.6));
+    }
+
+    // ---- the early-out must not change the answer: compare with scoring every name and sorting (what difflib does)
+    {
+        auto reference = [](const std::string& word, const V& list, size_t n, double cutoff) {
+            std::vector<std::pair<double, std::string>> scored;
+            for (const auto& name : list) {
+                double r = sequence_ratio(name, word);  // the candidate is difflib's a, the word its b
+                if (r >= cutoff) scored.emplace_back(r, name);
+            }
+            std::sort(scored.begin(), scored.end(), [](const auto& l, const auto& r) { return l.first != r.first ? l.first > r.first : l.second > r.second; });
+            V out;
+            for (size_t i = 0; i < scored.size() && i < n; ++i) out.push_back(scored[i].second);
+            return out;
+        };
+        // many near-identical names, so scores tie and the string tie-break matters
+        V list;
+        const char* stems[] = {"lightning bolt", "lightning helix", "lightning strike", "light of hope", "bolt of lightning", "black lotus", "blacker lotus", "dark ritual", "dark magician", "dark confidant"};
+        for (const char* stem : stems)
+            for (int i = 0; i < 40; ++i) list.push_back(std::string(stem) + (i % 3 == 0 ? "" : " " + std::to_string(i % 7)));
+        list.push_back("\xC3\xBC" "bermut");
+        list.push_back("\xE7\xA8\xB2\xE5\xA6\xBB\xE3\x81\xAE\xE5\x89\xA3");
+        const auto prepared = prepare_close_match_candidates(list);
+        for (const std::string w : {"lightning bolt", "lightnin bolt", "blak lotus", "dark", "light", "dark magic", "zzz", "bolt", "lightning bolt 3", "\xC3\xBC" "bermut"})
+            for (double cutoff : {0.3, 0.55, 0.75})
+                for (size_t n : {size_t(1), size_t(2), size_t(5), size_t(50), size_t(500)}) {
+                    CloseMatchStats stats;
+                    const V got = get_close_matches(w, list, prepared, n, cutoff, &stats);
+                    CHECK(got == reference(w, list, n, cutoff));
+                    CHECK(stats.pruned <= stats.passed_bounds && stats.passed_bounds <= stats.candidates);
+                }
+        CHECK(get_close_matches("dark", list, prepared, 0, 0.3).empty());  // n = 0
     }
 
     // ---- exact-identifier patterns

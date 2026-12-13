@@ -55,8 +55,9 @@ CloseMatchCandidates prepare_close_match_candidates(const std::vector<std::strin
 // ratio() calls took, so a slow match can be told apart from a slow filter.
 struct CloseMatchStats {
     size_t candidates = 0;       // names looked at
-    size_t passed_bounds = 0;    // names that needed a full ratio()
-    double ratio_ms = 0;         // time spent in those ratio() calls
+    size_t passed_bounds = 0;    // names that got past the cheap bounds
+    size_t pruned = 0;           // of those, names skipped because they could not reach the best n found so far
+    double ratio_ms = 0;         // time spent in the ratio() calls that were made
 };
 std::vector<std::string> get_close_matches(const std::string& word, const std::vector<std::string>& possibilities,
                                            const CloseMatchCandidates& prepared, size_t n = 3, double cutoff = 0.6,

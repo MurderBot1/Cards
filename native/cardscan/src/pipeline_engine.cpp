@@ -248,6 +248,13 @@ void PipelineEngine::warm_up() {
     }
     t_timings = nullptr;
     log_(timings.summary("warm_up", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
+    // diagnostics: how SQLite runs the printings lookup that every scan makes (it costs ~80 ms on a phone, which an
+    // indexed lookup shouldn't)
+    try {
+        auto lease = lease_reader();
+        log_("printings query plan: " + (*lease).printings_plan("mtg", "Aerial Maneuver"));
+    } catch (const std::exception&) {
+    }
 }
 
 // ---------------------------------------------------------------------------

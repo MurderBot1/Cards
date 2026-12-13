@@ -65,6 +65,8 @@ public:
     std::optional<Card> by_vector_idx(std::int64_t vector_idx, const std::string& game);
     // Every printing of a name that has been embedded.
     std::vector<Printing> printings(const std::string& game, const std::string& name);
+    // Diagnostics: how SQLite will run the printings() query (EXPLAIN QUERY PLAN), one line per step.
+    std::string printings_plan(const std::string& game, const std::string& name);
     // (name, smallest uid) for each distinct name of `game`, ordered by name.
     std::vector<std::pair<std::string, std::string>> unique_names(const std::string& game);
     // Prefix matches first, then substring, across `game` (or all games if it isn't one).

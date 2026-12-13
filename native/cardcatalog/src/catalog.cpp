@@ -150,6 +150,18 @@ std::vector<Printing> Reader::printings(const std::string& game, const std::stri
     return out;
 }
 
+std::string Reader::printings_plan(const std::string& game, const std::string& name) {
+    Stmt s(db_, "EXPLAIN QUERY PLAN SELECT uid, vector_idx FROM cards WHERE game = ? AND name = ? AND vector_idx IS NOT NULL");
+    s.bind(1, game);
+    s.bind(2, name);
+    std::string out;
+    while (s.step()) {
+        if (!out.empty()) out += "; ";
+        out += s.text(3);  // the "detail" column
+    }
+    return out;
+}
+
 std::vector<std::pair<std::string, std::string>> Reader::unique_names(const std::string& game) {
     Stmt s(db_, "SELECT name, MIN(uid) FROM cards WHERE game = ? AND name IS NOT NULL GROUP BY name ORDER BY name");
     s.bind(1, game);

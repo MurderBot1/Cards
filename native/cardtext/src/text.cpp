@@ -330,27 +330,46 @@ std::vector<std::string> get_close_matches(const std::string& word, const std::v
                                            const CloseMatchCandidates& prepared, size_t n, double cutoff, CloseMatchStats* stats) {
     if (prepared.seqs.size() != possibilities.size()) return get_close_matches(word, possibilities, n, cutoff);
     Matcher matcher(decode_utf8(word));  // `word` is seq2, each candidate is seq1
-    std::vector<std::pair<double, const std::string*>> scored;
     CloseMatchStats local;
+    if (n == 0) {
+        if (stats) *stats = local;
+        return {};
+    }
+    // The n best so far, kept in final order: by score, then by string, both descending (heapq.nlargest on
+    // (score, string)). Once n are held, a name whose quick_ratio -- an upper bound on its ratio -- is strictly below
+    // the worst of them can never get in (its ratio can't even tie), so its full ratio() is skipped. The names that are
+    // kept, and their order, are exactly those of scoring everything and sorting.
+    using Scored = std::pair<double, const std::string*>;
+    const auto better = [](const Scored& l, const Scored& r) {
+        if (l.first != r.first) return l.first > r.first;
+        return *l.second > *r.second;
+    };
+    std::vector<Scored> best;
+    best.reserve(n + 1);
     for (size_t i = 0; i < possibilities.size(); ++i) {
         const Seq& a = prepared.seqs[i];
         ++local.candidates;
-        if (matcher.real_quick_ratio(a.size()) >= cutoff && matcher.quick_ratio(a) >= cutoff) {
-            ++local.passed_bounds;
-            const auto t0 = stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-            double r = matcher.ratio(a);
-            if (stats) local.ratio_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            if (r >= cutoff) scored.emplace_back(r, &possibilities[i]);
+        if (matcher.real_quick_ratio(a.size()) < cutoff) continue;
+        const double upper = matcher.quick_ratio(a);
+        if (upper < cutoff) continue;
+        ++local.passed_bounds;
+        if (best.size() == n && upper < best.back().first) {
+            ++local.pruned;
+            continue;
         }
+        const auto t0 = stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        const double r = matcher.ratio(a);
+        if (stats) local.ratio_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (r < cutoff) continue;
+        const Scored item(r, &possibilities[i]);
+        if (best.size() == n && !better(item, best.back())) continue;
+        best.insert(std::upper_bound(best.begin(), best.end(), item, better), item);
+        if (best.size() > n) best.pop_back();
     }
     if (stats) *stats = local;
-    // heapq.nlargest(n, [(score, x), ...]): by score, then by string, both descending
-    std::sort(scored.begin(), scored.end(), [](const auto& l, const auto& r) {
-        if (l.first != r.first) return l.first > r.first;
-        return *l.second > *r.second;
-    });
     std::vector<std::string> out;
-    for (size_t i = 0; i < scored.size() && i < n; ++i) out.push_back(*scored[i].second);
+    out.reserve(best.size());
+    for (const auto& b : best) out.push_back(*b.second);
     return out;
 }
 
