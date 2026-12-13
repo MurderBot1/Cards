@@ -545,7 +545,15 @@ jobs:
           BINDER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BINDER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           BINDER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease
+        # Maven Central rate-limits (HTTP 429) the download of the ONNX Runtime package from shared runner addresses, which
+        # failed whole builds and releases several times; the limit clears within a minute or two, so try again a few times.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            gradle assembleRelease && exit 0
+            echo "::warning::gradle assembleRelease failed (attempt ${attempt} of 5)"
+            [ "${attempt}" -lt 5 ] && sleep $((attempt * 60))
+          done
+          exit 1
 
       # The in-app updater and the website look for the asset by this name, so it keeps it although this is the release variant.
       - name: Name the APK
