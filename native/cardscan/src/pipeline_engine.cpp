@@ -497,6 +497,11 @@ constexpr float kMinArtScore = 0.35f;
 // Printings whose art scores differ by less than this are the same artwork (reprints); the printing the OCR read
 // from the card then wins instead of whichever reprint happens to come first.
 constexpr double kPrintingTie = 1e-3;
+// Printings of one card often share their artwork, so their art scores differ by a hair (different frames, scan quality)
+// and the art alone can't say which one is in the frame. Within this much of the best score, the printing whose
+// collector number was read off the card wins. (Chosen from the scores logged for real cards; far below the gap
+// between genuinely different artworks.)
+constexpr double kCollectorMargin = 0.03;
 
 // Top vector hit within the allowed game / candidate-name set.
 std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorIndex* index,
@@ -530,13 +535,24 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
     return std::nullopt;
 }
 
+// "02" and "2" are the same collector number.
+bool same_collector_number(const std::string& a, const std::string& b) {
+    auto strip = [](const std::string& s) {
+        size_t i = 0;
+        while (i + 1 < s.size() && s[i] == '0') ++i;
+        return s.substr(i);
+    };
+    return strip(a) == strip(b);
+}
+
 // Given a name we're confident about, use the art crop to pick which *printing* it is: art is far more
 // reliable than the tiny, easily-misread set-code/collector-number text. Returns nullopt if art-based
 // verification wasn't possible; callers keep what they already had.
 std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reader, VectorIndex* index,
                                                       const std::function<std::optional<std::vector<float>>(const std::string&)>& embed,
                                                       const std::string& game, const std::string& name, bool embedder_ready,
-                                                      const std::string& preferred_uid = "") {
+                                                      const std::string& preferred_uid = "",
+                                                      const std::string& collector_hint = "") {
     if (!index || index->ntotal() == 0) return std::nullopt;
     Stage stage("printings");
     std::vector<cardcatalog::Printing> printings;
@@ -581,6 +597,30 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
     }
     if (!best) return std::nullopt;
     if (preferred && best_score - preferred_score < kPrintingTie) best = preferred;
+    // DIAGNOSTIC (temporary): the art score of every printing, to pick kCollectorMargin from real cards
+    if (t_timings && printings.size() > 1)
+        for (const auto& p : printings) {
+            std::vector<float> v = index->reconstruct(p.vector_idx);
+            double score = 0;
+            for (size_t i = 0; i < v.size() && i < query->size(); ++i) score += static_cast<double>((*query)[i]) * v[i];
+            t_timings->add(("pr_" + p.set_code + "_" + p.collector_number + (collector_hint.empty() ? "" : "_hint" + collector_hint)).c_str(), score * 1000.0);
+        }
+    if (!preferred && !collector_hint.empty()) {
+        // no set code was read, but a collector number was: among the printings the art can't tell apart from the best,
+        // take the one with that number (highest art score first)
+        const cardcatalog::Printing* pick = nullptr;
+        double pick_score = -2.0;
+        for (const auto& p : printings) {
+            std::vector<float> v = index->reconstruct(p.vector_idx);
+            double score = 0;
+            for (size_t i = 0; i < v.size() && i < query->size(); ++i) score += static_cast<double>((*query)[i]) * v[i];
+            if (best_score - score < kCollectorMargin && same_collector_number(p.collector_number, collector_hint) && score > pick_score) {
+                pick = &p;
+                pick_score = score;
+            }
+        }
+        if (pick) best = pick;
+    }
     Stage uid("printings_uid");
     return reader.by_uid(best->uid);
 }
@@ -616,12 +656,13 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     else games_to_try.assign(kGames.begin(), kGames.end());
 
     std::optional<json> result;
-    std::string matched_game, matched_name, matched_uid;  // set once a (game, name) is resolved, to verify against art
+    std::string ocr_collector;  // the collector number read off the card (mtg), if any
+    std::string matched_game, matched_name;  // set once a (game, name) is resolved, to verify against art
+    std::string identified_uid;  // set only when the set code and number were actually read off the card (exact path)
     auto accept = [&](const cardcatalog::Card& c) {
         result = to_api_card(c);
         matched_game = c.game;
         matched_name = c.name;
-        matched_uid = c.uid;
     };
 
     // The art embedding is only needed to tell printings of one name apart (or as the last-resort art search), so it is
@@ -640,8 +681,9 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     for (const auto& game : games_to_try) {
         std::optional<cardcatalog::Card> card;
         if (game == "mtg") {
-            if (auto m = cardtext::parse_mtg_primary(ocr_text(crop(warped, kMtgPrimary))))
-                card = reader.lookup("mtg", m->set_code, m->collector_number);
+            const std::string primary_text = ocr_text(crop(warped, kMtgPrimary));
+            ocr_collector = cardtext::parse_collector_number(primary_text);  // old frames: "2/249", no set code
+            if (auto m = cardtext::parse_mtg_primary(primary_text)) card = reader.lookup("mtg", m->set_code, m->collector_number);
         } else if (game == "pokemon") {
             if (auto m = cardtext::parse_pokemon_modern(ocr_text(crop(warped, kPokemonModern))))
                 card = reader.lookup("pokemon", m->set_code, m->collector_number);
@@ -656,6 +698,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
         }
         if (card) {
             accept(*card);
+            identified_uid = card->uid;
             break;
         }
     }
@@ -691,7 +734,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     // which printing it is against every known printing of that name. OCR of the set-code/collector-number
     // text is small and easy to misread, and a misread can still land on a real (wrong) row.
     if (!matched_name.empty()) {
-        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name, embedder() != nullptr, matched_uid)) result = to_api_card(*art_row);
+        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name, embedder() != nullptr, identified_uid, ocr_collector)) result = to_api_card(*art_row);
     }
 
     // the detector's box, in the original frame's pixel space, attached whether or not a card matched, so a

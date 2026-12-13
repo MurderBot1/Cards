@@ -64,6 +64,10 @@ std::vector<std::string> get_close_matches(const std::string& word, const std::v
                                            CloseMatchStats* stats = nullptr);
 
 // ---- exact-identifier patterns (applied to OCR text) ---------------------------------
+// The collector number from a card's bottom-left text, for old frames that print "2/249" but no set code: the part
+// before the slash, without leading zeros ("" if there is no "n/total" with n <= total, e.g. a "(c) 2013" alone).
+std::string parse_collector_number(const std::string& ocr_text);
+
 struct SetAndNumber {
     std::string set_code;
     std::string collector_number;  // the part before any "/total"

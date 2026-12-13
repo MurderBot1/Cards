@@ -131,6 +131,16 @@ int main() {
         CHECK(get_close_matches("dark", list, prepared, 0, 0.3).empty());  // n = 0
     }
 
+    // ---- collector number on old frames (no set code printed)
+    CHECK_EQ(parse_collector_number("Kev Walker TM & (c) 2013 Wizards of the Coast 2/249"), std::string("2"));
+    CHECK_EQ(parse_collector_number("146/249 R"), std::string("146"));
+    CHECK_EQ(parse_collector_number("012 / 249"), std::string("12"));    // spaces around the slash, leading zero
+    CHECK_EQ(parse_collector_number("(c) 2013 Wizards of the Coast"), std::string(""));  // a year is not a number/total
+    CHECK_EQ(parse_collector_number("250/249"), std::string(""));        // can't be above the set size
+    CHECK_EQ(parse_collector_number("x 12345/249"), std::string(""));    // too many digits to be a collector number
+    CHECK_EQ(parse_collector_number("note 7/3 then 5/249"), std::string("5"));  // the first plausible one
+    CHECK_EQ(parse_collector_number(""), std::string(""));
+
     // ---- exact-identifier patterns
     {
         auto m = parse_mtg_primary("m10 146/249 R");

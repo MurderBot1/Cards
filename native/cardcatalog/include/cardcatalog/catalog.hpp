@@ -42,6 +42,8 @@ struct CardInput {
 struct Printing {
     std::string uid;
     std::int64_t vector_idx;
+    std::string set_code;
+    std::string collector_number;
 };
 
 bool exists(const std::filesystem::path& db_path);

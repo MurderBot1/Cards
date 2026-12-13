@@ -145,16 +145,16 @@ std::optional<Card> Reader::by_vector_idx(std::int64_t vector_idx, const std::st
 // (which it otherwise prefers, and which walks every card that has a vector -- ~80 ms on a phone) so the (game, name)
 // index finds the handful of printings directly. Same rows either way.
 std::vector<Printing> Reader::printings(const std::string& game, const std::string& name) {
-    Stmt s(db_, "SELECT uid, vector_idx FROM cards WHERE game = ? AND name = ? AND +vector_idx IS NOT NULL");
+    Stmt s(db_, "SELECT uid, vector_idx, set_code, collector_number FROM cards WHERE game = ? AND name = ? AND +vector_idx IS NOT NULL");
     s.bind(1, game);
     s.bind(2, name);
     std::vector<Printing> out;
-    while (s.step()) out.push_back({s.text(0), *s.integer(1)});
+    while (s.step()) out.push_back({s.text(0), *s.integer(1), s.text(2), s.text(3)});
     return out;
 }
 
 std::string Reader::printings_plan(const std::string& game, const std::string& name) {
-    Stmt s(db_, "EXPLAIN QUERY PLAN SELECT uid, vector_idx FROM cards WHERE game = ? AND name = ? AND +vector_idx IS NOT NULL");
+    Stmt s(db_, "EXPLAIN QUERY PLAN SELECT uid, vector_idx, set_code, collector_number FROM cards WHERE game = ? AND name = ? AND +vector_idx IS NOT NULL");
     s.bind(1, game);
     s.bind(2, name);
     std::string out;

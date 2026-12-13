@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cstdint>
 #include <regex>
+#include <string>
 #include <unordered_map>
 
 namespace cardtext {
@@ -393,6 +395,17 @@ std::string upper_ascii(std::string s) {
 std::string before_slash(const std::string& s) { return s.substr(0, s.find('/')); }
 
 }  // namespace
+
+std::string parse_collector_number(const std::string& ocr_text) {
+    // 1-4 digits, a slash (OCR sometimes puts spaces around it), 1-4 digits
+    static const std::regex re("(?:^|[^0-9])(\\d{1,4})\\s*/\\s*(\\d{1,4})(?:$|[^0-9])");
+    for (auto it = std::sregex_iterator(ocr_text.begin(), ocr_text.end(), re); it != std::sregex_iterator(); ++it) {
+        const long n = std::strtol((*it)[1].str().c_str(), nullptr, 10);
+        const long total = std::strtol((*it)[2].str().c_str(), nullptr, 10);
+        if (n >= 1 && n <= total) return std::to_string(n);
+    }
+    return "";
+}
 
 std::optional<SetAndNumber> parse_mtg_primary(const std::string& ocr_text) {
     // ([A-Z0-9]{3,5})\s*·?\s*(\d{1,4}/\d{1,4})   ("·" is U+00B7)
