@@ -160,7 +160,7 @@ platform. A push to `main` also publishes the results to a GitHub release (see b
 (`native/binder_android`), loaded over JNI by `NativeBackend.kt`. ONNX Runtime comes from its official AAR.
 
 ```
-cd android && gradle assembleDebug        # or open android/ in Android Studio
+cd android && gradle assembleRelease      # the shipped variant (optimized native code); assembleDebug also works. Or open android/ in Android Studio
 ```
 
 Needs the Android SDK (AGP downloads the NDK and CMake 3.22 it asks for), JDK 17, and builds `arm64-v8a` and `x86_64`. The

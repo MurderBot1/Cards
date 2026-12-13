@@ -2225,8 +2225,26 @@ let noCardStreak = 0;                // updated by the live detect loop
 let capturedGray = null;             // the downscaled frame the last card was captured from
 let latestGray = null;               // the most recent analyzed frame
 
+// The backend loads its scanner models in the background after launch (about 20 s on a phone); a scan started
+// before that is done would just sit there. /api/setup says when it is (`warming`), and until then the scan
+// screen says so and holds off capturing.
+let scannerWarming = false;
+let warmingTimer = null;
+async function watchScannerWarmup() {
+  clearTimeout(warmingTimer);
+  try {
+    const res = await fetch('/api/setup', { cache: 'no-store' });
+    const status = res.ok ? await res.json() : {};
+    scannerWarming = !!status.warming;
+  } catch (e) {
+    scannerWarming = false;
+  }
+  if (scannerWarming && !els.scanModal.classList.contains('hidden')) warmingTimer = setTimeout(watchScannerWarmup, 1000);
+}
+
 async function openScanModal() {
   els.scanModal.classList.remove('hidden');
+  watchScannerWarmup();
   els.scanHint.textContent = 'Hold the card steady in view';
   els.scanMeta.textContent = '';
   clearBboxOverlay();
@@ -2358,6 +2376,11 @@ function checkFrameForAutoCapture() {
   const brightnessOk = score.brightness > AUTO_BRIGHTNESS_MIN && score.brightness < AUTO_BRIGHTNESS_MAX;
   const sharpOk = score.sharpness >= threshold;
 
+  if (scannerWarming) {
+    autoGoodStreak = 0;
+    els.scanHint.textContent = 'Warming up the scanner…';
+    return;
+  }
   if (sharpOk && brightnessOk) {
     autoGoodStreak++;
     els.scanHint.textContent = autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES ? 'Got it — capturing…' : 'Good shot — hold still…';
@@ -2484,6 +2507,7 @@ function drawLiveShape(detection, imageWidth, imageHeight) {
 // -----------------------------------------------------------------
 let liveDetectRunning = false;
 let liveDetectAbort = null;
+let scanInFlight = false; // /api/scan is running: the outline loop waits (keeping the last outline up) so the two don't fight over the CPU
 
 function captureFrameBlob(video) {
   if (!video.srcObject || video.readyState < 2 || !video.videoWidth) return Promise.resolve(null);
@@ -2496,6 +2520,10 @@ function captureFrameBlob(video) {
 
 async function liveDetectLoop() {
   while (liveDetectRunning) {
+    if (scanInFlight) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      continue;
+    }
     const blob = await captureFrameBlob(els.scanVideo);
     if (!blob) {
       await new Promise((resolve) => setTimeout(resolve, 80));
@@ -2558,7 +2586,17 @@ async function performCapture() {
   }
 
   try {
-    const { bbox, image_width, image_height, ...result } = await api.scanCard(blob, selectedScanGame);
+    scanInFlight = true;
+    let scanned;
+    try {
+      scanned = await api.scanCard(blob, selectedScanGame);
+    } finally {
+      scanInFlight = false;
+    }
+    const { bbox, image_width, image_height, ...result } = scanned;
+    // say so right away: saving the card (and its prices) takes a moment of its own
+    els.scanHint.textContent = 'Adding…';
+    els.scanMeta.textContent = result.name ? `Found ${result.name}` : 'Found it';
 
     // added as Near Mint straight away; the session list below the camera is where it can be corrected
     const card = { ...result, game: selectedScanGame, condition: newCondition() };

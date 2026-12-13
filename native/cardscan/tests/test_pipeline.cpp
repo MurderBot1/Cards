@@ -5,6 +5,10 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <iterator>
+#include <thread>
+#include <chrono>
+#include <fstream>
 #include <cmath>
 #include <cstdlib>
 #include <map>
@@ -285,6 +289,46 @@ int main() {
         CHECK_EQ(uid_of(ej.identify(flat_frame(), "mtg").card), std::string("mtg-5"));
     }
 
+    // ===== the name table kept in a file next to the catalog (built once, loaded on later launches) =====
+    {
+        // the same scans, answered three ways: building the table (no file yet), loading the file it left, and with the file damaged
+        auto run_all = [&](const fs::path& db) {
+            std::vector<std::string> out;
+            for (const char* title : {"L1ghtning B0lt", "UBERMUT!", "稲妻の剣", "Lightning", "zzzz nothing", "black lotus"}) {
+                State s;
+                s.ocr[kMtgTitle] = title;
+                with_full_index(s);
+                s.embed[kMtgArt] = unit(1);
+                auto e = make(s, db);
+                e.warm_up();
+                auto r = e.identify(flat_frame(), "mtg");
+                out.push_back(r.card ? r.card->dump() : std::string("none"));
+            }
+            return out;
+        };
+        const fs::path db = tmp.path() / "cache-test" / "cards.sqlite3";
+        fs::create_directories(db.parent_path());
+        fs::copy_file(catalog, db, fs::copy_options::overwrite_existing);
+        const fs::path table = db.parent_path() / "name-table-mtg.bin";
+        CHECK(!fs::exists(table));
+        auto built = run_all(db);
+        CHECK(fs::exists(table));  // warm_up() left it for the next launch
+        auto loaded = run_all(db);
+        CHECK(loaded == built);
+        { std::ofstream(table, std::ios::binary | std::ios::trunc) << "garbage"; }
+        auto damaged = run_all(db);
+        CHECK(damaged == built);
+        CHECK(fs::file_size(table) > 20);  // ...and it was rewritten
+        { std::ofstream f(table, std::ios::binary | std::ios::app); f << "x"; }  // trailing junk after the end marker is harmless, a cut-short file is not
+        auto cut = fs::file_size(table) - 20;
+        fs::resize_file(table, cut);
+        CHECK(run_all(db) == built);
+        // a different catalog under the same name is not served from the old table
+        build_catalog(db);  // rebuilt in place: new size/time
+        { std::ofstream(db, std::ios::binary | std::ios::app) << std::string(4096, ' '); }
+        CHECK(run_all(db) == built);
+    }
+
     // ===== art-vector fallback (title too weak to accept, but names are candidates) =====
     {
         // "Lightning" vs "lightning bolt" = 0.78 -> a candidate but under the 80 threshold
@@ -510,6 +554,43 @@ int main() {
             CHECK_EQ(scores[0], 1.0f);
             CHECK(loaded->reconstruct(3) == unit(3));
         }
+        // checked once on the device: unit rows are used as published (nothing extra is written but the note of the check)
+        CHECK(fs::exists(tmp.path() / "card-vectors.check") && !fs::exists(tmp.path() / "card-vectors.normalized.cvi"));
+
+        // rows that are NOT unit length are normalized into a separate copy; the published file is never touched
+        {
+            auto slurp = [](const fs::path& f) { std::ifstream i(f, std::ios::binary); return std::string(std::istreambuf_iterator<char>(i), {}); };
+            fs::path dir = tmp.path() / "unnormalized";
+            fs::create_directories(dir);
+            cardvec::FlatIndexIP raw(kDim);
+            for (int i = 0; i < 4; ++i) {
+                auto v = unit(i);
+                for (auto& x : v) x *= 3.0f;  // length 3
+                raw.add(v.data(), 1);
+            }
+            fs::path rawfile = dir / "card-vectors.cvi";
+            raw.save(rawfile.string());
+            const std::string before = slurp(rawfile);
+            auto first = load_cardvec_index(rawfile);
+            CHECK(first != nullptr && first->reconstruct(2) == unit(2));  // served normalized
+            CHECK(fs::exists(dir / "card-vectors.normalized.cvi"));
+            CHECK(slurp(rawfile) == before);  // the original is byte for byte what it was
+            auto second = load_cardvec_index(rawfile);  // later launch: from the copy, without checking again
+            CHECK(second != nullptr && second->reconstruct(1) == unit(1));
+            CHECK(slurp(rawfile) == before);
+            // a damaged copy is made again
+            { std::ofstream(dir / "card-vectors.normalized.cvi", std::ios::binary | std::ios::trunc) << "x"; }
+            auto third = load_cardvec_index(rawfile);
+            CHECK(third != nullptr && third->reconstruct(0) == unit(0));
+            // the file replaced by a newer one (the weekly update) that is fine as it is: checked again, the old copy goes
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            built.save(rawfile.string());
+            fs::last_write_time(rawfile, fs::last_write_time(rawfile) + std::chrono::seconds(5));
+            auto fourth = load_cardvec_index(rawfile);
+            CHECK(fourth != nullptr && fourth->reconstruct(3) == unit(3));
+            CHECK(!fs::exists(dir / "card-vectors.normalized.cvi"));
+        }
+
         DataDirModelSource src(tmp.path());
         CHECK(src.load_index() != nullptr);
         CHECK(src.load_ocr() == nullptr && src.load_embedder() == nullptr && !src.load_detector().has_value());

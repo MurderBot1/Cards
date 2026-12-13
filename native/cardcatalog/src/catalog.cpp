@@ -101,6 +101,9 @@ Reader::Reader(const fs::path& db_path) {
         throw Error("could not open catalog " + db_path.string() + ": " + msg);
     }
     sqlite3_busy_timeout(db_, kBusyTimeoutMs);
+    // Read-only speed-ups that don't change what a query returns: map up to 256 MB of the file and keep ~8 MB of pages,
+    // so repeated lookups on a big catalog stop going back to storage. (Failures, e.g. a build without mmap, are fine.)
+    sqlite3_exec(db_, "PRAGMA mmap_size=268435456; PRAGMA cache_size=-8192;", nullptr, nullptr, nullptr);
 }
 
 Reader::~Reader() { sqlite3_close(db_); }

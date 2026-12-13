@@ -134,6 +134,7 @@ void App::warm_up_in_background() {
             setup->set_task("Downloading assets", name + " (" + std::to_string(number) + " of " + std::to_string(total) + ")", part);
         };
         download.on_size = [setup](unsigned long long bytes) { setup->set_total(bytes); };
+        setup->set_warming(true);
         std::thread([engine, options, setup, data_dir, download, needed, make_transport] {
             if (needed) {
                 carddownload::Result result;
@@ -150,10 +151,16 @@ void App::warm_up_in_background() {
                 else setup->fail(result.error);
             }
             engine->warm_up();
+            setup->set_warming(false);
         }).detach();
         return;
     }
-    std::thread([engine] { engine->warm_up(); }).detach();
+    auto setup = impl_->setup;
+    setup->set_warming(true);
+    std::thread([engine, setup] {
+        engine->warm_up();
+        setup->set_warming(false);
+    }).detach();
 }
 
 void App::announce_pending_download(const std::string& message) {
