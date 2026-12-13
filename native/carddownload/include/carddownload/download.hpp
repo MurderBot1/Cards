@@ -1,4 +1,4 @@
-// carddownload — fetches the prebuilt card catalog (cards.sqlite3) and vector index (card-vectors.cvi) that the
+// carddownload — fetches the prebuilt card catalog (cards.sqlite3), vector index (card-vectors.cvi) and scanner models that the
 // release doesn't bundle, into the app's data directory, the first time they're missing. Files that already exist
 // are never touched, so a catalog the user built themselves (binder-catalog) or bundled with the app stays.
 #pragma once
@@ -17,7 +17,8 @@ inline constexpr const char* kDefaultBaseUrl = "https://github.com/MurderBot1/Ca
 
 struct Options {
     std::string base_url = kDefaultBaseUrl;  // must end in '/'
-    std::vector<std::string> files = {"cards.sqlite3", "card-vectors.cvi"};
+    // The catalog first (a user can search with it alone), then the scanner models: the art embedder and the three OCR files.
+    std::vector<std::string> files = {"cards.sqlite3", "card-vectors.cvi", "dinov2_vits14.onnx", "ocr_det.onnx", "ocr_rec.onnx", "ocr_dict.txt"};
     int timeout_seconds = 60;  // connecting / stalled transfer, not the total time
     // Called just before each file starts: its name, which download this is (1-based) and how many there are.
     std::function<void(const std::string& name, size_t number, size_t total)> on_file;

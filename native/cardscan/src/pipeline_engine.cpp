@@ -1,4 +1,5 @@
 #include "cardscan/pipeline_engine.hpp"
+#include "cardscan/model_source.hpp"
 
 #include <algorithm>
 #include <array>
@@ -65,6 +66,10 @@ void PipelineEngine::reload_data() {
     index_tried_ = false;
     index_.reset();
     name_cache_.clear();
+    // models that were missing when first asked for may have just been downloaded: ask again (loaded ones stay)
+    if (!detector_) detector_tried_ = false;
+    if (!ocr_) ocr_tried_ = false;
+    if (!embedder_) embedder_tried_ = false;
 }
 
 bool PipelineEngine::is_ready() const { return cardcatalog::exists(catalog_path_); }
@@ -78,6 +83,7 @@ LoadedDetector* PipelineEngine::detector() {
         detector_tried_ = true;
         try {
             detector_ = models_->load_detector();
+            if (!detector_) log_("no trained card detector (" + std::string(kDetectorModelFile) + "), using contour detection");
         } catch (const std::exception& e) {
             log_(std::string("could not load the card detector (") + e.what() + "); falling back to contour detection");
         }
@@ -91,6 +97,7 @@ Ocr* PipelineEngine::ocr() {
         ocr_tried_ = true;
         try {
             ocr_ = models_->load_ocr();
+            if (!ocr_) log_(std::string("OCR models (") + kOcrDetModelFile + ", " + kOcrRecModelFile + ", " + kOcrDictFile + ") missing or not supported by this build, skipping text recognition");
         } catch (const std::exception& e) {
             log_(std::string("could not load the OCR pipeline (") + e.what() + ")");
         }
@@ -104,6 +111,7 @@ Embedder* PipelineEngine::embedder() {
         embedder_tried_ = true;
         try {
             embedder_ = models_->load_embedder();
+            if (!embedder_) log_(std::string("art embedder model ") + kEmbedderModelFile + " missing or not supported by this build, skipping art matching");
         } catch (const std::exception& e) {
             log_(std::string("could not load the art embedder (") + e.what() + ")");
         }
@@ -433,6 +441,8 @@ Result PipelineEngine::scan(const std::string& image_bytes, const std::string& g
         return {503, {{"error", "The card catalog hasn't been built yet — run the catalog builder (cardcatalog) first."}}};
 
     Identified id = identify(*img, game_hint);
+    if (!id.card && !ocr() && !embedder())
+        return {503, {{"error", "The scanner models aren't installed yet. They download with the card catalog: open the app on Wi-Fi and wait for setup to finish."}}};
     if (!id.card) {
         json resp = {{"error", "Couldn't confidently identify that card — try a clearer, well-lit photo"}};
         if (id.bbox_info) resp.update(*id.bbox_info);
