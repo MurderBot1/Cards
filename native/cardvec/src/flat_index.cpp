@@ -286,6 +286,7 @@ void FlatIndexIP::write_normalized_copy(const std::string& src, const std::strin
         }
         ok = true;
     }
+    std::remove(dst.c_str());  // Windows' rename() refuses to replace an existing file
     if (!ok || std::rename(tmp.c_str(), dst.c_str()) != 0) {
         std::remove(tmp.c_str());
         throw std::runtime_error("cardvec: could not write '" + dst + "'");
