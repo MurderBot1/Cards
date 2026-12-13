@@ -595,6 +595,31 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
         matched_name = c.name;
     };
 
+    // The art embedding does not depend on anything the text path finds, and most scans need it at the end (to pick
+    // the printing), so when there is exactly one game to try it starts right away on another thread, before any of the
+    // OCR, and runs alongside all of it (it used to start after the first OCR pass, leaving the scan waiting on it).
+    // Each game is embedded at most once per scan (the result is the same vector every time it is asked for).
+    using Embedding = std::optional<std::vector<float>>;
+    std::map<std::string, Embedding> embedded;
+    std::string prefetch_game;
+    std::future<Embedding> prefetch;
+    if (games_to_try.size() == 1 && embedder() && index() && index()->ntotal() > 0) {
+        prefetch_game = games_to_try[0];
+        Timings* timings = t_timings;
+        prefetch = std::async(std::launch::async, [this, &warped, game = prefetch_game, timings] {
+            t_timings = timings;
+            auto v = embed_art(warped, game);
+            t_timings = nullptr;
+            return v;
+        });
+    }
+    auto embed = [&](const std::string& game) -> Embedding {
+        auto it = embedded.find(game);
+        if (it != embedded.end()) return it->second;
+        Embedding v = (prefetch.valid() && game == prefetch_game) ? prefetch.get() : embed_art(warped, game);
+        return embedded.emplace(game, std::move(v)).first->second;
+    };
+
     // --- exact-identifier OCR path, per game
     for (const auto& game : games_to_try) {
         std::optional<cardcatalog::Card> card;
@@ -618,30 +643,6 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
             break;
         }
     }
-
-    // The art embedding does not depend on anything the text path finds, and most scans need it at the end (to pick
-    // the printing), so when there is exactly one game to try it starts now on another thread while the OCR runs.
-    // Each game is embedded at most once per scan (the result is the same vector every time it is asked for).
-    using Embedding = std::optional<std::vector<float>>;
-    std::map<std::string, Embedding> embedded;
-    std::string prefetch_game;
-    std::future<Embedding> prefetch;
-    if (games_to_try.size() == 1 && embedder() && index() && index()->ntotal() > 0) {
-        prefetch_game = games_to_try[0];
-        Timings* timings = t_timings;
-        prefetch = std::async(std::launch::async, [this, &warped, game = prefetch_game, timings] {
-            t_timings = timings;
-            auto v = embed_art(warped, game);
-            t_timings = nullptr;
-            return v;
-        });
-    }
-    auto embed = [&](const std::string& game) -> Embedding {
-        auto it = embedded.find(game);
-        if (it != embedded.end()) return it->second;
-        Embedding v = (prefetch.valid() && game == prefetch_game) ? prefetch.get() : embed_art(warped, game);
-        return embedded.emplace(game, std::move(v)).first->second;
-    };
 
     // --- fuzzy title-OCR fallback, then the art-vector fallback
     if (!result) {
