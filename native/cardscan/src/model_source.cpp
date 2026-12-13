@@ -37,7 +37,7 @@ std::string stamp_of(const std::filesystem::path& path) {
     auto mtime = std::filesystem::last_write_time(path, ec);
     if (ec) return "";
     std::ostringstream o;
-    o << size << ' ' << mtime.time_since_epoch().count();
+    o << size << ' ' << static_cast<long long>(mtime.time_since_epoch().count());
     return o.str();
 }
 }  // namespace
