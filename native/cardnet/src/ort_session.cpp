@@ -69,6 +69,10 @@ OrtSession::OrtSession(const std::string& model_path, int num_threads) : impl_(n
         const int threads = num_threads > 0 ? num_threads : tuning("ort_threads", 0);
         if (threads > 0) options.SetIntraOpNumThreads(threads);
         if (tuning("ort_spin", 1) == 0) options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+        // memory planning: ONNX Runtime plans buffers per input shape and remembers the plan; the OCR models see a
+        // different width on nearly every call, so that bookkeeping may cost more than it saves (to be measured)
+        if (tuning("ort_mempattern", 1) == 0) options.DisableMemPattern();
+        if (tuning("ort_arena", 1) == 0) options.DisableCpuMemArena();
         options.SetGraphOptimizationLevel(ORT_ENABLE_ALL);
 
 #ifdef _WIN32
