@@ -23,7 +23,7 @@ struct OcrLine {
 struct OcrTiming {
     double det_ms = 0;   // text detector model
     double post_ms = 0;  // turning its output into boxes
-    double rec_ms = 0;   // wall time to read every box (the boxes are read in parallel)
+    double rec_ms = 0;   // reading every box (the recognizer model, once per box)
     int boxes = 0;       // text boxes found
     int lines = 0;       // boxes that produced text
 };

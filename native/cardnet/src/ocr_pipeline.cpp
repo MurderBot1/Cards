@@ -5,13 +5,10 @@
 #include "cardnet/geometry.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
-#include <exception>
 #include <optional>
 #include <stdexcept>
-#include <thread>
 
 namespace cardnet {
 
@@ -146,9 +143,7 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
         float avg_y, avg_x;
     };
 
-    // Reads one text box: crop it out, run the recognizer, decode. Boxes don't depend on each other, so they are read
-    // in parallel below; each box's result is stored at its own index, so the lines come out in the same order (and go
-    // through the same sort) as when they were read one after another.
+    // Reads one text box: crop it out, run the recognizer, decode.
     auto read_box = [&](const auto& box) -> std::optional<Line> {
         // Map the quad from the detector's resized coordinate space back
         // to the original image's own pixel space.
@@ -210,32 +205,7 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
 
     std::vector<std::optional<Line>> read(boxes.size());
     t0 = Clock::now();
-    const std::size_t workers = std::min<std::size_t>(boxes.size(), static_cast<std::size_t>(std::max(1, tuning("ocr_workers", 4))));
-    if (workers <= 1) {
-        for (std::size_t i = 0; i < boxes.size(); ++i) read[i] = read_box(boxes[i]);
-    } else {
-        std::atomic<std::size_t> next{0};
-        std::vector<std::exception_ptr> errors(workers);
-        auto work = [&](std::size_t id) {
-            try {
-                for (std::size_t i = next++; i < boxes.size(); i = next++) read[i] = read_box(boxes[i]);
-            } catch (...) {
-                errors[id] = std::current_exception();
-            }
-        };
-        std::vector<std::thread> pool;
-        for (std::size_t id = 1; id < workers; ++id) {
-            try {
-                pool.emplace_back(work, id);
-            } catch (const std::exception&) {
-                break;  // no more threads available: the ones running (and this one) read the rest
-            }
-        }
-        work(0);
-        for (auto& t : pool) t.join();
-        for (auto& e : errors)
-            if (e) std::rethrow_exception(e);
-    }
+    for (std::size_t i = 0; i < boxes.size(); ++i) read[i] = read_box(boxes[i]);
     timing.rec_ms = ms_since(t0);
 
     std::vector<Line> lines;
