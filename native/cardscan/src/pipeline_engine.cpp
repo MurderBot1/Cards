@@ -3,8 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <future>
 #include <set>
+#include <sstream>
 
 #include "cardcatalog/catalog.hpp"
 #include "cardtext/text.hpp"
@@ -24,6 +29,49 @@ constexpr double kFuzzyMatchThreshold = 80;
 // reach the art fallback's candidate set.
 constexpr double kFuzzyCandidateCutoff = 0.55;
 constexpr int kVectorTopK = 8;
+
+// Per-stage timing of one scan/detect request, logged as a single line ("timing scan: decode=12ms ..."), so a slow
+// phone can be diagnosed from the log (which also goes to logcat on Android). Thread-safe: the art embedding may run
+// on its own thread. A null Timings (identify() called directly) costs nothing.
+class Timings {
+public:
+    void add(const char* stage, double ms) {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto& e : entries_)
+            if (e.name == stage) { e.ms += ms; ++e.calls; return; }
+        entries_.push_back({stage, ms, 1});
+    }
+    std::string summary(const char* what, double total_ms) const {
+        std::lock_guard<std::mutex> l(m_);
+        std::ostringstream o;
+        o << "timing " << what << ":";
+        for (const auto& e : entries_) {
+            o << ' ' << e.name << '=' << static_cast<long>(e.ms + 0.5) << "ms";
+            if (e.calls > 1) o << 'x' << e.calls;
+        }
+        o << " total=" << static_cast<long>(total_ms + 0.5) << "ms";
+        return o.str();
+    }
+
+private:
+    struct Entry { std::string name; double ms; int calls; };
+    mutable std::mutex m_;
+    std::vector<Entry> entries_;
+};
+thread_local Timings* t_timings = nullptr;  // the request being timed on this thread
+
+class Stage {
+public:
+    explicit Stage(const char* name, Timings* t = t_timings) : name_(name), t_(t), start_(std::chrono::steady_clock::now()) {}
+    ~Stage() {
+        if (t_) t_->add(name_, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count());
+    }
+
+private:
+    const char* name_;
+    Timings* t_;
+    std::chrono::steady_clock::time_point start_;
+};
 
 constexpr std::array<const char*, 3> kGames = {"mtg", "pokemon", "yugioh"};
 
@@ -61,7 +109,47 @@ PipelineEngine::PipelineEngine(std::filesystem::path catalog_path, std::unique_p
     if (!log_) log_ = [](const std::string&) {};
 }
 
+PipelineEngine::~PipelineEngine() = default;
+
+class PipelineEngine::ReaderLease {
+public:
+    ReaderLease(PipelineEngine* owner, std::unique_ptr<cardcatalog::Reader> reader, unsigned generation)
+        : owner_(owner), reader_(std::move(reader)), generation_(generation) {}
+    ReaderLease(ReaderLease&&) = default;
+    ~ReaderLease() {
+        if (!reader_) return;
+        std::lock_guard<std::mutex> l(owner_->pool_mu_);
+        if (generation_ == owner_->pool_generation_ && owner_->reader_pool_.size() < 4) owner_->reader_pool_.push_back(std::move(reader_));
+    }
+    cardcatalog::Reader& operator*() { return *reader_; }
+
+private:
+    PipelineEngine* owner_;
+    std::unique_ptr<cardcatalog::Reader> reader_;
+    unsigned generation_;
+};
+
+PipelineEngine::ReaderLease PipelineEngine::lease_reader() {
+    unsigned generation;
+    {
+        std::lock_guard<std::mutex> l(pool_mu_);
+        generation = pool_generation_;
+        if (!reader_pool_.empty()) {
+            auto r = std::move(reader_pool_.back());
+            reader_pool_.pop_back();
+            return ReaderLease(this, std::move(r), generation);
+        }
+    }
+    Stage open("sqlite_open");
+    return ReaderLease(this, std::make_unique<cardcatalog::Reader>(catalog_path_), generation);  // throws if it can't be opened
+}
+
 void PipelineEngine::reload_data() {
+    {
+        std::lock_guard<std::mutex> l(pool_mu_);
+        reader_pool_.clear();
+        ++pool_generation_;
+    }
     std::lock_guard<std::mutex> lock(mu_);
     index_tried_ = false;
     index_.reset();
@@ -134,10 +222,32 @@ VectorIndex* PipelineEngine::index() {
 
 void PipelineEngine::warm_up() {
     if (!is_ready()) return;
-    detector();
-    ocr();
-    index();
-    embedder();
+    const auto start = std::chrono::steady_clock::now();
+    Timings timings;
+    t_timings = &timings;
+    {
+        Stage s("detector");
+        detector();
+    }
+    {
+        Stage s("ocr");
+        ocr();
+    }
+    {
+        Stage s("index");
+        index();
+    }
+    {
+        Stage s("embedder");
+        embedder();
+    }
+    // the name tables too (built once and kept in a file after that), so the first scan doesn't pay for them
+    {
+        Stage s("names");
+        for (const auto& game : kGames) names_for(game);
+    }
+    t_timings = nullptr;
+    log_(timings.summary("warm_up", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
 }
 
 // ---------------------------------------------------------------------------
@@ -145,6 +255,42 @@ void PipelineEngine::warm_up() {
 // reprinted card contributes one entry instead of dozens (which cuts what the fuzzy scan walks several-fold on
 // MTG). Whichever uid comes back only resolves a name; best-printing-by-art then picks the actual printing.
 // ---------------------------------------------------------------------------
+namespace {
+
+// The name table is the same for as long as the catalog file is, so it is kept in a small file next to it
+// ("name-table-<game>.bin") instead of being rebuilt from every row of the catalog on each launch. The file records
+// the catalog's size and modification time; anything missing, stale, corrupt or from another version is ignored and
+// rebuilt, never an error.
+constexpr char kNameCacheMagic[8] = {'B', 'N', 'T', 'B', 'L', '0', '0', '1'};
+
+std::filesystem::path name_cache_path(const std::filesystem::path& catalog, const std::string& game) {
+    return catalog.parent_path() / ("name-table-" + game + ".bin");
+}
+
+bool catalog_stamp(const std::filesystem::path& catalog, std::uint64_t& size, std::int64_t& mtime) {
+    std::error_code ec;
+    size = static_cast<std::uint64_t>(std::filesystem::file_size(catalog, ec));
+    if (ec) return false;
+    auto t = std::filesystem::last_write_time(catalog, ec);
+    if (ec) return false;
+    mtime = static_cast<std::int64_t>(t.time_since_epoch().count());
+    return true;
+}
+
+template <class T>
+void put(std::ostream& o, T v) { o.write(reinterpret_cast<const char*>(&v), sizeof(v)); }
+template <class T>
+bool get(std::istream& i, T& v) { return static_cast<bool>(i.read(reinterpret_cast<char*>(&v), sizeof(v))); }
+void put_str(std::ostream& o, const std::string& s) { put<std::uint32_t>(o, static_cast<std::uint32_t>(s.size())); o.write(s.data(), static_cast<std::streamsize>(s.size())); }
+bool get_str(std::istream& i, std::string& s) {
+    std::uint32_t n = 0;
+    if (!get(i, n) || n > (1u << 20)) return false;
+    s.resize(n);
+    return n == 0 || static_cast<bool>(i.read(&s[0], n));
+}
+
+}  // namespace
+
 std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const std::string& game) {
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -153,12 +299,76 @@ std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const
     }
     auto table = std::make_shared<NameTable>();
     if (is_ready()) {
-        cardcatalog::Reader reader(catalog_path_);
-        for (const auto& [name, uid] : reader.unique_names(game)) {
-            if (name.empty()) continue;
-            std::string key = cardtext::normalize_title(name);
-            if (!table->uid_by_key.count(key)) table->keys.push_back(key);
-            table->uid_by_key[key] = uid;  // a later name normalizing to the same key wins
+        std::uint64_t size = 0;
+        std::int64_t mtime = 0;
+        const bool stamped = catalog_stamp(catalog_path_, size, mtime);
+        const auto cache_file = name_cache_path(catalog_path_, game);
+        bool loaded = false;
+        if (stamped) {
+            Stage load("names_cache_load");
+            try {
+                std::ifstream in(cache_file, std::ios::binary);
+                char magic[8];
+                std::uint64_t file_size = 0, count = 0;
+                std::int64_t file_mtime = 0;
+                if (in && in.read(magic, 8) && std::equal(magic, magic + 8, kNameCacheMagic) && get(in, file_size) && get(in, file_mtime) &&
+                    get(in, count) && file_size == size && file_mtime == mtime && count < (1ull << 26)) {
+                    NameTable t;
+                    t.keys.reserve(static_cast<size_t>(count));
+                    bool ok = true;
+                    for (std::uint64_t i = 0; i < count && ok; ++i) {
+                        std::string key, uid;
+                        ok = get_str(in, key) && get_str(in, uid);
+                        if (ok) {
+                            t.uid_by_key[key] = std::move(uid);
+                            t.keys.push_back(std::move(key));
+                        }
+                    }
+                    char end[4];
+                    if (ok && in.read(end, 4) && std::equal(end, end + 4, "END!") && t.uid_by_key.size() == t.keys.size()) {
+                        *table = std::move(t);
+                        loaded = true;
+                    }
+                }
+            } catch (const std::exception&) {
+                loaded = false;
+            }
+        }
+        if (!loaded) {
+            *table = NameTable{};
+            {
+                Stage build("names_build");
+                auto lease = lease_reader();
+                for (const auto& [name, uid] : (*lease).unique_names(game)) {
+                    if (name.empty()) continue;
+                    std::string key = cardtext::normalize_title(name);
+                    if (!table->uid_by_key.count(key)) table->keys.push_back(key);
+                    table->uid_by_key[key] = uid;  // a later name normalizing to the same key wins
+                }
+            }
+            if (stamped) {  // best effort: a failure to write only means the next launch builds it again
+                try {
+                    auto tmp = cache_file;
+                    tmp += ".tmp";
+                    {
+                        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+                        out.write(kNameCacheMagic, 8);
+                        put<std::uint64_t>(out, size);
+                        put<std::int64_t>(out, mtime);
+                        put<std::uint64_t>(out, table->keys.size());
+                        for (const auto& key : table->keys) {
+                            put_str(out, key);
+                            put_str(out, table->uid_by_key.at(key));
+                        }
+                        out.write("END!", 4);
+                        if (!out) throw std::runtime_error("write failed");
+                    }
+                    std::error_code ec;
+                    std::filesystem::rename(tmp, cache_file, ec);
+                    if (ec) std::filesystem::remove(tmp, ec);
+                } catch (const std::exception&) {
+                }
+            }
         }
     }
     std::lock_guard<std::mutex> lock(mu_);
@@ -169,6 +379,7 @@ std::string PipelineEngine::ocr_text(const Image& image) {
     if (image.empty()) return "";
     Ocr* o = ocr();
     if (!o) return "";
+    Stage stage("ocr");
     std::string out;
     for (const auto& line : o->recognize(image)) {
         if (line.empty()) continue;
@@ -190,6 +401,7 @@ struct DetectResult {
 
 static DetectResult detect_and_classify(LoadedDetector* det, const Image& frame) {
     if (!det) return {};  // no trained detector: the caller uses the whole frame
+    Stage stage("detector");
     auto detections = det->detector->detect(frame);
     if (detections.empty()) return {};
     const Detection* best = &detections[0];
@@ -206,6 +418,7 @@ json PipelineEngine::detect_bbox_only(const Image& frame) {
     DetectResult d = detect_and_classify(detector(), frame);
     json quad = nullptr;
     if (!d.bbox) {
+        Stage stage("contours");
         if (auto q = find_card_quad(frame)) {
             quad = json::array();
             float min_x = (*q)[0].x, max_x = min_x, min_y = (*q)[0].y, max_y = min_y;
@@ -233,6 +446,7 @@ std::vector<PipelineEngine::Candidate> PipelineEngine::title_candidates(const st
     auto names = names_for(game);
     if (names->keys.empty()) return {};
     std::vector<Candidate> out;
+    Stage stage("fuzzy");
     for (const auto& name : cardtext::get_close_matches(text, names->keys, limit, kFuzzyCandidateCutoff))
         out.push_back({game, name, names->uid_by_key.at(name), cardtext::sequence_ratio(text, name) * 100.0});
     return out;
@@ -246,7 +460,11 @@ std::optional<std::vector<float>> PipelineEngine::embed_art(const Image& warped,
     if (art.empty()) return std::nullopt;
     Embedder* e = embedder();
     if (!e) return std::nullopt;
-    std::vector<float> v = e->embed(art);
+    std::vector<float> v;
+    {
+        Stage stage("embed");
+        v = e->embed(art);
+    }
     double norm = 0;
     for (float x : v) norm += static_cast<double>(x) * x;
     norm = std::sqrt(norm);
@@ -268,7 +486,10 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
         if (!vec) continue;
         std::vector<float> scores(kVectorTopK);
         std::vector<std::int64_t> labels(kVectorTopK);
-        index->search(vec->data(), kVectorTopK, scores.data(), labels.data());
+        {
+            Stage stage("index_search");
+            index->search(vec->data(), kVectorTopK, scores.data(), labels.data());
+        }
         for (int i = 0; i < kVectorTopK; ++i) {
             if (labels[i] < 0) continue;
             auto card = reader.by_vector_idx(labels[i], game);
@@ -290,6 +511,7 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
                                                       const std::function<std::optional<std::vector<float>>(const std::string&)>& embed,
                                                       const std::string& game, const std::string& name) {
     if (!index || index->ntotal() == 0) return std::nullopt;
+    Stage stage("printings");
     auto printings = reader.printings(game, name);
     if (printings.empty()) return std::nullopt;
     auto query = embed(game);
@@ -317,17 +539,21 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
 // ---------------------------------------------------------------------------
 PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const std::string& game_hint) {
     if (!is_ready()) return {};
-    std::unique_ptr<cardcatalog::Reader> reader_owner;
+    std::optional<ReaderLease> lease;
     try {
-        reader_owner = std::make_unique<cardcatalog::Reader>(catalog_path_);
+        lease.emplace(lease_reader());
     } catch (const std::exception& e) {
         log_(std::string("could not open the catalog (") + e.what() + ")");
         return {};
     }
-    cardcatalog::Reader& reader = *reader_owner;
+    cardcatalog::Reader& reader = **lease;
 
     DetectResult det = detect_and_classify(detector(), frame);
-    Image warped = warp_perspective(frame);
+    Image warped;
+    {
+        Stage stage("warp");
+        warped = warp_perspective(frame);
+    }
 
     std::vector<std::string> games_to_try;
     if (!det.game.empty()) games_to_try = {det.game};
@@ -366,7 +592,29 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
         }
     }
 
-    auto embed = [&](const std::string& game) { return embed_art(warped, game); };
+    // The art embedding does not depend on anything the text path finds, and most scans need it at the end (to pick
+    // the printing), so when there is exactly one game to try it starts now on another thread while the OCR runs.
+    // Each game is embedded at most once per scan (the result is the same vector every time it is asked for).
+    using Embedding = std::optional<std::vector<float>>;
+    std::map<std::string, Embedding> embedded;
+    std::string prefetch_game;
+    std::future<Embedding> prefetch;
+    if (games_to_try.size() == 1 && embedder() && index() && index()->ntotal() > 0) {
+        prefetch_game = games_to_try[0];
+        Timings* timings = t_timings;
+        prefetch = std::async(std::launch::async, [this, &warped, game = prefetch_game, timings] {
+            t_timings = timings;
+            auto v = embed_art(warped, game);
+            t_timings = nullptr;
+            return v;
+        });
+    }
+    auto embed = [&](const std::string& game) -> Embedding {
+        auto it = embedded.find(game);
+        if (it != embedded.end()) return it->second;
+        Embedding v = (prefetch.valid() && game == prefetch_game) ? prefetch.get() : embed_art(warped, game);
+        return embedded.emplace(game, std::move(v)).first->second;
+    };
 
     // --- fuzzy title-OCR fallback, then the art-vector fallback
     if (!result) {
@@ -408,13 +656,32 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     return {result, bbox_info};
 }
 
+namespace {
+// Times one request (scan or detect) and logs the stage breakdown when it ends.
+class RequestTimer {
+public:
+    RequestTimer(const char* what, const PipelineEngine::Logger& log) : what_(what), log_(log), start_(std::chrono::steady_clock::now()) { t_timings = &timings_; }
+    ~RequestTimer() {
+        t_timings = nullptr;
+        log_(timings_.summary(what_, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count()));
+    }
+
+private:
+    const char* what_;
+    const PipelineEngine::Logger& log_;
+    Timings timings_;
+    std::chrono::steady_clock::time_point start_;
+};
+}  // namespace
+
 // ---------------------------------------------------------------------------
 // Engine interface
 // ---------------------------------------------------------------------------
 json PipelineEngine::search(const std::string& game, const std::string& query, int limit, int offset) {
     if (!is_ready()) return json::array();
     try {
-        cardcatalog::Reader reader(catalog_path_);
+        auto lease = lease_reader();
+        cardcatalog::Reader& reader = *lease;
         json out = json::array();
         for (const auto& c : reader.search(game, query, limit, offset)) out.push_back(to_api_card(c));
         return out;
@@ -425,16 +692,31 @@ json PipelineEngine::search(const std::string& game, const std::string& query, i
 }
 
 Result PipelineEngine::detect(const std::string& image_bytes) {
-    auto img = decode_image(image_bytes);
+    RequestTimer timer("detect", log_);
+    std::optional<Image> img;
+    {
+        Stage stage("decode");
+        img = decode_image(image_bytes);
+    }
     if (!img) return {400, {{"error", "Could not read that image"}}};
     return {200, detect_bbox_only(*img)};
 }
 
 Result PipelineEngine::scan(const std::string& image_bytes, const std::string& game_hint, double min_blur_score) {
-    auto img = decode_image(image_bytes);
+    RequestTimer timer("scan", log_);
+    std::optional<Image> img;
+    {
+        Stage stage("decode");
+        img = decode_image(image_bytes);
+    }
     if (!img) return {400, {{"error", "Could not read that image"}}};
 
-    if (blur_score(*img) < min_blur_score)
+    double blur;
+    {
+        Stage stage("blur");
+        blur = blur_score(*img);
+    }
+    if (blur < min_blur_score)
         return {400, {{"error", "Image is too blurry — hold the camera steady and make sure the card is in focus"}}};
 
     if (!is_ready())

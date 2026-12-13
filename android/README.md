@@ -34,7 +34,7 @@ server can serve them.
 
 1. Install the Android SDK (Android Studio, or the command-line tools) and JDK 17. The Android Gradle Plugin downloads
    the NDK and CMake 3.22 it needs.
-2. `cd android && gradle assembleDebug` (or open `android/` in Android Studio). The first build compiles OpenCV for each
+2. `cd android && gradle assembleRelease` (the variant CI ships; `assembleDebug` also works) (or open `android/` in Android Studio). The first build compiles OpenCV for each
    ABI (`arm64-v8a` and `x86_64`), which takes a while; later builds reuse it.
 3. `minSdk` is 24 (the NDK-side minimum for ONNX Runtime and `std::filesystem`); `compileSdk`/`targetSdk` are 34.
 

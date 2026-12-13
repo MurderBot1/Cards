@@ -25,6 +25,10 @@
 #include "cardscan/backends.hpp"
 #include "cardscan/engine.hpp"
 
+namespace cardcatalog {
+class Reader;
+}
+
 namespace cardscan {
 
 class PipelineEngine : public Engine {
@@ -32,6 +36,7 @@ public:
     using Logger = std::function<void(const std::string&)>;
 
     PipelineEngine(std::filesystem::path catalog_path, std::unique_ptr<ModelSource> models, Logger log = {});
+    ~PipelineEngine() override;
 
     // Engine
     nlohmann::json search(const std::string& game, const std::string& query, int limit = 30, int offset = 0) override;
@@ -74,6 +79,11 @@ private:
 
     std::shared_ptr<const NameTable> names_for(const std::string& game);
 
+    // A catalog connection from a small pool (opening the 270 MB database cold on every scan was a cost of its own).
+    // Returned to the pool when the lease goes out of scope; reload_data() empties the pool, as the file may have been replaced.
+    class ReaderLease;
+    ReaderLease lease_reader();
+
     std::string ocr_text(const Image& image);
     std::vector<Candidate> title_candidates(const std::string& game, const Image& warped, size_t limit = 5);
     std::optional<std::vector<float>> embed_art(const Image& warped, const std::string& game);
@@ -89,6 +99,9 @@ private:
     std::unique_ptr<Embedder> embedder_;
     std::unique_ptr<VectorIndex> index_;
     std::map<std::string, std::shared_ptr<const NameTable>> name_cache_;
+    std::mutex pool_mu_;
+    std::vector<std::unique_ptr<cardcatalog::Reader>> reader_pool_;
+    unsigned pool_generation_ = 0;
 };
 
 }  // namespace cardscan

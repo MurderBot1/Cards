@@ -539,18 +539,23 @@ jobs:
             echo "No ANDROID_KEYSTORE_B64 secret: using the default debug key"
           fi
 
-      - name: Build debug APK
+      - name: Build the release APK
         working-directory: android
         env:
           BINDER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           BINDER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           BINDER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleDebug
+        run: gradle assembleRelease
+
+      # The in-app updater and the website look for the asset by this name, so it keeps it although this is the release variant.
+      - name: Name the APK
+        run: cp app/build/outputs/apk/release/app-release.apk Binder-android-debug.apk
+        working-directory: android
 
       - uses: actions/upload-artifact@v4
         with:
           name: Binder-android-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/Binder-android-debug.apk
           if-no-files-found: error
 
   # iOS: Binder.app built with the same superbuild (cross-compiled with the iPhoneOS SDK on a macOS runner) and packaged
@@ -644,7 +649,7 @@ jobs:
           cp artifacts/Binder-windows/Binder-windows-setup.exe release/
           cp artifacts/Binder-macos-arm64/Binder-macos-arm64.dmg release/
           cp artifacts/Binder-linux/Binder-linux-amd64.deb release/
-          cp artifacts/Binder-android-debug/app-debug.apk release/Binder-android-debug.apk
+          cp artifacts/Binder-android-debug/Binder-android-debug.apk release/Binder-android-debug.apk
           cp artifacts/Binder-ios-unsigned/Binder-ios-unsigned.ipa release/
           cd release
           sha256sum * > SHA256SUMS.txt
@@ -656,13 +661,14 @@ jobs:
           GH_REPO: ${{ github.repository }}  # this job has no checkout for gh to infer the repository from
           VERSION: ${{ inputs.version }}
         run: |
+          android_note='**Android:** if you have 1.0.40 or older installed, uninstall it once before installing this: those builds were signed with a throwaway key that changed on every build, so Android refuses to update over them. From 1.0.41 on the APK is signed with a fixed key and updates install in place.'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then
             [[ "${VERSION}" =~ ^v[0-9]+(\.[0-9]+)*([-.][0-9A-Za-z.]+)?$ ]] || { echo "Invalid version '${VERSION}' (expected e.g. v1.2.0)"; exit 1; }
             gh release create "${VERSION}" release/* --target "${GITHUB_SHA}" \
-              --title "Binder ${VERSION}" --generate-notes
+              --title "Binder ${VERSION}" --notes "${android_note}" --generate-notes
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             gh release create "${GITHUB_REF_NAME}" release/* \
-              --title "Binder ${GITHUB_REF_NAME}" --generate-notes
+              --title "Binder ${GITHUB_REF_NAME}" --notes "${android_note}" --generate-notes
           else
             # replace the previous rolling release (and its tag) with this commit's builds
             gh release delete latest --cleanup-tag --yes || true

@@ -41,6 +41,9 @@ android {
                     "-DBINDER_BUILD_TESTS=OFF",
                     "-DBINDER_WITH_VIEW=OFF",      // the WebView is the window here
                     "-DBINDER_STATIC_DEPS=ON",     // OpenCV and SQLite are built from source, statically
+                    // The native code (OpenCV, SQLite, the scanner) is always optimized, also in the debug variant (AGP
+                    // would otherwise build that one as CMake "Debug", unoptimized and several times slower).
+                    "-DCMAKE_BUILD_TYPE=Release",
                 )
             }
         }
@@ -72,9 +75,15 @@ android {
             if (!keystorePath.isNullOrEmpty()) signingConfig = signingConfigs.getByName("binder")
         }
         release {
+            // The shipped APK: signed with the fixed key when CI has it, else with the debug key so it still installs.
+            signingConfig = if (!keystorePath.isNullOrEmpty()) signingConfigs.getByName("binder") else signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+
+    lint {
+        checkReleaseBuilds = false  // the lint pass over the release variant adds minutes to every CI run and the checks aren't gating
     }
 
     compileOptions {

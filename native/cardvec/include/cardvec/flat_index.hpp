@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <string>
+#include <memory>
 #include <vector>
 
 namespace cardvec {
@@ -59,10 +60,25 @@ public:
     void save(const std::string& path) const;
     static FlatIndexIP load(const std::string& path);
 
+    // True if every row is already unit length (within `tolerance`; all-zero rows don't count, as normalize_L2
+    // leaves them alone). One pass over the rows.
+    bool all_rows_unit(float tolerance = 1e-4f) const;
+
+    // Writes `dst` as a copy of the index file `src` with every row L2-normalized, reading and writing in chunks
+    // (so a ~1 GB file doesn't need ~1 GB of memory). `src` is only read. Throws on any I/O problem; a partial
+    // `dst` is removed.
+    static void write_normalized_copy(const std::string& src, const std::string& dst);
+
 private:
     std::int64_t dim_;
     std::int64_t ntotal_ = 0;
-    std::vector<float> data_; // ntotal_ * dim_ floats, row-major
+    std::vector<float> data_; // ntotal_ * dim_ floats, row-major (owned rows; unused while a mapping serves them)
+    // A loaded index file mapped read-only instead of copied into memory (POSIX): rows are served from `mapped_data_`.
+    // Shared, so copies of the index share the one mapping; add() first copies the rows into `data_`.
+    std::shared_ptr<const void> mapping_;
+    const float* mapped_data_ = nullptr;
+    const float* rows() const noexcept { return mapped_data_ ? mapped_data_ : data_.data(); }
+    void materialize();
 };
 
 // L2-normalizes each of the n rows of dim floats in place (so that inner

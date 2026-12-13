@@ -11,6 +11,13 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -72,6 +79,7 @@ FlatIndexIP::FlatIndexIP(std::int64_t dim) : dim_(dim) {
 
 void FlatIndexIP::add(const float* xb, std::int64_t n) {
     if (n <= 0) return;
+    materialize();
     data_.insert(data_.end(), xb, xb + n * dim_);
     ntotal_ += n;
 }
@@ -101,7 +109,7 @@ void FlatIndexIP::search(const float* xq, std::int64_t nq, std::int64_t k,
             std::int64_t end = ntotal_ * (tid + 1) / nthreads;
             TopK& local = partials[tid];
             for (std::int64_t row = begin; row < end; ++row) {
-                float score = detail::dot(q, data_.data() + row * dim_, dim_);
+                float score = detail::dot(q, rows() + row * dim_, dim_);
                 local.offer(score, row);
             }
         };
@@ -129,7 +137,7 @@ void FlatIndexIP::reconstruct(std::int64_t label, float* out) const {
         throw std::out_of_range("cardvec: reconstruct label " + std::to_string(label) +
                                  " out of range [0, " + std::to_string(ntotal_) + ")");
     }
-    std::copy(data_.data() + label * dim_, data_.data() + (label + 1) * dim_, out);
+    std::copy(rows() + label * dim_, rows() + (label + 1) * dim_, out);
 }
 
 namespace {
@@ -161,11 +169,35 @@ void FlatIndexIP::save(const std::string& path) const {
     }
     if (ntotal > 0) {
         std::size_t count = static_cast<std::size_t>(ntotal) * static_cast<std::size_t>(dim_);
-        if (std::fwrite(data_.data(), sizeof(float), count, fg.f) != count) {
+        if (std::fwrite(rows(), sizeof(float), count, fg.f) != count) {
             throw std::runtime_error("cardvec: write failed");
         }
     }
 }
+
+void FlatIndexIP::materialize() {
+    if (!mapped_data_) return;
+    data_.assign(mapped_data_, mapped_data_ + static_cast<std::size_t>(ntotal_) * static_cast<std::size_t>(dim_));
+    mapped_data_ = nullptr;
+    mapping_.reset();
+}
+
+namespace {
+#ifndef _WIN32
+// The file mapped read-only, or null if it can't be (the caller then reads it the ordinary way). The 20-byte header
+// keeps the float rows 4-byte aligned, which the dot-product kernels (unaligned loads) don't mind.
+std::shared_ptr<const void> map_file(const std::string& path, std::size_t length, const void*& base_out) {
+    int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) return nullptr;
+    void* base = ::mmap(nullptr, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    ::close(fd);
+    if (base == MAP_FAILED) return nullptr;
+    base_out = base;
+    return std::shared_ptr<const void>(base, [length](const void* p) { ::munmap(const_cast<void*>(p), length); });
+}
+#endif
+constexpr std::size_t kHeaderBytes = 4 + 2 * sizeof(std::int64_t);
+}  // namespace
 
 FlatIndexIP FlatIndexIP::load(const std::string& path) {
     FileGuard fg{open_file(path, "rb")};
@@ -187,6 +219,24 @@ FlatIndexIP FlatIndexIP::load(const std::string& path) {
     FlatIndexIP index(dim);
     if (ntotal > 0) {
         std::size_t count = static_cast<std::size_t>(ntotal) * static_cast<std::size_t>(dim);
+#ifndef _WIN32
+        // Map the file instead of reading ~1 GB into memory: nothing is copied at load, and the pages can be
+        // dropped again under memory pressure. Same bytes, same rows, so every search gives the same answer.
+        {
+            std::fseek(fg.f, 0, SEEK_END);
+            long file_size = std::ftell(fg.f);
+            if (file_size >= 0 && static_cast<std::size_t>(file_size) >= kHeaderBytes + count * sizeof(float)) {
+                const void* base = nullptr;
+                if (auto map = map_file(path, static_cast<std::size_t>(file_size), base)) {
+                    index.mapping_ = std::move(map);
+                    index.mapped_data_ = reinterpret_cast<const float*>(static_cast<const char*>(base) + kHeaderBytes);
+                    index.ntotal_ = ntotal;
+                    return index;
+                }
+            }
+            std::fseek(fg.f, static_cast<long>(kHeaderBytes), SEEK_SET);
+        }
+#endif
         index.data_.resize(count);
         if (std::fread(index.data_.data(), sizeof(float), count, fg.f) != count) {
             throw std::runtime_error("cardvec: '" + path + "' is truncated");
@@ -194,6 +244,52 @@ FlatIndexIP FlatIndexIP::load(const std::string& path) {
     }
     index.ntotal_ = ntotal;
     return index;
+}
+
+bool FlatIndexIP::all_rows_unit(float tolerance) const {
+    const float* base = rows();
+    for (std::int64_t i = 0; i < ntotal_; ++i) {
+        const float* row = base + i * dim_;
+        float norm_sq = detail::dot(row, row, dim_);
+        if (norm_sq <= 1e-20f) continue;
+        if (std::fabs(std::sqrt(norm_sq) - 1.0f) > tolerance) return false;
+    }
+    return true;
+}
+
+void FlatIndexIP::write_normalized_copy(const std::string& src, const std::string& dst) {
+    FileGuard in{open_file(src, "rb")};
+    if (!in.f) throw std::runtime_error("cardvec: could not open '" + src + "' for reading");
+    char header[kHeaderBytes];
+    if (std::fread(header, 1, kHeaderBytes, in.f) != kHeaderBytes || std::memcmp(header, kMagic, 4) != 0)
+        throw std::runtime_error("cardvec: '" + src + "' is not a cardvec index file");
+    std::int64_t dim = 0, ntotal = 0;
+    std::memcpy(&dim, header + 4, sizeof(dim));
+    std::memcpy(&ntotal, header + 4 + sizeof(dim), sizeof(ntotal));
+    if (dim <= 0 || ntotal < 0) throw std::runtime_error("cardvec: '" + src + "' has a corrupt header");
+
+    const std::string tmp = dst + ".part";
+    bool ok = false;
+    {
+        FileGuard out{open_file(tmp, "wb")};
+        if (!out.f) throw std::runtime_error("cardvec: could not open '" + tmp + "' for writing");
+        if (std::fwrite(header, 1, kHeaderBytes, out.f) != kHeaderBytes) throw std::runtime_error("cardvec: write failed");
+        const std::int64_t chunk_rows = std::max<std::int64_t>(1, (8 << 20) / (dim * static_cast<std::int64_t>(sizeof(float))));  // ~8 MB
+        std::vector<float> buf(static_cast<std::size_t>(chunk_rows * dim));
+        for (std::int64_t done = 0; done < ntotal;) {
+            std::int64_t n = std::min(chunk_rows, ntotal - done);
+            std::size_t count = static_cast<std::size_t>(n * dim);
+            if (std::fread(buf.data(), sizeof(float), count, in.f) != count) throw std::runtime_error("cardvec: '" + src + "' is truncated");
+            normalize_L2(buf.data(), n, dim);
+            if (std::fwrite(buf.data(), sizeof(float), count, out.f) != count) throw std::runtime_error("cardvec: write failed");
+            done += n;
+        }
+        ok = true;
+    }
+    if (!ok || std::rename(tmp.c_str(), dst.c_str()) != 0) {
+        std::remove(tmp.c_str());
+        throw std::runtime_error("cardvec: could not write '" + dst + "'");
+    }
 }
 
 void normalize_L2(float* x, std::int64_t n, std::int64_t dim) {

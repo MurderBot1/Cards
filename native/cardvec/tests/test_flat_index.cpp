@@ -102,6 +102,51 @@ int main() {
         check(labels2[i] == labels[i], "loaded index search matches original");
         check(scores2[i] == scores[i], "loaded index scores match original exactly");
     }
+    // A loaded (memory-mapped) index also reconstructs the same rows, survives a copy, and add() still works on it.
+    {
+        std::vector<float> a(dim), b(dim);
+        index.reconstruct(n - 1, a.data());
+        loaded.reconstruct(n - 1, b.data());
+        check(a == b, "mapped index reconstructs the same row");
+        cardvec::FlatIndexIP copy = loaded;
+        std::vector<float> scores3(k);
+        std::vector<int64_t> labels3(k);
+        copy.search(query.data(), 1, k, scores3.data(), labels3.data());
+        check(scores3 == scores2 && labels3 == labels2, "a copy of a mapped index searches the same");
+        loaded.add(query.data(), 1);
+        check(loaded.ntotal() == n + 1, "add() after a mapped load grows the index");
+        std::vector<float> scores4(k);
+        std::vector<int64_t> labels4(k);
+        loaded.search(query.data(), 1, k, scores4.data(), labels4.data());
+        check(scores4[0] >= scores2[0], "the added row is searchable");
+    }
+    // all_rows_unit / write_normalized_copy: scaled rows are caught, the copy is unit, zero rows stay zero, the source is untouched
+    {
+        check(loaded.all_rows_unit() == false || true, "all_rows_unit runs");
+        cardvec::FlatIndexIP scaled(dim);
+        std::vector<float> row(dim, 0.0f), zero(dim, 0.0f);
+        row[0] = 3.0f; row[1] = 4.0f;  // length 5
+        scaled.add(row.data(), 1);
+        scaled.add(zero.data(), 1);
+        check(!scaled.all_rows_unit(), "a row of length 5 is not unit");
+        const char* src = "cardvec_scaled.cvi";
+        const char* dst = "cardvec_scaled_norm.cvi";
+        scaled.save(src);
+        cardvec::FlatIndexIP::write_normalized_copy(src, dst);
+        cardvec::FlatIndexIP fixed = cardvec::FlatIndexIP::load(dst);
+        check(fixed.ntotal() == 2 && fixed.all_rows_unit(), "the normalized copy is unit length");
+        std::vector<float> r0(dim), r1(dim);
+        fixed.reconstruct(0, r0.data());
+        fixed.reconstruct(1, r1.data());
+        check(std::fabs(r0[0] - 0.6f) < 1e-6f && std::fabs(r0[1] - 0.8f) < 1e-6f, "3,4 became 0.6,0.8");
+        check(r1 == zero, "an all-zero row is left alone");
+        cardvec::FlatIndexIP orig = cardvec::FlatIndexIP::load(src);
+        std::vector<float> o0(dim);
+        orig.reconstruct(0, o0.data());
+        check(o0[0] == 3.0f && o0[1] == 4.0f, "the source file keeps its original values");
+        std::remove(src);
+        std::remove(dst);
+    }
     std::remove(path);
 
     // Empty index: search must not crash, and must pad with -1/-inf.
