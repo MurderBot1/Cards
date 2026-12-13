@@ -371,6 +371,7 @@ std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const
             }
         }
     }
+    table->prepared = cardtext::prepare_close_match_candidates(table->keys);  // decoded once here, not on every scan
     std::lock_guard<std::mutex> lock(mu_);
     return name_cache_.emplace(game, table).first->second;
 }
@@ -447,8 +448,14 @@ std::vector<PipelineEngine::Candidate> PipelineEngine::title_candidates(const st
     if (names->keys.empty()) return {};
     std::vector<Candidate> out;
     Stage stage("fuzzy");
-    for (const auto& name : cardtext::get_close_matches(text, names->keys, limit, kFuzzyCandidateCutoff))
+    cardtext::CloseMatchStats stats;
+    for (const auto& name : cardtext::get_close_matches(text, names->keys, names->prepared, limit, kFuzzyCandidateCutoff, &stats))
         out.push_back({game, name, names->uid_by_key.at(name), cardtext::sequence_ratio(text, name) * 100.0});
+    if (t_timings) {  // diagnostics: the "ms" of fuzzy_names / fuzzy_survivors are counts, fuzzy_ratio is time in ratio()
+        t_timings->add("fuzzy_names", static_cast<double>(stats.candidates));
+        t_timings->add("fuzzy_survivors", static_cast<double>(stats.passed_bounds));
+        t_timings->add("fuzzy_ratio", stats.ratio_ms);
+    }
     return out;
 }
 
@@ -512,23 +519,35 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
                                                       const std::string& game, const std::string& name) {
     if (!index || index->ntotal() == 0) return std::nullopt;
     Stage stage("printings");
-    auto printings = reader.printings(game, name);
+    std::vector<cardcatalog::Printing> printings;
+    {
+        Stage sql("printings_sql");
+        printings = reader.printings(game, name);
+    }
     if (printings.empty()) return std::nullopt;
-    auto query = embed(game);
+    std::optional<std::vector<float>> query;
+    {
+        Stage wait("printings_embed");  // normally ~0: the art embedding was started alongside the OCR
+        query = embed(game);
+    }
     if (!query) return std::nullopt;
 
     const cardcatalog::Printing* best = nullptr;
     double best_score = -1.0;
-    for (const auto& p : printings) {
-        std::vector<float> v = index->reconstruct(p.vector_idx);  // L2-normalized at build time
-        double score = 0;
-        for (size_t i = 0; i < v.size() && i < query->size(); ++i) score += static_cast<double>((*query)[i]) * v[i];
-        if (score > best_score) {
-            best = &p;
-            best_score = score;
+    {
+        Stage recon("printings_recon");
+        for (const auto& p : printings) {
+            std::vector<float> v = index->reconstruct(p.vector_idx);  // L2-normalized at build time
+            double score = 0;
+            for (size_t i = 0; i < v.size() && i < query->size(); ++i) score += static_cast<double>((*query)[i]) * v[i];
+            if (score > best_score) {
+                best = &p;
+                best_score = score;
+            }
         }
     }
     if (!best) return std::nullopt;
+    Stage uid("printings_uid");
     return reader.by_uid(best->uid);
 }
 

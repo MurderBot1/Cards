@@ -78,6 +78,26 @@ int main() {
     CHECK(get_close_matches("abc", {"abd", "abe", "abf", "abx"}, 3, 0.1) == (V{"abx", "abf", "abe"}));
     CHECK(get_close_matches("ab", {"ac", "ad", "ae"}, 2, 0.1) == (V{"ae", "ad"}));
 
+    // ---- the prepared-candidates overload must return exactly what the plain one does (same names, same order),
+    // including for non-ASCII names and words, tiny cutoffs, and a list that was prepared for a different list.
+    {
+        const auto prepared = prepare_close_match_candidates(names);
+        const std::vector<std::string> words = {"lightnin bolt", "l1ghtning b0lt", "black lotus", "ubermut", "\xC3\xBC" "bermut", "\xE7\xA8\xB2\xE5\xA6\xBB",
+                                                "dark magic", "bolt", "", "zzzz", "lightning", "magician g1rl", "bl4ck lotu5"};
+        for (const auto& w : words)
+            for (double cutoff : {0.1, 0.55, 0.8})
+                for (size_t n : {size_t(1), size_t(3), size_t(20)})
+                    CHECK(get_close_matches(w, names, prepared, n, cutoff) == get_close_matches(w, names, n, cutoff));
+        const auto other = prepare_close_match_candidates(V{"x"});  // wrong size: falls back to decoding
+        CHECK(get_close_matches("dark magic", names, other, 5, 0.55) == get_close_matches("dark magic", names, 5, 0.55));
+        // a long list with repeated characters, where quick_ratio's character counting matters
+        V many;
+        for (int i = 0; i < 400; ++i) many.push_back("card name number " + std::to_string(i) + " aabbcc");
+        const auto many_prepared = prepare_close_match_candidates(many);
+        for (const std::string w : {"card name number 12 aabbcc", "kard nam number 7 abc", "aabbccaabbcc"})
+            CHECK(get_close_matches(w, many, many_prepared, 5, 0.6) == get_close_matches(w, many, 5, 0.6));
+    }
+
     // ---- exact-identifier patterns
     {
         auto m = parse_mtg_primary("m10 146/249 R");

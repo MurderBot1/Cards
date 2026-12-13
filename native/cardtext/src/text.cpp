@@ -1,6 +1,8 @@
 #include "cardtext/text.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstring>
 #include <cstdint>
 #include <regex>
 #include <unordered_map>
@@ -194,6 +196,11 @@ public:
     // set_seq2: b is indexed once so many `a`s can be compared against it cheaply.
     explicit Matcher(const Seq& b) : b_(b) {
         for (size_t i = 0; i < b_.size(); ++i) b2j_[b_[i]].push_back(i);
+        // character counts of b, for quick_ratio (counted once here, not on every call)
+        for (char32_t c : b_) {
+            if (c < 128) ++avail_ascii_[c];
+            else ++avail_other_[c];
+        }
         // autojunk: for sequences of 200+ items, drop elements that make up more than 1% of them
         size_t n = b_.size();
         if (n >= 200) {
@@ -209,15 +216,30 @@ public:
 
     double real_quick_ratio(size_t la) const { return calc(std::min(la, b_.size()), la + b_.size()); }
 
+    // difflib's quick_ratio: an upper bound on ratio() from character counts alone. A name is looked at once per scan
+    // for every card in the catalog, so this stays free of heap allocation for ASCII text.
     double quick_ratio(const Seq& a) const {
-        std::unordered_map<char32_t, long> avail;
-        for (char32_t c : b_) ++avail[c];
-        std::unordered_map<char32_t, long> used;
+        long ascii_left[128];
+        std::memcpy(ascii_left, avail_ascii_, sizeof(ascii_left));
+        std::unordered_map<char32_t, long> other_left;  // filled on demand; empty (no allocation) for ASCII-only text
         size_t matches = 0;
         for (char32_t c : a) {
-            long numb = used.count(c) ? used[c] : avail.count(c) ? avail[c] : 0;
-            used[c] = numb - 1;
-            if (numb > 0) ++matches;
+            if (c < 128) {
+                if (ascii_left[c] > 0) {
+                    --ascii_left[c];
+                    ++matches;
+                }
+            } else {
+                auto it = other_left.find(c);
+                if (it == other_left.end()) {
+                    auto av = avail_other_.find(c);
+                    it = other_left.emplace(c, av == avail_other_.end() ? 0 : av->second).first;
+                }
+                if (it->second > 0) {
+                    --it->second;
+                    ++matches;
+                }
+            }
         }
         return calc(matches, a.size() + b_.size());
     }
@@ -287,6 +309,8 @@ private:
 
     Seq b_;
     std::unordered_map<char32_t, std::vector<size_t>> b2j_;
+    long avail_ascii_[128] = {};
+    std::unordered_map<char32_t, long> avail_other_;
 };
 
 }  // namespace
@@ -295,17 +319,31 @@ double sequence_ratio(const std::string& a, const std::string& b) {
     return Matcher(decode_utf8(b)).ratio(decode_utf8(a));
 }
 
+CloseMatchCandidates prepare_close_match_candidates(const std::vector<std::string>& possibilities) {
+    CloseMatchCandidates p;
+    p.seqs.reserve(possibilities.size());
+    for (const auto& x : possibilities) p.seqs.push_back(decode_utf8(x));
+    return p;
+}
+
 std::vector<std::string> get_close_matches(const std::string& word, const std::vector<std::string>& possibilities,
-                                           size_t n, double cutoff) {
+                                           const CloseMatchCandidates& prepared, size_t n, double cutoff, CloseMatchStats* stats) {
+    if (prepared.seqs.size() != possibilities.size()) return get_close_matches(word, possibilities, n, cutoff);
     Matcher matcher(decode_utf8(word));  // `word` is seq2, each candidate is seq1
     std::vector<std::pair<double, const std::string*>> scored;
-    for (const auto& x : possibilities) {
-        Seq a = decode_utf8(x);
+    CloseMatchStats local;
+    for (size_t i = 0; i < possibilities.size(); ++i) {
+        const Seq& a = prepared.seqs[i];
+        ++local.candidates;
         if (matcher.real_quick_ratio(a.size()) >= cutoff && matcher.quick_ratio(a) >= cutoff) {
+            ++local.passed_bounds;
+            const auto t0 = stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             double r = matcher.ratio(a);
-            if (r >= cutoff) scored.emplace_back(r, &x);
+            if (stats) local.ratio_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (r >= cutoff) scored.emplace_back(r, &possibilities[i]);
         }
     }
+    if (stats) *stats = local;
     // heapq.nlargest(n, [(score, x), ...]): by score, then by string, both descending
     std::sort(scored.begin(), scored.end(), [](const auto& l, const auto& r) {
         if (l.first != r.first) return l.first > r.first;
@@ -314,6 +352,11 @@ std::vector<std::string> get_close_matches(const std::string& word, const std::v
     std::vector<std::string> out;
     for (size_t i = 0; i < scored.size() && i < n; ++i) out.push_back(*scored[i].second);
     return out;
+}
+
+std::vector<std::string> get_close_matches(const std::string& word, const std::vector<std::string>& possibilities,
+                                           size_t n, double cutoff) {
+    return get_close_matches(word, possibilities, prepare_close_match_candidates(possibilities), n, cutoff);
 }
 
 // ============================================================================

@@ -44,6 +44,24 @@ double sequence_ratio(const std::string& a, const std::string& b);
 std::vector<std::string> get_close_matches(const std::string& word, const std::vector<std::string>& possibilities,
                                            size_t n = 3, double cutoff = 0.6);
 
+// get_close_matches against the same list again and again (one OCR'd title per scan against every card name): decoding
+// the list to code points once, up front, saves doing it for every name on every call. Same results as the overload above.
+struct CloseMatchCandidates {
+    std::vector<std::vector<char32_t>> seqs;  // seqs[i] = the code points of possibilities[i]
+};
+CloseMatchCandidates prepare_close_match_candidates(const std::vector<std::string>& possibilities);
+
+// Optional diagnostics from get_close_matches: how many candidates got past each cheap bound and how long the full
+// ratio() calls took, so a slow match can be told apart from a slow filter.
+struct CloseMatchStats {
+    size_t candidates = 0;       // names looked at
+    size_t passed_bounds = 0;    // names that needed a full ratio()
+    double ratio_ms = 0;         // time spent in those ratio() calls
+};
+std::vector<std::string> get_close_matches(const std::string& word, const std::vector<std::string>& possibilities,
+                                           const CloseMatchCandidates& prepared, size_t n = 3, double cutoff = 0.6,
+                                           CloseMatchStats* stats = nullptr);
+
 // ---- exact-identifier patterns (applied to OCR text) ---------------------------------
 struct SetAndNumber {
     std::string set_code;
