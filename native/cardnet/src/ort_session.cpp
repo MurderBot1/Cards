@@ -69,6 +69,16 @@ OrtSession::OrtSession(const std::string& model_path, int num_threads) : impl_(n
         const int threads = num_threads > 0 ? num_threads : tuning("ort_threads", 0);
         if (threads > 0) options.SetIntraOpNumThreads(threads);
         if (tuning("ort_spin", 1) == 0) options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+        // XNNPACK: ONNX Runtime's other CPU backend (ARM-tuned fp32 convolution/matmul kernels). Same precision, but it
+        // sums in a different order, so only worth taking if a real-card check shows identical results; off unless set.
+        if (const int xnn = tuning("ort_xnnpack", 0); xnn > 0) {
+            try {
+                options.AppendExecutionProvider("XNNPACK", {{"intra_op_num_threads", std::to_string(xnn)}});
+                options.SetIntraOpNumThreads(1);  // XNNPACK brings its own pool
+            } catch (const Ort::Exception&) {
+                // this build of ONNX Runtime has no XNNPACK: carry on with the default CPU backend
+            }
+        }
         // memory planning: ONNX Runtime plans buffers per input shape and remembers the plan; the OCR models see a
         // different width on nearly every call, so that bookkeeping may cost more than it saves (to be measured)
         if (tuning("ort_mempattern", 1) == 0) options.DisableMemPattern();
