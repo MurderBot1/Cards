@@ -57,6 +57,8 @@ import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limi
 import { loadListSorts, saveListSorts, withListSort } from './listSorts.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
 import { initScanSheet } from './scanSheet.js';
+import { torchSupported, setTorch, torchAllowedOn } from './torch.js';
+import { detectPlatform } from './updates.js';
 
 const GAME_LABELS = { mtg: 'Magic: The Gathering', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
 const GAMES = ['mtg', 'pokemon', 'yugioh'];
@@ -211,6 +213,7 @@ const els = {
   scanFrozenFrame: document.getElementById('scan-frozen-frame'),
   scanBboxOverlay: document.getElementById('scan-bbox-overlay'),
   scanHint: document.getElementById('scan-hint'),
+  scanTorch: document.getElementById('scan-torch'),
   scanMeta: document.getElementById('scan-meta'),
   scanNextBtn: document.getElementById('scan-next-btn'),
   scanSessionTitle: document.getElementById('scan-session-title'),
@@ -2271,6 +2274,7 @@ async function openScanModal() {
       audio: false,
     });
     els.scanVideo.srcObject = mediaStream;
+    initTorchButton();
     startAutoDetect();
     startLiveDetectLoop();
   } catch (err) {
@@ -2278,8 +2282,36 @@ async function openScanModal() {
   }
 }
 
+// The flashlight button: shown only when this camera has a torch, and the choice is kept for the next scan this session
+// (a light you turned on in a dark room should still be on after you close and reopen the scanner).
+let torchWanted = false;
+function videoTrack() {
+  return mediaStream && mediaStream.getVideoTracks()[0];
+}
+function showTorchState(on) {
+  els.scanTorch.setAttribute('aria-pressed', on ? 'true' : 'false');
+  els.scanTorch.title = on ? 'Turn the flashlight off' : 'Turn the flashlight on';
+}
+async function initTorchButton() {
+  const track = videoTrack();
+  const platform = detectPlatform(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
+  const has = torchAllowedOn(platform) && torchSupported(track);
+  els.scanTorch.classList.toggle('hidden', !has);
+  showTorchState(false);
+  if (has && torchWanted) showTorchState(await setTorch(track, true));
+}
+els.scanTorch.addEventListener('click', async () => {
+  const track = videoTrack();
+  if (!track) return;
+  const on = await setTorch(track, els.scanTorch.getAttribute('aria-pressed') !== 'true');
+  torchWanted = on;
+  showTorchState(on);
+});
+
 function stopCamera() {
   stopLiveDetectLoop();
+  els.scanTorch.classList.add('hidden');
+  showTorchState(false);
   if (mediaStream) {
     mediaStream.getTracks().forEach((t) => t.stop());
     mediaStream = null;
