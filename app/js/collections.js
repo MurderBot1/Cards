@@ -56,6 +56,7 @@ import { deckTotals, missingOf, ownedAllMap, ownedFromCollections, ownedOf } fro
 import { DEFAULT_KIND, KINDS, atListLimit, isSingleList, kindOf, kindWords, limitsOf, listCountText, listsOfKind } from './listKinds.js';
 import { loadListSorts, saveListSorts, withListSort } from './listSorts.js';
 import { SORTS, activeFilterCount, emptyFilter, facetValues, filterCards, isCustomView } from './cardFilter.js';
+import { initScanSheet } from './scanSheet.js';
 
 const GAME_LABELS = { mtg: 'Magic: The Gathering', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
 const GAMES = ['mtg', 'pokemon', 'yugioh'];
@@ -2195,6 +2196,16 @@ function appendSearchResults(results) {
 // be corrected or the scan undone. A card that has just been added isn't
 // scanned again until it leaves the frame (or a different card replaces it).
 // -----------------------------------------------------------------
+// the cards scanned this session: the newest under the camera, the rest behind a pull-up handle
+initScanSheet({
+  root: document.getElementById('scan-sheet-root'),
+  sheet: document.getElementById('scan-session'),
+  handle: document.getElementById('scan-session-handle'),
+  list: els.scanSessionList,
+  backdrop: document.getElementById('scan-session-backdrop'),
+  more: document.getElementById('scan-session-more'),
+});
+
 setGamePicker(els.scanGamePicker, selectedScanGame);
 wireGamePicker(els.scanGamePicker, (value) => {
   selectedScanGame = value;
@@ -2679,7 +2690,7 @@ function sessionRow(entry) {
 
 function renderScanSession() {
   const n = scanSession.length;
-  els.scanSessionTitle.textContent = n === 0 ? 'Scanned cards appear here' : `Scanned this session: ${n} card${n === 1 ? '' : 's'}`;
+  els.scanSessionTitle.textContent = n === 0 ? 'Scanned cards appear here' : `Latest scan \u00b7 ${n} card${n === 1 ? '' : 's'} scanned`;
   els.scanSessionList.innerHTML = '';
   scanSession.forEach((entry) => {
     const row = document.createElement('div');

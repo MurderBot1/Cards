@@ -965,9 +965,82 @@ svg {
 }
 .scan-session-condition:focus { outline: 1px solid var(--text-faint); }
 
-.scan-session { flex: 0 0 auto; margin-top: 10px; }
-.scan-session-title { font-size: 0.78rem; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; }
-.scan-session-list { max-height: 30vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+/* The newest scan sits under the camera; the rest are behind a handle that is pulled up (or tapped) to open the whole
+   list. It is a bottom sheet laid over the scan screen: closed, only the handle and the newest card show (--scan-peek,
+   measured by scanSheet.js, sets how much); open, the list fills most of the screen. */
+.sheet--scan {
+  position: relative;
+  overflow: hidden;
+  --scan-peek: 64px;
+  padding-bottom: calc(var(--scan-peek) + 12px);
+}
+.scan-session {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  height: min(72%, 560px);
+  padding: 0 16px 16px;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.35);
+  transform: translateY(calc(100% - var(--scan-peek)));
+  transition: transform var(--dur) var(--ease-out);
+  will-change: transform;
+}
+.scan-session.is-open { transform: translateY(0); }
+.scan-session.is-dragging { transition: none; }
+/* closed, only the newest card shows: the ones below it would otherwise peek out under it. They stay visible while the
+   sheet is open or being dragged, and hide a moment after it has slid shut. */
+.scan-session-row:not(:first-child) { transition: visibility 0s linear var(--dur); }
+.scan-session:not(.is-open):not(.is-dragging) .scan-session-row:not(:first-child) { visibility: hidden; }
+.scan-session.is-open .scan-session-row, .scan-session.is-dragging .scan-session-row { transition-delay: 0s; }
+.scan-session-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgba(0, 0, 0, 0.5);
+  animation: fade-in var(--dur) var(--ease-out);
+}
+.scan-session-handle {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 0 8px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+  touch-action: none;           /* the drag is ours, not the page's scroll */
+  -webkit-tap-highlight-color: transparent;
+}
+.scan-session-handle:focus-visible { outline: 2px solid var(--accent-text, var(--text-faint)); outline-offset: 2px; border-radius: var(--radius-sm, 10px); }
+.scan-session-grabber {
+  align-self: center;
+  width: 40px; height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong, var(--border));
+}
+.scan-session-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.scan-session-title { font-size: 0.78rem; font-weight: 600; color: var(--text-dim); }
+.scan-session-more { font-size: 0.72rem; color: var(--accent-text, var(--text-faint)); white-space: nowrap; }
+.scan-session-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .scan-session-row {
   display: flex; align-items: center; gap: 10px;
   padding: 6px 8px;
