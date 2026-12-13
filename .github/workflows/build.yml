@@ -26,20 +26,11 @@ jobs:
   # a broken change never reaches the slow release builds below, which wait on it via
   # `needs: test`. The platform jobs then run the same tests again against their own
   # release configuration.
-  test:
-    name: Test
+  test-frontend:
+    name: Frontend and Worker tests
     runs-on: ubuntu-22.04
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
     steps:
       - uses: actions/checkout@v4
-
-      # System OpenCV + SQLite keep this fast; without them CMake builds a minimal
-      # OpenCV from source (see native/cmake/Deps.cmake), which is what the platforms
-      # without a system copy do.
-      - name: Install C++ build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libopencv-dev libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev xvfb libcurl4-openssl-dev zlib1g-dev
 
       - name: Frontend unit tests
         run: node --test app/test/*.test.mjs
@@ -50,7 +41,13 @@ jobs:
           npm install --no-audit --no-fund
           npm test
 
-      # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
+  # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
+  test-browser:
+    name: Browser tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Browser tests (Playwright)
         working-directory: e2e
         run: |
@@ -58,15 +55,36 @@ jobs:
           npx playwright install --with-deps chromium
           npm test
 
-      # Every C++ module's tests: cardvec, cardnet (pure parts), cardlog, cardpaths, cardstore, cardhttp,
-      # cardauth, cardtext, cardcatalog, cardscan, cardonnx (against a real ONNX Runtime, downloaded at
-      # configure time), cardview (a real window under xvfb), and the binder API driven over real HTTP.
+  # Every C++ module's tests: cardvec, cardnet (pure parts), cardlog, cardpaths, cardstore, cardhttp,
+  # cardauth, cardtext, cardcatalog, cardscan, cardonnx (against a real ONNX Runtime, downloaded at
+  # configure time), cardview (a real window under xvfb), and the binder API driven over real HTTP.
+  # System OpenCV + SQLite keep this fast; without them CMake builds a minimal OpenCV from source
+  # (see native/cmake/Deps.cmake), which is what the platforms without a system copy do.
+  test-cpp:
+    name: C++ tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install C++ build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev xvfb libcurl4-openssl-dev zlib1g-dev
+
       - name: C++ module tests (ctest)
         run: |
           cmake -S native -B build/native -DCMAKE_BUILD_TYPE=Release
           cmake --build build/native --parallel
           # the window test needs a display
           xvfb-run -a ctest --test-dir build/native --output-on-failure
+
+  # One required name for the three test jobs above: the platform builds wait on this (`needs: test`).
+  test:
+    name: Test
+    needs: [test-frontend, test-browser, test-cpp]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "all test jobs passed"
 
   # The ONNX models the scanner loads (native/cardnet/export has the converters): the DINOv2 art embedder and
   # the PaddleOCR text detector/recognizer. Converting them needs PyTorch / paddle2onnx, so this is the one job that
