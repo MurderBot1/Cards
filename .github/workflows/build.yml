@@ -22,6 +22,37 @@ on:
       - "v*"
 
 jobs:
+  # A squash merge to main makes a new commit with the same files the pull request branch was just tested with. If a
+  # successful Build run already exists for those exact files, the Test gate is skipped here (the platform jobs below
+  # still build, test their own configuration and package, as the release needs their files).
+  reuse:
+    name: Reuse earlier tests
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          [ "${GITHUB_EVENT_NAME}" = push ] && [ "${GITHUB_REF}" = refs/heads/main ] || exit 0
+          tree=$(git rev-parse 'HEAD^{tree}')
+          for sha in $(gh api "repos/${GH_REPO}/actions/workflows/build.yml/runs?status=success&event=push&per_page=100" --jq '[.workflow_runs[].head_sha]|unique|.[]'); do
+            [ "$sha" = "${GITHUB_SHA}" ] && continue
+            if [ "$(gh api "repos/${GH_REPO}/git/commits/${sha}" --jq .tree.sha 2>/dev/null)" = "$tree" ]; then
+              echo "Same files already passed on ${sha}: skipping the Test job"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No earlier passing run for these files: running the Test job"
+
   # Gate: every test suite, run quickly against system libraries (about two minutes), so
   # a broken change never reaches the slow release builds below, which wait on it via
   # `needs: test`. The platform jobs then run the same tests again against their own
@@ -29,7 +60,8 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-22.04
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    needs: reuse
+    if: needs.reuse.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -150,7 +182,7 @@ jobs:
     name: Windows
     needs: [test, models]
     runs-on: windows-latest
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@v4
 
@@ -235,7 +267,7 @@ jobs:
     name: macOS
     needs: [test, models]
     runs-on: macos-latest
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@v4
 
@@ -311,7 +343,7 @@ jobs:
     needs: [test, models]
     # Built on the oldest runner that has WebKitGTK 4.1, so the binary's glibc requirement stays low.
     runs-on: ubuntu-22.04
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@v4
 
@@ -386,7 +418,7 @@ jobs:
     name: Android
     needs: test
     runs-on: ubuntu-latest
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@v4
 
@@ -471,7 +503,7 @@ jobs:
     name: iOS
     needs: [test, models]
     runs-on: macos-latest
-    if: github.event_name != 'create' || github.event.ref_type == 'branch'
+    if: ${{ !failure() && !cancelled() }}
     steps:
       - uses: actions/checkout@v4
 
