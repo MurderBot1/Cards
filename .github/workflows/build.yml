@@ -738,7 +738,12 @@ jobs:
         if: matrix.name == 'Windows'
         shell: pwsh
         run: |
-          Start-Process -FilePath dl\Binder-windows-setup.exe -ArgumentList '/S' -Wait
+          # A silent install ends by starting the app (that's how the in-app update relaunches). `Start-Process -Wait` waits for
+          # that app too, which never exits, so wait for the installer process alone, then stop the copy it started.
+          $setup = Start-Process -FilePath dl\Binder-windows-setup.exe -ArgumentList '/S' -PassThru
+          $setup.WaitForExit()
+          Start-Sleep -Seconds 3
+          Get-Process binder -ErrorAction SilentlyContinue | Stop-Process -Force
           $exe = Join-Path $env:LOCALAPPDATA 'Programs\Binder\binder.exe'
           if (-not (Test-Path $exe)) { throw "not installed: $exe" }
           $p = Start-Process -FilePath $exe -ArgumentList '--headless','--no-download','--port','5055' -PassThru -RedirectStandardOutput run.log -RedirectStandardError err.log
@@ -782,6 +787,9 @@ jobs:
           target: google_apis
           ram-size: 3072M
           disk-size: 6000M
+          # guest rendering: with the host's swiftshader_indirect the emulator itself crashed ("Failed to find ColorBuffer") as
+          # soon as the app opened its WebView, so the device vanished and the check failed though the app was fine
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
           # the app starts downloading the 1.2 GB catalog on first run; this test is about launching, so keep the emulator offline
           script: |
             adb install -r dl/Binder-android-debug.apk
