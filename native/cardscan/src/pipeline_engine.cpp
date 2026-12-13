@@ -387,6 +387,7 @@ std::string PipelineEngine::ocr_text(const Image& image) {
         if (!out.empty()) out += ' ';
         out += line;
     }
+    if (t_timings) o->report_timing([](const char* name, double v) { t_timings->add(name, v); });
     return out;
 }
 

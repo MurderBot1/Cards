@@ -19,8 +19,19 @@ struct OcrLine {
     float confidence;
 };
 
+// Where the time of the most recent recognize() call on this thread went (diagnostics only).
+struct OcrTiming {
+    double det_ms = 0;   // text detector model
+    double post_ms = 0;  // turning its output into boxes
+    double rec_ms = 0;   // wall time to read every box (the boxes are read in parallel)
+    int boxes = 0;       // text boxes found
+    int lines = 0;       // boxes that produced text
+};
+
 class OcrPipeline {
 public:
+    static const OcrTiming& last_timing();
+
     // `dict_path` is a PaddleOCR-format character dictionary file (see
     // cardnet::load_dictionary / native/cardnet/assets/en_dict.txt).
     OcrPipeline(const std::string& det_onnx_path, const std::string& rec_onnx_path, const std::string& dict_path,
