@@ -14,6 +14,11 @@ on:
         description: "Publish a release with this tag (e.g. v1.0.0) from the commit being built; leave empty to only build"
         required: false
         type: string
+      publish_models:
+        description: "Also upload the scanner models to the Assets release (what a merge to main does automatically); lets a branch's models be put there for testing"
+        required: false
+        type: boolean
+        default: false
   push:
     # (every branch but pr-screenshots, which only holds the pictures the "PR screenshots" workflow keeps for pull requests)
     branches-ignore:
@@ -148,7 +153,7 @@ jobs:
     name: Publish scanner models
     needs: [models]
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))
     permissions:
       contents: write
     env:
