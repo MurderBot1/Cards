@@ -524,7 +524,7 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
 // verification wasn't possible; callers keep what they already had.
 std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reader, VectorIndex* index,
                                                       const std::function<std::optional<std::vector<float>>(const std::string&)>& embed,
-                                                      const std::string& game, const std::string& name) {
+                                                      const std::string& game, const std::string& name, bool embedder_ready) {
     if (!index || index->ntotal() == 0) return std::nullopt;
     Stage stage("printings");
     std::vector<cardcatalog::Printing> printings;
@@ -533,6 +533,13 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
         printings = reader.printings(game, name);
     }
     if (printings.empty()) return std::nullopt;
+    // One printing: there is nothing for the art to choose between, so it is the answer -- the same row the loop below
+    // would pick (it only runs when the embedder can produce a vector, which `embedder_ready` says), without the
+    // ~0.2 s of embedding it would need to find that out.
+    if (printings.size() == 1 && embedder_ready) {
+        Stage uid("printings_uid");
+        return reader.by_uid(printings[0].uid);
+    }
     std::optional<std::vector<float>> query;
     {
         Stage wait("printings_embed");  // normally ~0: the art embedding was started alongside the OCR
@@ -595,29 +602,16 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
         matched_name = c.name;
     };
 
-    // The art embedding does not depend on anything the text path finds, and most scans need it at the end (to pick
-    // the printing), so when there is exactly one game to try it starts right away on another thread, before any of the
-    // OCR, and runs alongside all of it (it used to start after the first OCR pass, leaving the scan waiting on it).
-    // Each game is embedded at most once per scan (the result is the same vector every time it is asked for).
+    // The art embedding is only needed to tell printings of one name apart (or as the last-resort art search), so it is
+    // computed when something asks for it and then kept for the rest of the scan. It used to be started speculatively
+    // alongside the OCR; on the phone that bought nothing (OCR and the embedder fill the same fast cores, so the scan took
+    // as long either way) and it was wasted work for every card that has only one printing.
     using Embedding = std::optional<std::vector<float>>;
     std::map<std::string, Embedding> embedded;
-    std::string prefetch_game;
-    std::future<Embedding> prefetch;
-    if (games_to_try.size() == 1 && embedder() && index() && index()->ntotal() > 0) {
-        prefetch_game = games_to_try[0];
-        Timings* timings = t_timings;
-        prefetch = std::async(std::launch::async, [this, &warped, game = prefetch_game, timings] {
-            t_timings = timings;
-            auto v = embed_art(warped, game);
-            t_timings = nullptr;
-            return v;
-        });
-    }
     auto embed = [&](const std::string& game) -> Embedding {
         auto it = embedded.find(game);
         if (it != embedded.end()) return it->second;
-        Embedding v = (prefetch.valid() && game == prefetch_game) ? prefetch.get() : embed_art(warped, game);
-        return embedded.emplace(game, std::move(v)).first->second;
+        return embedded.emplace(game, embed_art(warped, game)).first->second;
     };
 
     // --- exact-identifier OCR path, per game
@@ -674,7 +668,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     // which printing it is against every known printing of that name. OCR of the set-code/collector-number
     // text is small and easy to misread, and a misread can still land on a real (wrong) row.
     if (!matched_name.empty()) {
-        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name)) result = to_api_card(*art_row);
+        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name, embedder() != nullptr)) result = to_api_card(*art_row);
     }
 
     // the detector's box, in the original frame's pixel space, attached whether or not a card matched, so a

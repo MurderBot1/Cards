@@ -51,6 +51,7 @@ struct State {
     bool throw_on_ocr_load = false;
     bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
+    int embed_calls = 0;  // how many art embeddings were computed
     std::vector<std::string> log;
 };
 
@@ -73,6 +74,7 @@ class FakeEmbedder : public Embedder {
 public:
     explicit FakeEmbedder(State& s) : s_(s) {}
     std::vector<float> embed(const Image& im) override {
+        ++s_.embed_calls;
         auto it = s_.embed.find({im.width, im.height});
         return it == s_.embed.end() ? std::vector<float>(kDim, 0.f) : it->second;
     }
@@ -207,6 +209,34 @@ int main() {
         auto e = make(s);
         std::string got = uid_of(e.identify(flat_frame()).card);
         CHECK(got == "mtg-1" || got == "mtg-2");
+    }
+
+    // a name with one printing needs no art to pick its printing: same answer, and the art isn't embedded at all;
+    // a name with several printings is embedded exactly once
+    {
+        State s;
+        s.ocr[kMtgPrimary] = "LEA 232/302";  // Black Lotus: one printing
+        with_full_index(s);
+        s.embed[kMtgArt] = unit(0);          // the art "looks like" a Bolt, which must not matter
+        auto e = make(s);
+        CHECK_EQ(uid_of(e.identify(flat_frame()).card), std::string("mtg-3"));
+        CHECK_EQ(s.embed_calls, 0);
+
+        State s2;
+        s2.ocr[kMtgPrimary] = "LEA 161/302";  // Lightning Bolt: two printings
+        with_full_index(s2);
+        s2.embed[kMtgArt] = unit(1);
+        auto e2 = make(s2);
+        CHECK_EQ(uid_of(e2.identify(flat_frame()).card), std::string("mtg-2"));
+        CHECK_EQ(s2.embed_calls, 1);
+
+        // found by title instead of identifier: still no embedding for a single printing
+        State s3;
+        s3.ocr[kMtgTitle] = "Black Lotus";
+        with_full_index(s3);
+        auto e3 = make(s3);
+        CHECK_EQ(uid_of(e3.identify(flat_frame()).card), std::string("mtg-3"));
+        CHECK_EQ(s3.embed_calls, 0);
     }
 
     // ===== game routing =====
