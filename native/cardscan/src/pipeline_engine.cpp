@@ -475,6 +475,14 @@ std::optional<std::vector<float>> PipelineEngine::embed_art(const Image& warped,
 
 namespace {
 
+// Minimum cosine similarity for the art-only fallback to name a card. Deliberately low (conservative): it only has
+// to separate "some card's art" from "no card at all"; it is not tuned against real photos.
+constexpr float kMinArtScore = 0.35f;
+
+// Printings whose art scores differ by less than this are the same artwork (reprints); the printing the OCR read
+// from the card then wins instead of whichever reprint happens to come first.
+constexpr double kPrintingTie = 1e-3;
+
 // Top vector hit within the allowed game / candidate-name set.
 std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorIndex* index,
                                             const std::function<std::optional<std::vector<float>>(const std::string&)>& embed,
@@ -492,6 +500,9 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
         }
         for (int i = 0; i < kVectorTopK; ++i) {
             if (labels[i] < 0) continue;
+            // Art alone never names a card unless it is at least a plausible look-alike: a blank wall, table or hand
+            // scores far below this against every card, so it can no longer produce a (random) match.
+            if (scores[i] < kMinArtScore) break;
             auto card = reader.by_vector_idx(labels[i], game);
             if (!card) continue;
             // Filter by *name*, not uid: the index holds one row per printing, while the fuzzy candidates are
@@ -509,7 +520,8 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
 // verification wasn't possible; callers keep what they already had.
 std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reader, VectorIndex* index,
                                                       const std::function<std::optional<std::vector<float>>(const std::string&)>& embed,
-                                                      const std::string& game, const std::string& name) {
+                                                      const std::string& game, const std::string& name,
+                                                      const std::string& preferred_uid = "") {
     if (!index || index->ntotal() == 0) return std::nullopt;
     Stage stage("printings");
     auto printings = reader.printings(game, name);
@@ -519,6 +531,8 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
 
     const cardcatalog::Printing* best = nullptr;
     double best_score = -1.0;
+    double preferred_score = -2.0;
+    const cardcatalog::Printing* preferred = nullptr;
     for (const auto& p : printings) {
         std::vector<float> v = index->reconstruct(p.vector_idx);  // L2-normalized at build time
         double score = 0;
@@ -527,8 +541,13 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
             best = &p;
             best_score = score;
         }
+        if (!preferred_uid.empty() && p.uid == preferred_uid) {
+            preferred = &p;
+            preferred_score = score;
+        }
     }
     if (!best) return std::nullopt;
+    if (preferred && best_score - preferred_score < kPrintingTie) best = preferred;
     return reader.by_uid(best->uid);
 }
 
@@ -550,8 +569,10 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
 
     DetectResult det = detect_and_classify(detector(), frame);
     Image warped;
+    bool card_seen = det.bbox.has_value();
     {
         Stage stage("warp");
+        if (!card_seen) card_seen = find_card_quad(frame).has_value();
         warped = warp_perspective(frame);
     }
 
@@ -561,11 +582,12 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     else games_to_try.assign(kGames.begin(), kGames.end());
 
     std::optional<json> result;
-    std::string matched_game, matched_name;  // set once a (game, name) is resolved, to verify against art
+    std::string matched_game, matched_name, matched_uid;  // set once a (game, name) is resolved, to verify against art
     auto accept = [&](const cardcatalog::Card& c) {
         result = to_api_card(c);
         matched_game = c.game;
         matched_name = c.name;
+        matched_uid = c.uid;
     };
 
     // --- exact-identifier OCR path, per game
@@ -629,7 +651,8 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
 
         // art-vector fallback, restricted to the fuzzy-matched candidates (only reached when the name is
         // still unknown: no primary-parser hit and no confident fuzzy title match)
-        if (!result) {
+        // ...but never on a frame with no card in it and no readable text at all (blank wall, table, hand)
+        if (!result && (card_seen || !all.empty())) {
             std::set<std::string> candidate_names;
             std::vector<std::string> candidate_games;
             for (const auto& c : all) {
@@ -646,7 +669,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     // which printing it is against every known printing of that name. OCR of the set-code/collector-number
     // text is small and easy to misread, and a misread can still land on a real (wrong) row.
     if (!matched_name.empty()) {
-        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name)) result = to_api_card(*art_row);
+        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name, matched_uid)) result = to_api_card(*art_row);
     }
 
     // the detector's box, in the original frame's pixel space, attached whether or not a card matched, so a
