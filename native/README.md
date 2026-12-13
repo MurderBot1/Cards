@@ -20,7 +20,7 @@ Each concern is its own small library with its own tests, in the same style as
 | `cardvectors` | image download, batched embedding, crash-safe vector-index building | `download_images` / `build_vectors` |
 | `catalogtool` | the `binder-catalog` executable that runs the above | `build_scanner_models.py` |
 | `binder` | the app: `binder::App` (store + engine + server + `/api/*` routes), `main()` and the packaging | `app.py` |
-| `binder_android` | the JNI library the Android app loads | Chaquopy + `android_main.py` |
+| `binder_android` | the JNI library the Android app loads | loaded by `NativeBackend.kt` over JNI (no Python on Android) |
 | `cardvec`, `cardnet` | vector index, detection/OCR/embedding (ONNX Runtime) | faiss, ultralytics, paddleocr, torch |
 | `cardtest` | tiny header-only test helpers | — |
 
