@@ -1,5 +1,6 @@
 // Expected values below were produced by CPython's difflib / re / str.lower, so these tests
 // pin the C++ port to the behavior the Python scanner had.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -77,6 +78,68 @@ int main() {
     // equal scores break ties by string, largest first (heapq.nlargest on (score, string))
     CHECK(get_close_matches("abc", {"abd", "abe", "abf", "abx"}, 3, 0.1) == (V{"abx", "abf", "abe"}));
     CHECK(get_close_matches("ab", {"ac", "ad", "ae"}, 2, 0.1) == (V{"ae", "ad"}));
+
+    // ---- the prepared-candidates overload must return exactly what the plain one does (same names, same order),
+    // including for non-ASCII names and words, tiny cutoffs, and a list that was prepared for a different list.
+    {
+        const auto prepared = prepare_close_match_candidates(names);
+        const std::vector<std::string> words = {"lightnin bolt", "l1ghtning b0lt", "black lotus", "ubermut", "\xC3\xBC" "bermut", "\xE7\xA8\xB2\xE5\xA6\xBB",
+                                                "dark magic", "bolt", "", "zzzz", "lightning", "magician g1rl", "bl4ck lotu5"};
+        for (const auto& w : words)
+            for (double cutoff : {0.1, 0.55, 0.8})
+                for (size_t n : {size_t(1), size_t(3), size_t(20)})
+                    CHECK(get_close_matches(w, names, prepared, n, cutoff) == get_close_matches(w, names, n, cutoff));
+        const auto other = prepare_close_match_candidates(V{"x"});  // wrong size: falls back to decoding
+        CHECK(get_close_matches("dark magic", names, other, 5, 0.55) == get_close_matches("dark magic", names, 5, 0.55));
+        // a long list with repeated characters, where quick_ratio's character counting matters
+        V many;
+        for (int i = 0; i < 400; ++i) many.push_back("card name number " + std::to_string(i) + " aabbcc");
+        const auto many_prepared = prepare_close_match_candidates(many);
+        for (const std::string w : {"card name number 12 aabbcc", "kard nam number 7 abc", "aabbccaabbcc"})
+            CHECK(get_close_matches(w, many, many_prepared, 5, 0.6) == get_close_matches(w, many, 5, 0.6));
+    }
+
+    // ---- the early-out must not change the answer: compare with scoring every name and sorting (what difflib does)
+    {
+        auto reference = [](const std::string& word, const V& list, size_t n, double cutoff) {
+            std::vector<std::pair<double, std::string>> scored;
+            for (const auto& name : list) {
+                double r = sequence_ratio(name, word);  // the candidate is difflib's a, the word its b
+                if (r >= cutoff) scored.emplace_back(r, name);
+            }
+            std::sort(scored.begin(), scored.end(), [](const auto& l, const auto& r) { return l.first != r.first ? l.first > r.first : l.second > r.second; });
+            V out;
+            for (size_t i = 0; i < scored.size() && i < n; ++i) out.push_back(scored[i].second);
+            return out;
+        };
+        // many near-identical names, so scores tie and the string tie-break matters
+        V list;
+        const char* stems[] = {"lightning bolt", "lightning helix", "lightning strike", "light of hope", "bolt of lightning", "black lotus", "blacker lotus", "dark ritual", "dark magician", "dark confidant"};
+        for (const char* stem : stems)
+            for (int i = 0; i < 40; ++i) list.push_back(std::string(stem) + (i % 3 == 0 ? "" : " " + std::to_string(i % 7)));
+        list.push_back("\xC3\xBC" "bermut");
+        list.push_back("\xE7\xA8\xB2\xE5\xA6\xBB\xE3\x81\xAE\xE5\x89\xA3");
+        const auto prepared = prepare_close_match_candidates(list);
+        for (const std::string w : {"lightning bolt", "lightnin bolt", "blak lotus", "dark", "light", "dark magic", "zzz", "bolt", "lightning bolt 3", "\xC3\xBC" "bermut"})
+            for (double cutoff : {0.3, 0.55, 0.75})
+                for (size_t n : {size_t(1), size_t(2), size_t(5), size_t(50), size_t(500)}) {
+                    CloseMatchStats stats;
+                    const V got = get_close_matches(w, list, prepared, n, cutoff, &stats);
+                    CHECK(got == reference(w, list, n, cutoff));
+                    CHECK(stats.pruned <= stats.passed_bounds && stats.passed_bounds <= stats.candidates);
+                }
+        CHECK(get_close_matches("dark", list, prepared, 0, 0.3).empty());  // n = 0
+    }
+
+    // ---- collector number on old frames (no set code printed)
+    CHECK_EQ(parse_collector_number("Kev Walker TM & (c) 2013 Wizards of the Coast 2/249"), std::string("2"));
+    CHECK_EQ(parse_collector_number("146/249 R"), std::string("146"));
+    CHECK_EQ(parse_collector_number("012 / 249"), std::string("12"));    // spaces around the slash, leading zero
+    CHECK_EQ(parse_collector_number("(c) 2013 Wizards of the Coast"), std::string(""));  // a year is not a number/total
+    CHECK_EQ(parse_collector_number("250/249"), std::string(""));        // can't be above the set size
+    CHECK_EQ(parse_collector_number("x 12345/249"), std::string(""));    // too many digits to be a collector number
+    CHECK_EQ(parse_collector_number("note 7/3 then 5/249"), std::string("5"));  // the first plausible one
+    CHECK_EQ(parse_collector_number(""), std::string(""));
 
     // ---- exact-identifier patterns
     {

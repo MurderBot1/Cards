@@ -36,6 +36,14 @@ public:
         for (const auto& line : ocr_.recognize(image.data(), image.height, image.width)) out.push_back(line.text);
         return out;
     }
+    void report_timing(const std::function<void(const char*, double)>& sink) const override {
+        const cardnet::OcrTiming& t = cardnet::OcrPipeline::last_timing();
+        sink("ocr_det", t.det_ms);
+        sink("ocr_post", t.post_ms);
+        sink("ocr_rec", t.rec_ms);
+        sink("ocr_boxes", t.boxes);  // a count, not milliseconds
+        sink("ocr_lines", t.lines);  // a count, not milliseconds
+    }
 
 private:
     cardnet::OcrPipeline ocr_;

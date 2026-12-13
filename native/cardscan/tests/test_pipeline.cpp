@@ -51,6 +51,7 @@ struct State {
     bool throw_on_ocr_load = false;
     bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
+    int embed_calls = 0;  // how many art embeddings were computed
     std::vector<std::string> log;
 };
 
@@ -73,6 +74,7 @@ class FakeEmbedder : public Embedder {
 public:
     explicit FakeEmbedder(State& s) : s_(s) {}
     std::vector<float> embed(const Image& im) override {
+        ++s_.embed_calls;
         auto it = s_.embed.find({im.width, im.height});
         return it == s_.embed.end() ? std::vector<float>(kDim, 0.f) : it->second;
     }
@@ -207,6 +209,77 @@ int main() {
         auto e = make(s);
         std::string got = uid_of(e.identify(flat_frame()).card);
         CHECK(got == "mtg-1" || got == "mtg-2");
+    }
+
+    // a name with one printing needs no art to pick its printing: same answer, and the art isn't embedded at all;
+    // a name with several printings is embedded exactly once
+    {
+        State s;
+        s.ocr[kMtgPrimary] = "LEA 232/302";  // Black Lotus: one printing
+        with_full_index(s);
+        s.embed[kMtgArt] = unit(0);          // the art "looks like" a Bolt, which must not matter
+        auto e = make(s);
+        CHECK_EQ(uid_of(e.identify(flat_frame()).card), std::string("mtg-3"));
+        CHECK_EQ(s.embed_calls, 0);
+
+        State s2;
+        s2.ocr[kMtgPrimary] = "LEA 161/302";  // Lightning Bolt: two printings
+        with_full_index(s2);
+        s2.embed[kMtgArt] = unit(1);
+        auto e2 = make(s2);
+        CHECK_EQ(uid_of(e2.identify(flat_frame()).card), std::string("mtg-2"));
+        CHECK_EQ(s2.embed_calls, 1);
+
+        // found by title instead of identifier: still no embedding for a single printing
+        State s3;
+        s3.ocr[kMtgTitle] = "Black Lotus";
+        with_full_index(s3);
+        auto e3 = make(s3);
+        CHECK_EQ(uid_of(e3.identify(flat_frame()).card), std::string("mtg-3"));
+        CHECK_EQ(s3.embed_calls, 0);
+    }
+
+    // old frames print "146/249" but no set code: the collector number breaks a tie between printings whose art the
+    // embedding can't separate (a card's reprints share artwork), but never overrides art that clearly differs
+    {
+        const float r = 0.70710678f;
+        std::vector<float> both(kDim, 0.f);
+        both[0] = r;
+        both[1] = r;  // equally close to row 0 (mtg-1, LEA 161) and row 1 (mtg-2, M10 146)
+
+        State s;
+        s.ocr[kMtgTitle] = "Lightning Bolt";    // found by title; no set code in the corner text
+        s.ocr[kMtgPrimary] = "(c) 2013 Wizards of the Coast 146/249";
+        with_full_index(s);
+        s.embed[kMtgArt] = both;
+        auto e = make(s);
+        CHECK_EQ(uid_of(e.identify(flat_frame()).card), std::string("mtg-2"));   // 146 -> M10
+
+        State s2;
+        s2.ocr[kMtgTitle] = "Lightning Bolt";
+        s2.ocr[kMtgPrimary] = "(c) 2013 Wizards of the Coast 161/249";
+        with_full_index(s2);
+        s2.embed[kMtgArt] = both;
+        auto e2 = make(s2);
+        CHECK_EQ(uid_of(e2.identify(flat_frame()).card), std::string("mtg-1"));  // 161 -> LEA
+
+        // the art clearly says printing 0 (mtg-1): a collector number for the other one does not override it
+        State s3;
+        s3.ocr[kMtgTitle] = "Lightning Bolt";
+        s3.ocr[kMtgPrimary] = "(c) 2013 Wizards of the Coast 146/249";
+        with_full_index(s3);
+        s3.embed[kMtgArt] = unit(0);
+        auto e3 = make(s3);
+        CHECK_EQ(uid_of(e3.identify(flat_frame()).card), std::string("mtg-1"));
+
+        // a collector number no printing has changes nothing (no hint effect): the art's pick stands
+        State s4;
+        s4.ocr[kMtgTitle] = "Lightning Bolt";
+        s4.ocr[kMtgPrimary] = "(c) 2013 Wizards of the Coast 9/249";
+        with_full_index(s4);
+        s4.embed[kMtgArt] = unit(1);
+        auto e4 = make(s4);
+        CHECK_EQ(uid_of(e4.identify(flat_frame()).card), std::string("mtg-2"));
     }
 
     // ===== game routing =====

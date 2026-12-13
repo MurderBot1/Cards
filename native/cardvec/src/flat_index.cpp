@@ -193,7 +193,17 @@ std::shared_ptr<const void> map_file(const std::string& path, std::size_t length
     ::close(fd);
     if (base == MAP_FAILED) return nullptr;
     base_out = base;
-    return std::shared_ptr<const void>(base, [length](const void* p) { ::munmap(const_cast<void*>(p), length); });
+    std::shared_ptr<const void> mapping(base, [length](const void* p) { ::munmap(const_cast<void*>(p), length); });
+    // Ask the kernel to start reading the whole file in now, on a thread of its own. Without this the first search
+    // after a launch faults ~1 GB in from flash one page at a time (0.85 s measured on a phone, against ~0.1 s once the
+    // pages are in memory); with it the read overlaps the rest of start-up. It changes no bytes, only when they are read.
+    // The thread keeps the mapping alive until it is done, so a short-lived index can't be unmapped under it.
+    try {
+        std::thread([mapping, base, length] { ::madvise(const_cast<void*>(base), length, MADV_WILLNEED); }).detach();
+    } catch (const std::exception&) {
+        // no thread available: the pages are simply read on demand, as before
+    }
+    return mapping;
 }
 #endif
 constexpr std::size_t kHeaderBytes = 4 + 2 * sizeof(std::int64_t);

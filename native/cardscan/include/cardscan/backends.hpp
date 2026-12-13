@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,6 +31,8 @@ class Ocr {
 public:
     virtual ~Ocr() = default;
     virtual std::vector<std::string> recognize(const Image& image) = 0;  // text lines
+    // Diagnostics: where the time of the last recognize() call on this thread went, as (stage name, value) pairs.
+    virtual void report_timing(const std::function<void(const char*, double)>& sink) const { (void)sink; }
 };
 
 class Embedder {

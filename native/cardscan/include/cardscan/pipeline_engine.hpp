@@ -12,6 +12,7 @@
 // that need them are skipped.
 #pragma once
 
+#include "cardtext/text.hpp"
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -64,6 +65,7 @@ private:
     struct NameTable {
         std::vector<std::string> keys;                          // normalized names, first-seen order
         std::unordered_map<std::string, std::string> uid_by_key;  // -> uid of one printing
+        cardtext::CloseMatchCandidates prepared;                  // `keys` decoded once, for the fuzzy match on every scan
     };
     struct Candidate {
         std::string game, name;

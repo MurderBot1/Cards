@@ -5,7 +5,9 @@
 #include "cardnet/geometry.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 
 namespace cardnet {
@@ -99,11 +101,26 @@ OcrPipeline::OcrPipeline(const std::string& det_onnx_path, const std::string& re
       det_limit_side_(det_limit_side),
       rec_input_height_(rec_input_height) {}
 
+namespace {
+thread_local OcrTiming t_last_timing;
+using Clock = std::chrono::steady_clock;
+double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
+} // namespace
+
+const OcrTiming& OcrPipeline::last_timing() { return t_last_timing; }
+
 std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::int32_t h, std::int32_t w) {
+    OcrTiming timing;
+    struct Report {  // publishes the timing however this function returns
+        OcrTiming& t;
+        ~Report() { t_last_timing = t; }
+    } report{timing};
     if (h <= 0 || w <= 0) return {};
 
+    auto t0 = Clock::now();
     DetPrep prep = prep_for_detection(image_bgr, h, w, det_limit_side_);
     auto det_outputs = det_session_.run(prep.chw.data(), {1, 3, prep.resized_h, prep.resized_w});
+    timing.det_ms = ms_since(t0);
     if (det_outputs.empty()) throw std::runtime_error("cardnet: OCR detector ONNX model produced no output");
 
     const auto& prob = det_outputs[0];
@@ -113,7 +130,10 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
     std::int32_t map_h = static_cast<std::int32_t>(prob.shape[prob.shape.size() - 2]);
     std::int32_t map_w = static_cast<std::int32_t>(prob.shape[prob.shape.size() - 1]);
 
+    t0 = Clock::now();
     auto boxes = db_postprocess(prob.data.data(), map_h, map_w);
+    timing.post_ms = ms_since(t0);
+    timing.boxes = static_cast<int>(boxes.size());
     if (boxes.empty()) return {};
 
     std::vector<float> page_rgb = to_hwc_rgb_float(image_bgr, h, w);
@@ -122,10 +142,9 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
         OcrLine ocr;
         float avg_y, avg_x;
     };
-    std::vector<Line> lines;
-    lines.reserve(boxes.size());
 
-    for (auto& box : boxes) {
+    // Reads one text box: crop it out, run the recognizer, decode.
+    auto read_box = [&](const auto& box) -> std::optional<Line> {
         // Map the quad from the detector's resized coordinate space back
         // to the original image's own pixel space.
         std::array<Point2f, 4> quad = box.quad;
@@ -138,7 +157,7 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
 
         float edge_w = std::max(dist(quad[0], quad[1]), dist(quad[2], quad[3]));
         float edge_h = std::max(dist(quad[0], quad[3]), dist(quad[1], quad[2]));
-        if (edge_w < 1.f || edge_h < 1.f) continue;
+        if (edge_w < 1.f || edge_h < 1.f) return std::nullopt;
 
         // PaddleOCR rotates near-vertical text lines 90 degrees before
         // recognition; approximate that by feeding warp_quad a
@@ -171,18 +190,29 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
         }
 
         auto rec_outputs = rec_session_.run(chw.data(), {1, 3, dst_h, dst_w});
-        if (rec_outputs.empty()) continue;
+        if (rec_outputs.empty()) return std::nullopt;
         const auto& logits = rec_outputs[0];
-        if (logits.shape.size() != 3 || logits.shape[0] != 1) continue; // expect (1, T, num_classes)
+        if (logits.shape.size() != 3 || logits.shape[0] != 1) return std::nullopt; // expect (1, T, num_classes)
         std::int64_t T = logits.shape[1], num_classes = logits.shape[2];
 
         CtcResult decoded = ctc_greedy_decode(logits.data.data(), T, num_classes, dictionary_);
-        if (decoded.text.empty()) continue;
+        if (decoded.text.empty()) return std::nullopt;
 
         float avg_y = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4.f;
         float avg_x = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4.f;
-        lines.push_back({OcrLine{std::move(decoded.text), decoded.confidence}, avg_y, avg_x});
-    }
+        return Line{OcrLine{std::move(decoded.text), decoded.confidence}, avg_y, avg_x};
+    };
+
+    std::vector<std::optional<Line>> read(boxes.size());
+    t0 = Clock::now();
+    for (std::size_t i = 0; i < boxes.size(); ++i) read[i] = read_box(boxes[i]);
+    timing.rec_ms = ms_since(t0);
+
+    std::vector<Line> lines;
+    lines.reserve(boxes.size());
+    for (auto& r : read)
+        if (r) lines.push_back(std::move(*r));
+    timing.lines = static_cast<int>(lines.size());
 
     std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) {
         if (std::fabs(a.avg_y - b.avg_y) > 1e-3f) return a.avg_y < b.avg_y;
