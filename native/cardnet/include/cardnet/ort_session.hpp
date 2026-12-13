@@ -19,6 +19,11 @@
 
 namespace cardnet {
 
+// A tuning knob read from the environment, for trying settings without a rebuild: the Android system property
+// debug.binder.<name> (set with `adb shell setprop`), or the environment variable BINDER_<NAME> elsewhere. Returns
+// `fallback` when it isn't set, so nothing changes unless someone sets one.
+int tuning(const char* name, int fallback);
+
 class OrtSession {
 public:
     struct Tensor {

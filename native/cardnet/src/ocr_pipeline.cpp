@@ -210,7 +210,7 @@ std::vector<OcrLine> OcrPipeline::recognize(const std::uint8_t* image_bgr, std::
 
     std::vector<std::optional<Line>> read(boxes.size());
     t0 = Clock::now();
-    const std::size_t workers = std::min<std::size_t>(boxes.size(), 4);
+    const std::size_t workers = std::min<std::size_t>(boxes.size(), static_cast<std::size_t>(std::max(1, tuning("ocr_workers", 4))));
     if (workers <= 1) {
         for (std::size_t i = 0; i < boxes.size(); ++i) read[i] = read_box(boxes[i]);
     } else {

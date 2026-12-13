@@ -2,13 +2,33 @@
 
 #include <onnxruntime_cxx_api.h>
 
+#include <cctype>
+#include <cstdlib>
 #include <stdexcept>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 
 namespace cardnet {
+
+int tuning(const char* name, int fallback) {
+#ifdef __ANDROID__
+    char value[PROP_VALUE_MAX] = {0};
+    const std::string prop = std::string("debug.binder.") + name;
+    if (__system_property_get(prop.c_str(), value) > 0) return std::atoi(value);
+    return fallback;
+#else
+    std::string env = "BINDER_";
+    for (const char* c = name; *c; ++c) env += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+    const char* value = std::getenv(env.c_str());
+    return value && *value ? std::atoi(value) : fallback;
+#endif
+}
 
 namespace {
 
@@ -46,7 +66,9 @@ struct OrtSession::Impl {
 OrtSession::OrtSession(const std::string& model_path, int num_threads) : impl_(new Impl()) {
     try {
         Ort::SessionOptions options;
-        if (num_threads > 0) options.SetIntraOpNumThreads(num_threads);
+        const int threads = num_threads > 0 ? num_threads : tuning("ort_threads", 0);
+        if (threads > 0) options.SetIntraOpNumThreads(threads);
+        if (tuning("ort_spin", 1) == 0) options.AddConfigEntry("session.intra_op.allow_spinning", "0");
         options.SetGraphOptimizationLevel(ORT_ENABLE_ALL);
 
 #ifdef _WIN32
