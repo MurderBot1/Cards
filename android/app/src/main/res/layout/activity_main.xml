@@ -8,7 +8,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Shown while android_main.start() spins up Flask on its background
+    <!-- Shown while the native backend (NativeBackend.kt) starts its server on a background
          thread — MainActivity hides this once the first page load
          succeeds (see the retry loop in loadWhenReady()). -->
     <LinearLayout
