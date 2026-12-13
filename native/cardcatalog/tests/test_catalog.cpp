@@ -172,6 +172,9 @@ int main() {
         CHECK_EQ(printings.size(), static_cast<size_t>(2));
         CHECK(printings[0].uid == "mtg-1" && printings[0].vector_idx == 0);
         CHECK(printings[1].uid == "mtg-2" && printings[1].vector_idx == 1);
+        // the lookup has to go through the (game, name) index; without the unary plus SQLite walks idx_cards_vector_idx
+        // instead (every card that has a vector, ~80 ms on a phone for a full catalog)
+        CHECK(r.printings_plan("mtg", "Lightning Bolt").find("idx_cards_game_name") != std::string::npos);
 
         // unique_names collapses printings to the smallest uid, ordered by name
         auto names = r.unique_names("mtg");
