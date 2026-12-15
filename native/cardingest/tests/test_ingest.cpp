@@ -88,9 +88,9 @@ int main() {
               {"rarity", "uncommon"}, {"layout", "normal"}, {"image_uris", {{"normal", "http://img/ubermut.jpg"}}}});
         line({{"id", "ddd"}, {"name", "稲妻の剣"}, {"set", "jpn"}, {"set_name", "Japanese Printing"}, {"collector_number", "77"},
               {"rarity", "rare"}, {"layout", "normal"}, {"image_uris", {{"normal", "http://img/jp.jpg"}}}});
-        // left out: art cards, tokens, double-faced tokens
-        line({{"id", "eee"}, {"name", "Lightning Bolt // Art"}, {"layout", "art_series"}, {"set", "aaa"}});
-        line({{"id", "fff"}, {"name", "Goblin"}, {"layout", "token"}, {"set", "tm10"}});
+        // art cards, tokens and double-faced tokens are included
+        line({{"id", "eee"}, {"name", "Lightning Bolt // Art"}, {"layout", "art_series"}, {"set", "aaa"}, {"image_uris", {{"normal", "http://img/art.jpg"}}}});
+        line({{"id", "fff"}, {"name", "Goblin"}, {"layout", "token"}, {"set", "tm10"}, {"image_uris", {{"normal", "http://img/goblin.jpg"}}}});
         line({{"id", "ggg"}, {"name", "Spirit // Spirit"}, {"layout", "double_faced_token"}, {"set", "tm10"}});
         // malformed entries are skipped, not fatal: no id, no name
         line({{"name", "No Id"}, {"set", "zzz"}, {"layout", "normal"}});
@@ -100,8 +100,8 @@ int main() {
         net.pages["http://x/all.gz"] = {200, gzip(jsonl)};
 
         auto stats = cardingest::ingest_mtg(fetcher, writer, log_fn);
-        CHECK_EQ(stats.cards, static_cast<size_t>(5));
-        CHECK_EQ(stats.skipped, static_cast<size_t>(5));  // art_series, token, double_faced_token, no id, no name
+        CHECK_EQ(stats.cards, static_cast<size_t>(8));
+        CHECK_EQ(stats.skipped, static_cast<size_t>(2));  // no id, no name
 
         auto bolt = card(db, "mtg-aaa");
         CHECK(bolt.has_value());
@@ -119,15 +119,17 @@ int main() {
         CHECK(delver && delver->image_url == "http://img/delver-front.jpg" && delver->rarity == "Common");
         CHECK(card(db, "mtg-ccc") && card(db, "mtg-ccc")->name_lower == "übermut");
         CHECK(card(db, "mtg-ddd") && card(db, "mtg-ddd")->name == "稲妻の剣");
-        CHECK(!card(db, "mtg-eee") && !card(db, "mtg-fff") && !card(db, "mtg-ggg"));
+        CHECK(card(db, "mtg-eee") && card(db, "mtg-eee")->image_url == "http://img/art.jpg");
+        CHECK(card(db, "mtg-fff") && card(db, "mtg-fff")->name == "Goblin");
+        CHECK(card(db, "mtg-ggg") && card(db, "mtg-ggg")->name == "Spirit // Spirit");
         auto bare = card(db, "mtg-iii");
         CHECK(bare && bare->image_url.empty() && bare->set_code.empty() && bare->rarity.empty());
 
         // re-running is safe and doesn't download again (the bulk file is cached)
         auto again = cardingest::ingest_mtg(fetcher, writer, log_fn);
-        CHECK_EQ(again.cards, static_cast<size_t>(5));
+        CHECK_EQ(again.cards, static_cast<size_t>(8));
         CHECK_EQ(net.hits["http://x/all.gz"], 1);
-        CHECK_EQ(cardcatalog::Reader(db).count(), static_cast<std::int64_t>(5));
+        CHECK_EQ(cardcatalog::Reader(db).count(), static_cast<std::int64_t>(8));
 
         // shape problems fail loudly with a useful message
         FakeTransport bad_net;
