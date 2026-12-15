@@ -86,8 +86,11 @@ class MainActivity : AppCompatActivity() {
 
         val frontendDir = extractFrontendAssets()
         val needsDownload = DATA_FILES.any { !File(filesDir, "data/$it").exists() }
-        val askFirst = needsDownload && isOnMeteredNetwork()
-        val port = NativeBackend.start(filesDir.absolutePath, frontendDir.absolutePath, 0, !askFirst)
+        val metered = isOnMeteredNetwork()
+        val askFirst = needsDownload && metered
+        // With the catalog already here, the backend also checks for a newer one on launch (about 1.2 GB when there is
+        // one), which is left for an unmetered connection.
+        val port = NativeBackend.start(filesDir.absolutePath, frontendDir.absolutePath, 0, !askFirst && (needsDownload || !metered))
         if (port <= 0) {
             // Nothing to load; the reason is in logcat (tag "Binder").
             loadingOverlay.visibility = View.GONE
