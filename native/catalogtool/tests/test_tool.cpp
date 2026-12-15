@@ -79,7 +79,6 @@ void serve_fixtures(FakeNet& net) {
                   {"layout", "normal"}, {"image_uris", {{"normal", "http://img/m1"}}}}.dump() + "\n";
     jsonl += json{{"id", "m2"}, {"name", "Black Lotus"}, {"set", "lea"}, {"set_name", "Alpha"}, {"collector_number", "232"}, {"rarity", "rare"},
                   {"layout", "normal"}, {"image_uris", {{"normal", "http://img/m2"}}}}.dump() + "\n";
-    jsonl += json{{"id", "tok"}, {"name", "Goblin"}, {"layout", "token"}}.dump() + "\n";
     net.pages["http://x/all.gz"] = {200, gzip(jsonl)};
 
     net.pages[s.pokemon_sets] = {200, json::array({{{"id", "base1"}, {"name", "Base"}, {"ptcgoCode", "BS"}}}).dump()};
@@ -126,7 +125,7 @@ int main() {
         CHECK(fs::exists(db) && fs::exists(index));
         {
             cardcatalog::Reader r(db);
-            CHECK_EQ(r.count(), static_cast<std::int64_t>(4));  // 2 MTG (the token is left out) + Pokémon + Yu-Gi-Oh!
+            CHECK_EQ(r.count(), static_cast<std::int64_t>(4));  // 2 MTG + Pokémon + Yu-Gi-Oh!
             std::set<std::int64_t> idx;
             for (const char* uid : {"mtg-m1", "mtg-m2", "pkm-base1-4", "ygo-46986414-LOB-EN005"}) {
                 auto c = r.by_uid(uid);

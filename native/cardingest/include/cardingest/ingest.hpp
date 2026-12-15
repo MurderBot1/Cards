@@ -28,7 +28,7 @@ struct Sources {
 
 struct Stats {
     std::size_t cards = 0;    // rows written
-    std::size_t skipped = 0;  // source entries left out (tokens, art series, entries missing an id or name, failed sets)
+    std::size_t skipped = 0;  // source entries left out (entries missing an id or name, failed sets)
 };
 
 // How many rows accumulate before one transaction writes them: the point is the transaction, not the statement

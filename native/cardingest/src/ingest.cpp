@@ -104,11 +104,7 @@ Stats ingest_mtg(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, const
         uri, "scryfall_all_cards",
         [&](const json& c) {
             if (++seen % 50000 == 0) log("[mtg] " + std::to_string(seen) + " printings read...");
-            std::string layout = str(c, "layout");
-            if (layout == "art_series" || layout == "token" || layout == "double_faced_token") {
-                ++stats.skipped;
-                return;
-            }
+            // Art cards (layout "art_series") and tokens are kept: people scan them too.
             std::string id = str(c, "id"), name = str(c, "name");
             if (id.empty() || name.empty()) {
                 ++stats.skipped;
