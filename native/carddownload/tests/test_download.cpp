@@ -101,5 +101,86 @@ int main() {
     CHECK(carddownload::download_missing(t, data, opt).ok);  // and the next launch retries
     CHECK_EQ(slurp(data / "b.bin"), std::string("BBB"));
 
+
+    // ===================== refresh_catalog =====================
+    {
+        cardtest::TempDir tmp2;
+        const fs::path d = tmp2.path() / "d";
+        carddownload::Options o;
+        o.base_url = "http://x/Assets/";
+        o.release_url = "http://x/release";
+        o.catalog_files = {"a.bin", "b.bin"};
+        auto release = [](long long ida, unsigned long long sa, long long idb, unsigned long long sb) {
+            return nlohmann::json{{"assets", {{{"name", "a.bin"}, {"id", ida}, {"size", sa}}, {{"name", "b.bin"}, {"id", idb}, {"size", sb}}, {{"name", "other"}, {"id", 9}, {"size", 1}}}}}.dump();
+        };
+        FakeTransport net;
+        net.pages["http://x/release"] = release(1, 3, 2, 3);
+        net.pages["http://x/Assets/a.bin"] = "AAA";
+        net.pages["http://x/Assets/b.bin"] = "BBB";
+
+        // nothing to refresh until both files exist, and then no request is made at all
+        CHECK(!carddownload::refresh_catalog(net, d, o).updated);
+        CHECK(net.requested.empty());
+        fs::create_directories(d);
+        std::ofstream(d / "a.bin", std::ios::binary) << "AAA";
+        std::ofstream(d / "b.bin", std::ios::binary) << "BBB";
+
+        // same sizes, no record yet: nothing downloaded, the upload is remembered
+        auto r1 = carddownload::refresh_catalog(net, d, o);
+        CHECK(!r1.updated && r1.error.empty());
+        CHECK_EQ(net.requested.size(), size_t(1));  // just the release listing
+        CHECK(fs::exists(d / "catalog-version.txt"));
+        CHECK(!fs::exists(d / "assets-release.json.part"));
+
+        // the same upload again: still nothing to do
+        net.requested.clear();
+        CHECK(!carddownload::refresh_catalog(net, d, o).updated);
+        CHECK_EQ(net.requested.size(), size_t(1));
+
+        // one file uploaded again: both are fetched and swapped in together, and the hook ran first
+        net.pages["http://x/release"] = release(1, 3, 5, 4);
+        net.pages["http://x/Assets/a.bin"] = "A2A2";
+        net.pages["http://x/Assets/b.bin"] = "B2B2";
+        bool hooked = false;
+        auto o2 = o;
+        o2.before_replace = [&] { hooked = !fs::exists(d / "a.bin.old"); };
+        net.requested.clear();
+        auto r2 = carddownload::refresh_catalog(net, d, o2);
+        CHECK(r2.updated && r2.error.empty() && hooked);
+        CHECK_EQ(slurp(d / "a.bin"), std::string("A2A2"));
+        CHECK_EQ(slurp(d / "b.bin"), std::string("B2B2"));
+        CHECK(!fs::exists(d / "a.bin.old") && !fs::exists(d / "a.bin.new") && !fs::exists(d / "b.bin.new"));
+        net.requested.clear();
+        CHECK(!carddownload::refresh_catalog(net, d, o).updated);  // and now it is current
+        CHECK_EQ(net.requested.size(), size_t(1));
+
+        // a failed download keeps the old pair and leaves nothing behind; the next launch retries
+        net.pages["http://x/release"] = release(7, 3, 8, 3);
+        net.pages.erase("http://x/Assets/b.bin");
+        auto r3 = carddownload::refresh_catalog(net, d, o);
+        CHECK(!r3.updated && !r3.error.empty());
+        CHECK_EQ(slurp(d / "a.bin"), std::string("A2A2"));
+        CHECK(!fs::exists(d / "a.bin.new") && !fs::exists(d / "b.bin.new"));
+        net.pages["http://x/Assets/b.bin"] = "B3B";
+        net.pages["http://x/Assets/a.bin"] = "A3A";
+        CHECK(carddownload::refresh_catalog(net, d, o).updated);
+        CHECK_EQ(slurp(d / "b.bin"), std::string("B3B"));
+
+        // an unreachable or unreadable release changes nothing (and is not fatal)
+        net.pages.erase("http://x/release");
+        auto r4 = carddownload::refresh_catalog(net, d, o);
+        CHECK(!r4.updated && !r4.error.empty());
+        net.pages["http://x/release"] = "not json";
+        CHECK(!carddownload::refresh_catalog(net, d, o).updated);
+        CHECK_EQ(slurp(d / "a.bin"), std::string("A3A"));
+
+        // a device with files but no record and a different size is treated as old
+        fs::remove(d / "catalog-version.txt");
+        net.pages["http://x/release"] = release(7, 3, 8, 99);
+        net.pages["http://x/Assets/b.bin"] = std::string(99, 'z');
+        CHECK(carddownload::refresh_catalog(net, d, o).updated);
+        CHECK_EQ(fs::file_size(d / "b.bin"), 99ull);
+    }
+
     return cardtest::finish("carddownload");
 }

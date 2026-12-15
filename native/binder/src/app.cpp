@@ -152,6 +152,21 @@ void App::warm_up_in_background() {
             }
             engine->warm_up();
             setup->set_warming(false);
+            // A newer catalog may have been published since this device got its copy. The old one keeps working
+            // meanwhile (no setup screen); once the new pair is in, the engine loads it.
+            try {
+                auto transport = make_transport();
+                carddownload::Options refresh = download;
+                refresh.before_replace = [engine] { engine->reload_data(); };
+                auto r = carddownload::refresh_catalog(*transport, data_dir, refresh,
+                                                       [&](const std::string& m) { Impl::say(options, "[catalog] " + m); });
+                if (r.updated) {
+                    engine->reload_data();
+                    engine->warm_up();
+                }
+            } catch (const std::exception& e) {
+                Impl::say(options, std::string("[catalog] update check failed: ") + e.what());
+            }
         }).detach();
         return;
     }
