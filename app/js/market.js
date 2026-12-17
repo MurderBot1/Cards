@@ -257,11 +257,13 @@ async function openOffers(card) {
   const big = bigImage(card.image);
   sheet.body.innerHTML = `
     <div class="offers-head">
-      <span class="offers-art">${big ? `<img src="${escapeHtml(big)}" alt="${escapeHtml(card.name)}">` : artHtml('', card.name)}</span>
+      <div class="offers-art-col">
+        <span class="offers-art">${big ? `<img src="${escapeHtml(big)}" alt="${escapeHtml(card.name)}">` : artHtml('', card.name)}</span>
+        <button class="btn btn-secondary btn-small offers-flip hidden" type="button" data-role="flip">Flip card</button>
+      </div>
       <div class="offers-title">
         <p class="offers-name">${escapeHtml(card.name)}</p>
         <p class="market-meta">${meta}</p>
-        <button class="link-btn offers-flip hidden" type="button" data-role="flip">Flip card</button>
         <div class="offers-text" data-role="text" aria-live="polite"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>
       </div>
     </div>
