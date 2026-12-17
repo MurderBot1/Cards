@@ -364,6 +364,13 @@ export const api = {
     return request(`/search?game=${encodeURIComponent(game)}&q=${encodeURIComponent(query)}${paging}`);
   },
 
+  // The back picture of a double-faced card: { image } ('' for a single-faced one). The website has no catalog to ask.
+  async cardBack(uid) {
+    if (USE_MOCK || IS_WEB) return { image: '' };
+    // BACKEND: GET /api/card-back?uid=<catalog id> -> { image }
+    return request(`/card-back?uid=${encodeURIComponent(uid)}`);
+  },
+
   // ---- live detection (scan-modal preview loop) ---------------------------
   async detectCard(imageBlob, signal) {
     if (USE_MOCK) {

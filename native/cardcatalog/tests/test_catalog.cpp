@@ -60,6 +60,9 @@ int main() {
         CHECK_EQ(r.by_vector_idx(1, "mtg")->uid, std::string("mtg-a"));  // the back's vector belongs to the front card
         CHECK_EQ(r.by_vector_idx(1, "mtg")->image_url, std::string("http://x/front.jpg"));
         CHECK_EQ(r.lookup("mtg", "AAA", "7")->uid, std::string("mtg-a"));
+        CHECK_EQ(r.back_face_image("mtg-a").value_or(""), std::string("http://x/back.jpg"));
+        CHECK_EQ(r.back_face_image("mtg-a~back").value_or(""), std::string("http://x/back.jpg"));  // either uid asks the same question
+        CHECK(!r.back_face_image("mtg-zzz").has_value());
         CHECK_EQ(r.search("mtg", "front").size(), static_cast<size_t>(1));
         CHECK_EQ(r.search("", "").size(), static_cast<size_t>(1));
         CHECK_EQ(r.unique_names("mtg").size(), static_cast<size_t>(1));

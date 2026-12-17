@@ -31,6 +31,7 @@ public:
         last_search_offset = offset;
         return json::array({{{"name", "Lightning Bolt"}, {"game", game}}});
     }
+    std::string back_image(const std::string& uid) override { return uid == "mtg-dfc" ? "http://x/back.jpg" : ""; }
     cardscan::Result detect(const std::string& image) override {
         ++detect_calls;
         last_image = image;
@@ -316,6 +317,11 @@ int main() {
     CHECK_EQ(engine.last_search_offset, 0);
     cli.Get("/api/search?game=mtg&q=bolt&limit=0");
     CHECK_EQ(engine.last_search_limit, 1);
+
+    // ---- the back of a double-faced card
+    CHECK_EQ(parse(cli.Get("/api/card-back?uid=mtg-dfc"))["image"], json("http://x/back.jpg"));
+    CHECK_EQ(parse(cli.Get("/api/card-back?uid=mtg-plain"))["image"], json(""));
+    CHECK_EQ(parse(cli.Get("/api/card-back"))["image"], json(""));
 
     // ---- detect / scan: multipart upload plumbing
     httplib::MultipartFormDataItems no_image = {{"game", "mtg", "", ""}};

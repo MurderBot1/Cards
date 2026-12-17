@@ -8,6 +8,7 @@
  */
 import { newCondition } from './newCondition.js';
 import { api, accountRequest, CONDITIONS, DEFAULT_CONDITION } from './api.js';
+import { backImageFor, flipLabel, faceImage } from './cardFaces.js';
 import { getSession } from './session.js';
 import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
@@ -227,6 +228,7 @@ const els = {
   cardDetailModal: document.getElementById('modal-card-detail'),
   cardDetailClose: document.getElementById('card-detail-close'),
   cardDetailImage: document.getElementById('card-detail-image'),
+  cardDetailFlip: document.getElementById('card-detail-flip'),
   cardDetailName: document.getElementById('card-detail-name'),
   cardDetailMeta: document.getElementById('card-detail-meta'),
   cardDetailPrice: document.getElementById('card-detail-price'),
@@ -1581,11 +1583,33 @@ els.setBtn.addEventListener('click', () => {
 // -----------------------------------------------------------------
 // card detail lightbox — bigger image + condition + quantity editing
 // -----------------------------------------------------------------
+// The sheet shows the front of a card; a double-faced card also gets a "Flip card" button for its back.
+let detailBackImage = '';
+let detailShowingBack = false;
+function showDetailFace() {
+  const src = faceImage(detailCard, detailBackImage, detailShowingBack);
+  els.cardDetailImage.innerHTML = src
+    ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(detailCard.name)}">`
+    : `<div class="card-detail-placeholder">${cardIcon()}</div>`;
+  els.cardDetailFlip.textContent = flipLabel(detailShowingBack);
+}
+els.cardDetailFlip.addEventListener('click', () => {
+  if (!detailCard || !detailBackImage) return;
+  detailShowingBack = !detailShowingBack;
+  showDetailFace();
+});
+
 function openCardDetail(card) {
   detailCard = card;
-  els.cardDetailImage.innerHTML = card.image
-    ? `<img src="${escapeHtml(card.image)}" alt="${escapeHtml(card.name)}">`
-    : `<div class="card-detail-placeholder">${cardIcon()}</div>`;
+  detailBackImage = '';
+  detailShowingBack = false;
+  els.cardDetailFlip.classList.add('hidden');
+  showDetailFace();
+  backImageFor(card, (uid) => api.cardBack(uid)).then((back) => {
+    if (detailCard !== card || !back) return;   // moved on to another card meanwhile, or a single-faced one
+    detailBackImage = back;
+    els.cardDetailFlip.classList.remove('hidden');
+  });
   els.cardDetailName.textContent = card.name;
   const metaParts = [GAME_LABELS[card.game] || card.game, card.set, card.rarity].filter(Boolean);
   els.cardDetailMeta.textContent = metaParts.join(' · ');

@@ -31,6 +31,9 @@ public:
     // blur score is below `min_blur_score` are rejected before the expensive pipeline.
     virtual Result scan(const std::string& image_bytes, const std::string& game_hint, double min_blur_score) = 0;
 
+    // The picture on the back of a double-faced card, by the card's catalog id; "" for any other card.
+    virtual std::string back_image(const std::string& /*uid*/) { return ""; }
+
     // Load models/indexes now instead of on the first request. Safe to call from a background thread.
     virtual void warm_up() {}
 };

@@ -657,6 +657,7 @@ svg {
   display: flex; align-items: center; justify-content: center;
 }
 .card-detail-image img { width: 100%; height: 100%; object-fit: cover; }
+.card-detail-flip { display: block; margin: -6px auto 12px; font-weight: 600; }
 .card-detail-placeholder { color: var(--text-faint); }
 .card-detail-placeholder svg { width: 40px; height: 40px; }
 .card-detail-name {

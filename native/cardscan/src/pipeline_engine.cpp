@@ -797,6 +797,17 @@ json PipelineEngine::search(const std::string& game, const std::string& query, i
     }
 }
 
+std::string PipelineEngine::back_image(const std::string& uid) {
+    if (!is_ready() || uid.empty()) return "";
+    try {
+        auto lease = lease_reader();
+        return (*lease).back_face_image(uid).value_or("");
+    } catch (const std::exception& e) {
+        log_(std::string("back image lookup failed (") + e.what() + ")");
+        return "";
+    }
+}
+
 Result PipelineEngine::detect(const std::string& image_bytes) {
     RequestTimer timer("detect", log_);
     std::optional<Image> img;
