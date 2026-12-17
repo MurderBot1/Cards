@@ -10,6 +10,7 @@
  */
 import { getJson, yugiohPasscode } from './priceSources.js';
 import { pokemonId } from './cardTypeSources.js';
+import { escapeHtml } from './dom.js';
 
 const clean = (s) => String(s == null ? '' : s).replace(/\r/g, '').trim();
 const join = (parts, sep = '\n') => parts.map(clean).filter(Boolean).join(sep);
@@ -78,6 +79,18 @@ export function yugiohText(card) {
     card.def !== undefined && card.def !== null ? `DEF ${card.def}` : '',
   ].filter(Boolean).join(' · ');
   return join([join([join([card.type, card.race], ' — '), stats]), card.desc], '\n\n');
+}
+
+// ---- Magic's symbols ({T}, {2}{B}, {W/U}, ...) as pictures --------------------------------------------------
+
+const SYMBOL = /\{([A-Z0-9]{1,3}(?:\/[A-Z0-9]{1,3}){0,2})\}/g;
+
+/** Scryfall's picture of one symbol: "{T}" -> .../card-symbols/T.svg, "{W/U}" -> WU.svg, "{B/P}" -> BP.svg. */
+export const manaSymbolUrl = (code) => `https://svgs.scryfall.io/card-symbols/${String(code).replace(/\//g, '')}.svg`;
+
+/** Card text as safe HTML with each {symbol} turned into its picture (the text stays as the alt, so it copies and reads aloud as before). */
+export function manaSymbolsHtml(text) {
+  return escapeHtml(text).replace(SYMBOL, (all, code) => `<img class="mana" src="${manaSymbolUrl(code)}" alt="${all}" loading="lazy">`);
 }
 
 // ---- looking one card up ------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bigImage, lookUpCardText, pokemonText, scryfallText, yugiohText } from '../js/cardText.js';
+import { bigImage, lookUpCardText, manaSymbolsHtml, manaSymbolUrl, pokemonText, scryfallText, yugiohText } from '../js/cardText.js';
 
 test('a bigger picture of the card, from the small one the search gives', () => {
   assert.equal(bigImage('https://cards.scryfall.io/small/front/a/b/abc.jpg?1700000000'), 'https://cards.scryfall.io/large/front/a/b/abc.jpg?1700000000');
@@ -80,4 +80,17 @@ test('a card with no usable id is not looked up, and a site that is down throws 
   const id = 'mtg-aaaaaaaa-2222-4333-8444-555555555555';
   await assert.rejects(lookUpCardText({ id, game: 'mtg' }, async () => reply({}, 503)), /503/);
   assert.equal(await lookUpCardText({ id, game: 'mtg' }, async () => reply({ name: 'Back', type_line: 'Land', oracle_text: '' })), 'Back\nLand', 'asked again after the failure');
+});
+
+test("Magic's {symbols} become pictures, and everything else is escaped", () => {
+  assert.equal(manaSymbolUrl('T'), 'https://svgs.scryfall.io/card-symbols/T.svg');
+  assert.equal(manaSymbolUrl('W/U'), 'https://svgs.scryfall.io/card-symbols/WU.svg');
+  assert.equal(manaSymbolUrl('B/P'), 'https://svgs.scryfall.io/card-symbols/BP.svg');
+  const html = manaSymbolsHtml('{2}{B}, {T}: Add {B}.\nGets +1/+1 <b>');
+  assert.equal((html.match(/<img class="mana"/g) || []).length, 4);
+  assert.ok(html.includes('src="https://svgs.scryfall.io/card-symbols/2.svg" alt="{2}"'));
+  assert.ok(html.includes('alt="{T}"'));
+  assert.ok(html.includes('.\nGets +1/+1 &lt;b&gt;'), 'text and line breaks are kept, markup is escaped');
+  assert.equal(manaSymbolsHtml('{W/U/P} {foo} {} <script>'), '<img class="mana" src="https://svgs.scryfall.io/card-symbols/WUP.svg" alt="{W/U/P}" loading="lazy"> {foo} {} &lt;script&gt;');
+  assert.equal(manaSymbolsHtml(''), '');
 });
