@@ -1,6 +1,6 @@
 // Double-faced cards (transform, modal, reversible): the catalog keeps the front as the card and the back as a hidden
 // second picture. The card sheet asks the local backend for that picture by the card's catalog id and, when there is
-// one, offers a "Flip card" button. The website has no catalog of its own, so there it just finds nothing.
+// one, offers a "Flip card" button. (The website asks Scryfall, which gives each face its own picture.)
 
 const cache = new Map();   // catalog id -> back picture ('' = single-faced)
 

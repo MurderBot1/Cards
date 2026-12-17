@@ -138,3 +138,18 @@ export async function searchCardsWeb(game, query, { limit = 30, offset = 0 } = {
   }
   return found;
 }
+
+/**
+ * The back picture of a double-faced Magic card, for the card sheet's "Flip card" button: Scryfall gives each face its
+ * own picture (card_faces[].image_uris) when the card has two. `uid` is the id the app stores (mtg-<scryfall id>).
+ * '' for a single-faced card or any other game's id. Throws when Scryfall cannot be reached (the caller shows nothing).
+ */
+export async function scryfallBackImage(uid, fetchFn = (...args) => fetch(...args)) {
+  const m = /^mtg-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(String(uid || ''));
+  if (!m) return '';
+  const card = await getJson(fetchFn, `https://api.scryfall.com/cards/${m[1]}`, { allowMissing: [404] });
+  const faces = card && Array.isArray(card.card_faces) ? card.card_faces : [];
+  if (!card || card.image_uris || faces.length < 2) return '';   // one picture for the whole card: single-faced
+  const back = faces[1].image_uris || {};
+  return back.normal || back.large || back.small || '';
+}
