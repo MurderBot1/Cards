@@ -122,7 +122,7 @@ std::optional<Card> Reader::lookup(const std::string& game, const std::string& s
     add("passcode", passcode);
     if (params.empty()) return std::nullopt;
 
-    Stmt s(db_, std::string("SELECT ") + kColumns + " FROM cards WHERE game = ?" + where + " LIMIT 1");
+    Stmt s(db_, std::string("SELECT ") + kColumns + " FROM cards WHERE game = ?" + where + " AND uid NOT LIKE '%~back' LIMIT 1");
     s.bind(1, game);
     for (size_t i = 0; i < params.size(); ++i) s.bind(static_cast<int>(i) + 2, *params[i]);
     return first_card(s);
@@ -138,7 +138,9 @@ std::optional<Card> Reader::by_vector_idx(std::int64_t vector_idx, const std::st
     Stmt s(db_, std::string("SELECT ") + kColumns + " FROM cards WHERE vector_idx = ? AND game = ?");
     s.bind(1, vector_idx);
     s.bind(2, game);
-    return first_card(s);
+    auto card = first_card(s);
+    if (card && is_back_face_uid(card->uid)) return by_uid(front_face_uid(card->uid));
+    return card;
 }
 
 // The unary plus on vector_idx is deliberate: it keeps SQLite from using idx_cards_vector_idx for the "IS NOT NULL" test
@@ -166,7 +168,7 @@ std::string Reader::printings_plan(const std::string& game, const std::string& n
 }
 
 std::vector<std::pair<std::string, std::string>> Reader::unique_names(const std::string& game) {
-    Stmt s(db_, "SELECT name, MIN(uid) FROM cards WHERE game = ? AND name IS NOT NULL GROUP BY name ORDER BY name");
+    Stmt s(db_, "SELECT name, MIN(uid) FROM cards WHERE game = ? AND name IS NOT NULL AND uid NOT LIKE '%~back' GROUP BY name ORDER BY name");
     s.bind(1, game);
     std::vector<std::pair<std::string, std::string>> out;
     while (s.step()) out.emplace_back(s.text(0), s.text(1));
@@ -181,7 +183,7 @@ std::vector<Card> Reader::search(const std::string& game, const std::string& que
     // name_lower is a stored column, not lower(name): SQLite's own lower() is ASCII-only, so it would stop
     // matching every name whose uppercase form isn't ASCII ("Übermut", "Éclair", Cyrillic, Greek).
     std::string q = cardtext::lower_utf8(cardtext::strip_utf8(query));
-    std::string sql = std::string("SELECT ") + kColumns + " FROM cards WHERE game IN (" + placeholders + ")";
+    std::string sql = std::string("SELECT ") + kColumns + " FROM cards WHERE uid NOT LIKE '%~back' AND game IN (" + placeholders + ")";
     // A total order (uid breaks ties between printings of one card), so that paging with `offset` never repeats or skips a card.
     if (!q.empty()) sql += " AND name_lower LIKE ? ORDER BY (name_lower LIKE ?) DESC, name, uid";
     else sql += " ORDER BY name, uid";

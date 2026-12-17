@@ -110,14 +110,21 @@ Stats ingest_mtg(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, const
                 ++stats.skipped;
                 return;
             }
-            std::string image_url;
+            std::string image_url, back_image_url;
             if (const json* uris = find_object(c, "image_uris")) {
                 image_url = str(*uris, "normal");
             } else if (c.contains("card_faces") && c["card_faces"].is_array() && !c["card_faces"].empty()) {
                 if (const json* uris = find_object(c["card_faces"][0], "image_uris")) image_url = str(*uris, "normal");
+                // double-faced: each face has its own picture
+                if (c["card_faces"].size() > 1)
+                    if (const json* uris = find_object(c["card_faces"][1], "image_uris")) back_image_url = str(*uris, "normal");
             }
-            batch.add({"mtg-" + id, "mtg", name, upper_ascii(str(c, "set")), str(c, "set_name"), str(c, "collector_number"),
-                       capitalize_ascii(str(c, "rarity")), "", image_url});
+            const std::string set = upper_ascii(str(c, "set")), set_name = str(c, "set_name"), number = str(c, "collector_number"),
+                              rarity = capitalize_ascii(str(c, "rarity"));
+            batch.add({"mtg-" + id, "mtg", name, set, set_name, number, rarity, "", image_url});
+            // The back of a double-faced card is a second row (see cardcatalog::kBackFaceSuffix) so it can be scanned too.
+            if (!back_image_url.empty())
+                batch.add({"mtg-" + id + cardcatalog::kBackFaceSuffix, "mtg", name, set, set_name, number, rarity, "", back_image_url});
         },
         120);
     batch.flush();

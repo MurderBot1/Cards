@@ -439,6 +439,68 @@ int main() {
         CHECK(!make(s).identify(card_frame, "mtg").card.has_value());
     }
 
+    // ===== double-faced cards: the back is a second row, and scans of either face give the one card =====
+    {
+        const std::string dfc = "Delver of Secrets // Insectile Aberration";
+        const std::vector<cardcatalog::CardInput> cards = {
+            {"mtg-d1", "mtg", dfc, "ISD", "Innistrad", "51", "common", "", "http://example/d1-front.jpg"},
+            {"mtg-d1~back", "mtg", dfc, "ISD", "Innistrad", "51", "common", "", "http://example/d1-back.jpg"},
+            {"mtg-d2", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-front.jpg"},
+            {"mtg-d2~back", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-back.jpg"},
+        };
+        const fs::path db = tmp.path() / "dfc.sqlite3";
+        {
+            cardcatalog::Writer w(db);
+            w.upsert_cards(cards);
+            std::vector<std::pair<std::int64_t, std::string>> pairs;
+            for (size_t i = 0; i < cards.size(); ++i) pairs.emplace_back(static_cast<std::int64_t>(i), cards[i].uid);
+            w.set_vector_indexes(pairs);
+            w.finalize();
+        }
+        auto with_rows = [&](State& s) {
+            s.index_rows.clear();
+            for (int i = 0; i < 4; ++i) s.index_rows.push_back(unit(i));
+        };
+        // the back face's collector line reads like the front's: it names the card, and the back art picks the printing
+        {
+            State s;
+            s.ocr[kMtgPrimary] = "isd 51/264 C";
+            with_rows(s);
+            s.embed[kMtgArt] = unit(1);  // back of the Innistrad printing
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame()).card), std::string("mtg-d1"));
+            s.embed[kMtgArt] = unit(3);  // back art of the other printing: art wins over the misread set, as for any card
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame()).card), std::string("mtg-d2"));
+            s.embed[kMtgArt] = unit(0);  // the front is the same card
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame()).card), std::string("mtg-d1"));
+        }
+        // reading only the title of either face finds the card
+        {
+            State s;
+            s.ocr[kMtgTitle] = "Insectile Aberration";
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d1"));
+            s.ocr[kMtgTitle] = "Delver of Secrets";
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d1"));
+            with_rows(s);
+            s.ocr[kMtgTitle] = "Insectile Aberration";
+            s.embed[kMtgArt] = unit(3);
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d2"));
+        }
+        // art alone (a weak title) still lands on the card, never on a back-face row
+        {
+            State s;
+            s.ocr[kMtgTitle] = "Insectile";
+            with_rows(s);
+            s.embed[kMtgArt] = unit(3);
+            CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d2"));
+        }
+        // searching lists each card once
+        {
+            State s;
+            auto found = make(s, db).search("mtg", "delver", 30, 0);
+            CHECK_EQ(found.size(), static_cast<size_t>(2));
+        }
+    }
+
     // ===== nothing identifiable / degraded environments =====
     {
         State s;  // OCR says nothing, no index
