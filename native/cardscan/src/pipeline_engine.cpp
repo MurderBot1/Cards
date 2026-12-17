@@ -268,7 +268,7 @@ namespace {
 // ("name-table-<game>.bin") instead of being rebuilt from every row of the catalog on each launch. The file records
 // the catalog's size and modification time; anything missing, stale, corrupt or from another version is ignored and
 // rebuilt, never an error.
-constexpr char kNameCacheMagic[8] = {'B', 'N', 'T', 'B', 'L', '0', '0', '1'};
+constexpr char kNameCacheMagic[8] = {'B', 'N', 'T', 'B', 'L', '0', '0', '2'};  // 002: double-faced cards also list each face's own name
 
 std::filesystem::path name_cache_path(const std::filesystem::path& catalog, const std::string& game) {
     return catalog.parent_path() / ("name-table-" + game + ".bin");
@@ -346,11 +346,30 @@ std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const
             {
                 Stage build("names_build");
                 auto lease = lease_reader();
-                for (const auto& [name, uid] : (*lease).unique_names(game)) {
+                const auto names = (*lease).unique_names(game);
+                for (const auto& [name, uid] : names) {
                     if (name.empty()) continue;
                     std::string key = cardtext::normalize_title(name);
                     if (!table->uid_by_key.count(key)) table->keys.push_back(key);
                     table->uid_by_key[key] = uid;  // a later name normalizing to the same key wins
+                }
+                // A double-faced card is named "Front // Back", but only one face is in view when it is scanned, and its
+                // title is just that face's name. Each face's own name points at the same card (a real card with that
+                // exact name keeps it).
+                for (const auto& [name, uid] : names) {
+                    size_t from = 0, at;
+                    if (name.find(" // ") == std::string::npos) continue;
+                    while (true) {
+                        at = name.find(" // ", from);
+                        std::string face = name.substr(from, at == std::string::npos ? std::string::npos : at - from);
+                        std::string key = cardtext::normalize_title(face);
+                        if (!key.empty() && !table->uid_by_key.count(key)) {
+                            table->keys.push_back(key);
+                            table->uid_by_key[key] = uid;
+                        }
+                        if (at == std::string::npos) break;
+                        from = at + 4;
+                    }
                 }
             }
             if (stamped) {  // best effort: a failure to write only means the next launch builds it again
@@ -565,9 +584,12 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
     // One printing: there is nothing for the art to choose between, so it is the answer -- the same row the loop below
     // would pick (it only runs when the embedder can produce a vector, which `embedder_ready` says), without the
     // ~0.2 s of embedding it would need to find that out.
-    if (printings.size() == 1 && embedder_ready) {
+    // (A double-faced card's front and back rows are one card.)
+    bool one_card = true;
+    for (const auto& p : printings) one_card = one_card && cardcatalog::front_face_uid(p.uid) == cardcatalog::front_face_uid(printings[0].uid);
+    if (one_card && embedder_ready) {
         Stage uid("printings_uid");
-        return reader.by_uid(printings[0].uid);
+        return reader.by_uid(cardcatalog::front_face_uid(printings[0].uid));
     }
     std::optional<std::vector<float>> query;
     {
@@ -590,7 +612,8 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
                 best = &p;
                 best_score = score;
             }
-            if (!preferred_uid.empty() && p.uid == preferred_uid) {
+            // the printing the OCR read, on whichever face is showing (the scan may be of the back)
+            if (!preferred_uid.empty() && cardcatalog::front_face_uid(p.uid) == preferred_uid && score > preferred_score) {
                 preferred = &p;
                 preferred_score = score;
             }
@@ -615,7 +638,7 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
         if (pick) best = pick;
     }
     Stage uid("printings_uid");
-    return reader.by_uid(best->uid);
+    return reader.by_uid(cardcatalog::front_face_uid(best->uid));  // a back-face row stands for its front row
 }
 
 }  // namespace
@@ -714,7 +737,9 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
             std::set<std::string> candidate_names;
             std::vector<std::string> candidate_games;
             for (const auto& c : all) {
-                candidate_names.insert(c.name);
+                // the table key may be one face of a double-faced card; the art search compares full card names
+                auto row = reader.by_uid(c.uid);
+                candidate_names.insert(row ? cardtext::normalize_title(row->name) : c.name);
                 if (std::find(candidate_games.begin(), candidate_games.end(), c.game) == candidate_games.end()) candidate_games.push_back(c.game);
             }
             if (candidate_games.empty()) candidate_games = games_to_try;

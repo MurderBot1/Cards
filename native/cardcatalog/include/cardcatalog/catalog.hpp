@@ -46,6 +46,19 @@ struct Printing {
     std::string collector_number;
 };
 
+// The back of a double-faced card is stored as a second row next to the front: same name, set and number, the back
+// face's picture, and the front's uid plus this suffix. It exists so the scanner can recognize the back by its art;
+// everywhere else the two are one card, so the readers leave these rows out of searches, name lists and lookups and
+// hand back the front row whenever a back row is what matched.
+inline constexpr const char* kBackFaceSuffix = "~back";
+inline bool is_back_face_uid(const std::string& uid) {
+    const std::string suffix = kBackFaceSuffix;
+    return uid.size() > suffix.size() && uid.compare(uid.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+inline std::string front_face_uid(const std::string& uid) {
+    return is_back_face_uid(uid) ? uid.substr(0, uid.size() - std::string(kBackFaceSuffix).size()) : uid;
+}
+
 bool exists(const std::filesystem::path& db_path);
 
 // ---------------------------------------------------------------------------
@@ -64,8 +77,9 @@ public:
     std::optional<Card> lookup(const std::string& game, const std::string& set_code = "",
                                const std::string& collector_number = "", const std::string& passcode = "");
     std::optional<Card> by_uid(const std::string& uid);
+    // The card a vector row belongs to; a back-face row answers with its front row.
     std::optional<Card> by_vector_idx(std::int64_t vector_idx, const std::string& game);
-    // Every printing of a name that has been embedded.
+    // Every printing of a name that has been embedded (a double-faced card contributes a front row and a back row).
     std::vector<Printing> printings(const std::string& game, const std::string& name);
     // Diagnostics: how SQLite will run the printings() query (EXPLAIN QUERY PLAN), one line per step.
     std::string printings_plan(const std::string& game, const std::string& name);

@@ -42,6 +42,30 @@ static std::string pragma_text(sqlite3* db, const char* sql) {
 }
 
 int main() {
+    // the back of a double-faced card is a hidden second row: searches, names and set lookups see one card
+    {
+        cardtest::TempDir t2;
+        const fs::path p = t2.path() / "dfc.sqlite3";
+        {
+            cardcatalog::Writer w(p);
+            w.upsert_cards({{"mtg-a", "mtg", "Front // Back", "AAA", "Set", "7", "rare", "", "http://x/front.jpg"},
+                            {"mtg-a~back", "mtg", "Front // Back", "AAA", "Set", "7", "rare", "", "http://x/back.jpg"}});
+            w.set_vector_indexes({{0, "mtg-a"}, {1, "mtg-a~back"}});
+            w.finalize();
+        }
+        cardcatalog::Reader r(p);
+        CHECK(cardcatalog::is_back_face_uid("mtg-a~back") && !cardcatalog::is_back_face_uid("mtg-a"));
+        CHECK_EQ(cardcatalog::front_face_uid("mtg-a~back"), std::string("mtg-a"));
+        CHECK_EQ(cardcatalog::front_face_uid("mtg-a"), std::string("mtg-a"));
+        CHECK_EQ(r.by_vector_idx(1, "mtg")->uid, std::string("mtg-a"));  // the back's vector belongs to the front card
+        CHECK_EQ(r.by_vector_idx(1, "mtg")->image_url, std::string("http://x/front.jpg"));
+        CHECK_EQ(r.lookup("mtg", "AAA", "7")->uid, std::string("mtg-a"));
+        CHECK_EQ(r.search("mtg", "front").size(), static_cast<size_t>(1));
+        CHECK_EQ(r.search("", "").size(), static_cast<size_t>(1));
+        CHECK_EQ(r.unique_names("mtg").size(), static_cast<size_t>(1));
+        CHECK_EQ(r.printings("mtg", "Front // Back").size(), static_cast<size_t>(2));  // the scanner compares against both faces
+    }
+
     cardtest::TempDir tmp;
     const fs::path path = tmp.path() / "data" / "cards.sqlite3";
     CHECK(!cardcatalog::exists(path));

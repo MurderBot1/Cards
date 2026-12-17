@@ -100,7 +100,7 @@ int main() {
         net.pages["http://x/all.gz"] = {200, gzip(jsonl)};
 
         auto stats = cardingest::ingest_mtg(fetcher, writer, log_fn);
-        CHECK_EQ(stats.cards, static_cast<size_t>(8));
+        CHECK_EQ(stats.cards, static_cast<size_t>(9));  // + the back face of the double-faced card
         CHECK_EQ(stats.skipped, static_cast<size_t>(2));  // no id, no name
 
         auto bolt = card(db, "mtg-aaa");
@@ -117,6 +117,11 @@ int main() {
         }
         auto delver = card(db, "mtg-bbb");
         CHECK(delver && delver->image_url == "http://img/delver-front.jpg" && delver->rarity == "Common");
+        // the back face is its own row (same name, set and number) with the back's picture
+        auto delver_back = card(db, "mtg-bbb~back");
+        CHECK(delver_back && delver_back->image_url == "http://img/delver-back.jpg" && delver_back->name == delver->name);
+        CHECK(delver_back && delver_back->set_code == "ISD" && delver_back->collector_number == "51" && delver_back->rarity == "Common");
+        CHECK(!card(db, "mtg-aaa~back") && !card(db, "mtg-ccc~back"));  // single-faced cards have none
         CHECK(card(db, "mtg-ccc") && card(db, "mtg-ccc")->name_lower == "übermut");
         CHECK(card(db, "mtg-ddd") && card(db, "mtg-ddd")->name == "稲妻の剣");
         CHECK(card(db, "mtg-eee") && card(db, "mtg-eee")->image_url == "http://img/art.jpg");
@@ -127,9 +132,9 @@ int main() {
 
         // re-running is safe and doesn't download again (the bulk file is cached)
         auto again = cardingest::ingest_mtg(fetcher, writer, log_fn);
-        CHECK_EQ(again.cards, static_cast<size_t>(8));
+        CHECK_EQ(again.cards, static_cast<size_t>(9));
         CHECK_EQ(net.hits["http://x/all.gz"], 1);
-        CHECK_EQ(cardcatalog::Reader(db).count(), static_cast<std::int64_t>(8));
+        CHECK_EQ(cardcatalog::Reader(db).count(), static_cast<std::int64_t>(9));
 
         // shape problems fail loudly with a useful message
         FakeTransport bad_net;
