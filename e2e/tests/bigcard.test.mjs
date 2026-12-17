@@ -26,6 +26,7 @@ async function open(viewport, { text = true, big = true } = {}) {
   await page.route('https://api.scryfall.com/cards/*', (r) => (text
     ? r.fulfill({ json: { name: 'Lightning Bolt', mana_cost: '{R}', type_line: 'Instant', oracle_text: 'Lightning Bolt deals 3 damage to any target.' } })
     : r.fulfill({ status: 503, body: '' })));
+  await page.route('https://svgs.scryfall.io/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: svg }));
   await page.waitForSelector('.market-name');
   await page.click('.market-item');
   await page.waitForSelector('.offer:not(.offer--skel)');
@@ -57,7 +58,10 @@ test('the card view is big, leaves room at the sides, and shows the whole card, 
     assert.ok(name.x >= art.x + art.width, 'the name is right of the card');
     assert.ok(text.x >= art.x + art.width, 'the text is right of the card');
     assert.ok(text.y > name.y + name.height, 'the text is under the name');
-    assert.equal(await page.locator('.offers-text').textContent(), 'Lightning Bolt  {R}\nInstant\nLightning Bolt deals 3 damage to any target.');
+    // the {R} in the mana cost is the symbol's picture (its alt text is "{R}")
+    assert.equal(await page.locator('.offers-text img.mana').count(), 1, 'the mana symbol is a picture');
+    assert.equal(await page.locator('.offers-text img.mana').getAttribute('alt'), '{R}');
+    assert.equal(await page.locator('.offers-text').textContent(), 'Lightning Bolt  \nInstant\nLightning Bolt deals 3 damage to any target.');
     assert.match(await page.locator('.offers-title .market-meta').textContent(), /Magic · M11 · 146/);
     // a line, and then the sellers
     assert.ok(rule.y >= art.y + art.height, 'the line is under the card');
