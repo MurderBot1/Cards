@@ -22,7 +22,7 @@ import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
-import { bigImage, lookUpCardText } from './cardText.js';
+import { bigImage, lookUpCardText, manaSymbolsHtml } from './cardText.js';
 import { backImageFor, flipLabel } from './cardFaces.js';
 
 const PAGE = 24;
@@ -293,7 +293,13 @@ async function openOffers(card) {
   // what the card says, to the right of its picture (looked up from the card site; the sellers do not wait for it)
   const textBox = sheet.body.querySelector('[data-role="text"]');
   lookUpCardText(card).then((text) => {
-    if (text) textBox.textContent = text; else textBox.remove();
+    if (!text) { textBox.remove(); return; }
+    // Magic's {T} and {2}{B} show as the game's symbols; one wrapper keeps the text and pictures flowing as a single block
+    textBox.innerHTML = `<span>${manaSymbolsHtml(text)}</span>`;
+    // a symbol picture that can't load goes back to its text ({T})
+    textBox.addEventListener('error', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('mana')) e.target.replaceWith(document.createTextNode(e.target.alt));
+    }, true);
   }).catch(() => textBox.remove());
   const list = sheet.body.querySelector('.offers-list');
   const from = sheet.body.querySelector('[data-role="from"]');

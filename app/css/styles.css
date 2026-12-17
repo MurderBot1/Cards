@@ -149,6 +149,18 @@ svg {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+/* Scrollbars in the theme's colours (the browsers' own are a bright grey strip on the dark theme): thin, a quiet thumb, no track. */
+:root[data-theme="dark"] { --scroll-thumb: #4A505C; --scroll-thumb-hover: #6A7180; }
+:root[data-theme="light"] { --scroll-thumb: #BDBAB2; --scroll-thumb-hover: #9C998F; }
+* { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb, #4A505C) transparent; }
+@supports not (scrollbar-color: red blue) {   /* older WebKit browsers */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll-thumb, #4A505C); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover, #6A7180); background-clip: content-box; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+}
+
 .hidden { display: none !important; }
 
 /* ===================================================================
@@ -1817,6 +1829,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .offers-flip { width: 100%; }
 .offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .offers-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.mana { width: 1.05em; height: 1.05em; vertical-align: -0.17em; margin: 0 0.5px; }
 .offers-text { margin-top: 10px; font-size: var(--text-sm); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
 .offers-rule { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
 .offers-from { font-size: var(--text-md); font-weight: 650; color: var(--accent-text); margin: 0 0 10px; }
