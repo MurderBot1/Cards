@@ -220,6 +220,15 @@ void register_routes(cardhttp::Server& server, ApiContext& ctx) {
         return Response::json(200, engine.search(get("game"), q, number("limit", 30, 1, 100), number("offset", 0, 0, 1000000)).dump());
     });
 
+    // The back of a double-faced card, for the card sheet's "Flip" button: GET /api/card-back?uid=<catalog id> ->
+    // {"image": "<url>"}, or {"image": ""} for a card with one face (or one that is not in the catalog).
+    server.route("GET", "/api/card-back", [&](const Request& req) {
+        auto it = req.query.find("uid");
+        std::string uid = it == req.query.end() ? std::string() : it->second;
+        if (uid.size() > 200) uid.clear();
+        return Response::json(200, nlohmann::json{{"image", uid.empty() ? std::string() : engine.back_image(uid)}}.dump());
+    });
+
     // Detection only: cheap enough for the scan modal's live-preview loop.
     server.route("POST", "/api/detect", [&](const Request& req) {
         auto f = req.files.find("image");

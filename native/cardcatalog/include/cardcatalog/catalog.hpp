@@ -79,6 +79,8 @@ public:
     std::optional<Card> by_uid(const std::string& uid);
     // The card a vector row belongs to; a back-face row answers with its front row.
     std::optional<Card> by_vector_idx(std::int64_t vector_idx, const std::string& game);
+    // The picture on the back of a double-faced card (the front row's uid), if it has one.
+    std::optional<std::string> back_face_image(const std::string& uid);
     // Every printing of a name that has been embedded (a double-faced card contributes a front row and a back row).
     std::vector<Printing> printings(const std::string& game, const std::string& name);
     // Diagnostics: how SQLite will run the printings() query (EXPLAIN QUERY PLAN), one line per step.

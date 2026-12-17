@@ -134,6 +134,15 @@ std::optional<Card> Reader::by_uid(const std::string& uid) {
     return first_card(s);
 }
 
+std::optional<std::string> Reader::back_face_image(const std::string& uid) {
+    Stmt s(db_, "SELECT image_url FROM cards WHERE uid = ?");
+    s.bind(1, front_face_uid(uid) + kBackFaceSuffix);
+    if (!s.step()) return std::nullopt;
+    std::string url = s.text(0);
+    if (url.empty()) return std::nullopt;
+    return url;
+}
+
 std::optional<Card> Reader::by_vector_idx(std::int64_t vector_idx, const std::string& game) {
     Stmt s(db_, std::string("SELECT ") + kColumns + " FROM cards WHERE vector_idx = ? AND game = ?");
     s.bind(1, vector_idx);

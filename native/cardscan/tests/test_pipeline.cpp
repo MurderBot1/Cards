@@ -493,6 +493,14 @@ int main() {
             s.embed[kMtgArt] = unit(3);
             CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d2"));
         }
+        // the card sheet's Flip button asks for the back picture by the card's id
+        {
+            State s;
+            auto e = make(s, db);
+            CHECK_EQ(e.back_image("mtg-d1"), std::string("http://example/d1-back.jpg"));
+            CHECK_EQ(e.back_image("mtg-d2"), std::string("http://example/d2-back.jpg"));
+            CHECK_EQ(e.back_image("mtg-nope"), std::string(""));
+        }
         // searching lists each card once
         {
             State s;

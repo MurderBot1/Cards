@@ -43,6 +43,7 @@ public:
     nlohmann::json search(const std::string& game, const std::string& query, int limit = 30, int offset = 0) override;
     Result detect(const std::string& image_bytes) override;
     Result scan(const std::string& image_bytes, const std::string& game_hint, double min_blur_score) override;
+    std::string back_image(const std::string& uid) override;
     void warm_up() override;
 
     // Forgets what was loaded (or failed to load) so the next request re-reads the catalog and vector index; call
