@@ -1813,6 +1813,7 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .offers-head { display: grid; grid-template-columns: minmax(150px, 47%) minmax(0, 1fr); gap: 16px; align-items: start; }
 .offers-art { display: block; aspect-ratio: 5 / 7; border-radius: 5% / 3.6%; overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow-card); }
 .offers-art img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.offers-flip { align-self: flex-start; padding: 0; font-weight: 600; }
 .offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .offers-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .offers-text { margin-top: 10px; font-size: var(--text-sm); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }

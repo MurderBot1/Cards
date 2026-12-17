@@ -23,6 +23,7 @@ import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
 import { bigImage, lookUpCardText } from './cardText.js';
+import { backImageFor, flipLabel } from './cardFaces.js';
 
 const PAGE = 24;
 const CONDITION_ABBR = { 'Near Mint': 'NM', 'Lightly Played': 'LP', 'Moderately Played': 'MP', 'Heavily Played': 'HP', Damaged: 'DMG' };
@@ -260,6 +261,7 @@ async function openOffers(card) {
       <div class="offers-title">
         <p class="offers-name">${escapeHtml(card.name)}</p>
         <p class="market-meta">${meta}</p>
+        <button class="link-btn offers-flip hidden" type="button" data-role="flip">Flip card</button>
         <div class="offers-text" data-role="text" aria-live="polite"><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line"></span><span class="skeleton market-skel-line market-skel-line--short"></span></div>
       </div>
     </div>
@@ -271,6 +273,21 @@ async function openOffers(card) {
   // the larger picture falls back to the small one if the site has no large copy
   const bigImg = sheet.body.querySelector('.offers-art img');
   if (bigImg && card.image && big !== card.image) bigImg.addEventListener('error', () => { bigImg.src = card.image; }, { once: true });
+  // a double-faced card also offers its back (the shop's card id is the catalog id the app looks the back up by)
+  const flipBtn = sheet.body.querySelector('[data-role="flip"]');
+  let backUrl = '';
+  let showingBack = false;
+  backImageFor({ game: card.game, uid: card.id }, (uid) => api.cardBack(uid)).then((back) => {
+    if (!back) return;
+    backUrl = back;
+    flipBtn.classList.remove('hidden');
+  });
+  flipBtn.addEventListener('click', () => {
+    showingBack = !showingBack;
+    const img = sheet.body.querySelector('.offers-art img');
+    if (img) { img.src = showingBack ? backUrl : (big || card.image); img.alt = card.name; }
+    flipBtn.textContent = flipLabel(showingBack);
+  });
   // what the card says, to the right of its picture (looked up from the card site; the sellers do not wait for it)
   const textBox = sheet.body.querySelector('[data-role="text"]');
   lookUpCardText(card).then((text) => {
