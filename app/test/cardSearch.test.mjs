@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pokemonResult, scryfallResult, searchCardsWeb, yugiohResult } from '../js/cardSearch.js';
+import { pokemonResult, scryfallBackImage, scryfallResult, searchCardsWeb, yugiohResult } from '../js/cardSearch.js';
 import { isWebHost } from '../js/env.js';
 
 test('the website is told from the app by the address it is served from', () => {
@@ -21,6 +21,23 @@ test("results look like the local backend's", () => {
   assert.deepEqual(yugiohResult({ id: 46986414, name: 'Dark Magician', card_sets: [{ set_code: 'LOB-EN005', set_rarity: 'Ultra Rare' }], card_images: [{ image_url_small: 'd.jpg' }] }),
     { id: 'ygo-46986414', name: 'Dark Magician', set: 'LOB', number: '', rarity: 'Ultra Rare', image: 'd.jpg', game: 'yugioh' });
   assert.equal(yugiohResult({ id: 1, name: 'No Sets' }).set, '');
+});
+
+test('the back of a double-faced Magic card comes from its second face', async () => {
+  const id = '11111111-2222-3333-4444-555555555555';
+  const urls = [];
+  const dfc = { id, card_faces: [{ image_uris: { normal: 'https://x/front.jpg' } }, { image_uris: { normal: 'https://x/back.jpg', small: 's.jpg' } }] };
+  const fetchFn = async (url) => { urls.push(url); return reply(dfc); };
+  assert.equal(await scryfallBackImage(`mtg-${id}`, fetchFn), 'https://x/back.jpg');
+  assert.deepEqual(urls, [`https://api.scryfall.com/cards/${id}`]);
+  // one picture for the whole card (or a missing card) is single-faced; other games' ids are never looked up
+  assert.equal(await scryfallBackImage(`mtg-${id}`, async () => reply({ id, image_uris: { normal: 'n.jpg' } })), '');
+  assert.equal(await scryfallBackImage(`mtg-${id}`, async () => reply({ id, card_faces: [{}, {}] })), '');
+  assert.equal(await scryfallBackImage(`mtg-${id}`, async () => reply({}, 404)), '');
+  assert.equal(await scryfallBackImage('pkm-base1-4', fetchFn), '');
+  assert.equal(await scryfallBackImage('mtg-not-a-uuid', fetchFn), '');
+  assert.equal(urls.length, 1);
+  await assert.rejects(scryfallBackImage(`mtg-${id}`, async () => reply({}, 500)));
 });
 
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });

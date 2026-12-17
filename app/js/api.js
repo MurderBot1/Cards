@@ -14,7 +14,7 @@
 
 import { AUTH_URL } from './config.js';
 import { IS_WEB } from './env.js';
-import { searchCardsWeb } from './cardSearch.js';
+import { scryfallBackImage, searchCardsWeb } from './cardSearch.js';
 import { webStore } from './webstore.js';
 
 const USE_MOCK = false;
@@ -364,9 +364,11 @@ export const api = {
     return request(`/search?game=${encodeURIComponent(game)}&q=${encodeURIComponent(query)}${paging}`);
   },
 
-  // The back picture of a double-faced card: { image } ('' for a single-faced one). The website has no catalog to ask.
+  // The back picture of a double-faced card: { image } ('' for a single-faced one).
   async cardBack(uid) {
-    if (USE_MOCK || IS_WEB) return { image: '' };
+    if (USE_MOCK) return { image: '' };
+    // The website asks Scryfall, which gives each face of a double-faced card its own picture.
+    if (IS_WEB) return { image: await scryfallBackImage(uid) };
     // BACKEND: GET /api/card-back?uid=<catalog id> -> { image }
     return request(`/card-back?uid=${encodeURIComponent(uid)}`);
   },
