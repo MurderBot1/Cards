@@ -1,12 +1,14 @@
 name: Update scan catalog
 
-# Every week: take the published scanning catalog (cards.sqlite3 + card-vectors.cvi on the `Assets` release), let
+# Every day: take the published scanning catalog (cards.sqlite3 + card-vectors.cvi on the `Assets` release), let
 # binder-catalog add whatever is new in Scryfall, PokemonTCG and YGOPRODeck (it skips every card it already has, so
 # only the new cards' images are downloaded and embedded), check the result, and upload it over the old assets.
 # Can also be run by hand from the Actions tab.
 on:
   schedule:
-    - cron: "17 5 * * 1"   # Mondays, 05:17 UTC
+    # Daily at 8:30 AM Pacific Standard Time (GitHub schedules run on UTC and know nothing of daylight saving, so this
+    # is 9:30 AM Pacific Daylight Time in the summer).
+    - cron: "30 16 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -69,11 +71,12 @@ jobs:
           timeout 320m build/native/bin/binder-catalog --data-dir "$DATA" --refresh-cache
           code=$?
           echo "binder-catalog exited with $code"
-          # 124 = out of time: what was finished is still good and the next week carries on
+          # 124 = out of time: what was finished is still good and the next run carries on
           [ "$code" = 0 ] || [ "$code" = 124 ]
 
       # Never replace a good catalog with a broken one.
       - name: Check the result
+        id: check
         run: |
           set -e
           [ "$(sqlite3 "$DATA/cards.sqlite3" 'pragma integrity_check')" = "ok" ]
@@ -87,7 +90,11 @@ jobs:
           echo "vectors: $old -> $new bytes"
           [ "$new" -ge "$old" ]
           echo "added=$((after - before))" >> "$GITHUB_STEP_SUMMARY"
+          echo "added=$((after - before))" >> "$GITHUB_OUTPUT"
 
+      # Only when something was added: every upload is a new asset, which makes every installed app download the whole
+      # catalog again (about 1.2 GB) the next time it opens, so a day with nothing new must not upload.
       - name: Upload the new catalog
+        if: steps.check.outputs.added != '0'
         run: |
           gh release upload Assets "$DATA/cards.sqlite3" "$DATA/card-vectors.cvi" --repo "$GITHUB_REPOSITORY" --clobber
