@@ -11,6 +11,7 @@
 import { getJson, yugiohPasscode } from './priceSources.js';
 import { pokemonId } from './cardTypeSources.js';
 import { escapeHtml } from './dom.js';
+import { energyCostsHtml } from './energySymbols.js';
 
 const clean = (s) => String(s == null ? '' : s).replace(/\r/g, '').trim();
 const join = (parts, sep = '\n') => parts.map(clean).filter(Boolean).join(sep);
@@ -92,6 +93,9 @@ export const manaSymbolUrl = (code) => `https://svgs.scryfall.io/card-symbols/${
 export function manaSymbolsHtml(text) {
   return escapeHtml(text).replace(SYMBOL, (all, code) => `<img class="mana" src="${manaSymbolUrl(code)}" alt="${all}" loading="lazy">`);
 }
+
+/** A card's text as safe HTML for the card view: Magic's {symbols} and Pokémon's [energy costs] as pictures. */
+export const cardTextHtml = (text) => energyCostsHtml(manaSymbolsHtml(text));
 
 // ---- looking one card up ------------------------------------------------------------------------------------
 
