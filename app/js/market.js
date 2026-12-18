@@ -22,7 +22,7 @@ import { addRecent, loadRecent, saveRecent } from './recentSearches.js';
 import { shopApi } from './shopApi.js';
 import { stockNote } from './stockNote.js';
 import { showToast } from './ui.js';
-import { bigImage, lookUpCardText, manaSymbolsHtml } from './cardText.js';
+import { bigImage, lookUpCardText, cardTextHtml } from './cardText.js';
 import { backImageFor, flipLabel } from './cardFaces.js';
 
 const PAGE = 24;
@@ -295,7 +295,7 @@ async function openOffers(card) {
   lookUpCardText(card).then((text) => {
     if (!text) { textBox.remove(); return; }
     // Magic's {T} and {2}{B} show as the game's symbols; one wrapper keeps the text and pictures flowing as a single block
-    textBox.innerHTML = `<span>${manaSymbolsHtml(text)}</span>`;
+    textBox.innerHTML = `<span>${cardTextHtml(text)}</span>`;
     // a symbol picture that can't load goes back to its text ({T})
     textBox.addEventListener('error', (e) => {
       if (e.target && e.target.classList && e.target.classList.contains('mana')) e.target.replaceWith(document.createTextNode(e.target.alt));

@@ -1829,6 +1829,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .offers-flip { width: 100%; }
 .offers-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
 .offers-name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+.energy-cost { white-space: nowrap; }
+.energy { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin: 0 1px; }
+.energy svg { display: block; width: 100%; height: 100%; }
 .mana { width: 1.05em; height: 1.05em; vertical-align: -0.17em; margin: 0 0.5px; }
 .offers-text { margin-top: 10px; font-size: var(--text-sm); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 6px; }
 .offers-rule { border: 0; border-top: 1px solid var(--border); margin: 18px 0 14px; }
