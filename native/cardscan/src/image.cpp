@@ -4,6 +4,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace cardscan {
 
@@ -113,21 +114,36 @@ std::optional<Quad> find_card_quad(const Image& frame) {
     return order_corners(pts);
 }
 
-Image warp_perspective(const Image& frame) {
-    cv::Mat src = view(frame);
-    cv::Mat out;
-    auto quad = find_card_quad(frame);
-    if (!quad) {
-        cv::resize(src, out, cv::Size(kWarpWidth, kWarpHeight));
-        return from_mat(out);
+bool quad_is_plausible(const Quad& quad, int width, int height) {
+    if (width <= 0 || height <= 0) return false;
+    double area2 = 0;      // twice the signed area (shoelace)
+    int turns_pos = 0, turns_neg = 0;
+    for (int i = 0; i < 4; ++i) {
+        const PointF &a = quad[i], &b = quad[(i + 1) % 4], &c = quad[(i + 2) % 4];
+        if (!std::isfinite(a.x) || !std::isfinite(a.y)) return false;
+        area2 += static_cast<double>(a.x) * b.y - static_cast<double>(b.x) * a.y;
+        const double cross = (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - b.y) - (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - b.x);
+        if (cross > 0) ++turns_pos; else if (cross < 0) ++turns_neg;
     }
+    const bool convex = turns_pos == 4 || turns_neg == 4;  // every corner turns the same way
+    return convex && std::fabs(area2) / 2 >= 0.01 * static_cast<double>(width) * height;
+}
+
+Image warp_quad(const Image& frame, const Quad& quad) {
     cv::Point2f from[4], to[4] = {{0, 0},
                                   {static_cast<float>(kWarpWidth), 0},
                                   {static_cast<float>(kWarpWidth), static_cast<float>(kWarpHeight)},
                                   {0, static_cast<float>(kWarpHeight)}};
-    for (int i = 0; i < 4; ++i) from[i] = cv::Point2f((*quad)[i].x, (*quad)[i].y);
-    cv::Mat matrix = cv::getPerspectiveTransform(from, to);
-    cv::warpPerspective(src, out, matrix, cv::Size(kWarpWidth, kWarpHeight));
+    for (int i = 0; i < 4; ++i) from[i] = cv::Point2f(quad[i].x, quad[i].y);
+    cv::Mat matrix = cv::getPerspectiveTransform(from, to), out;
+    cv::warpPerspective(view(frame), out, matrix, cv::Size(kWarpWidth, kWarpHeight));
+    return from_mat(out);
+}
+
+Image warp_perspective(const Image& frame) {
+    if (auto quad = find_card_quad(frame)) return warp_quad(frame, *quad);
+    cv::Mat out;
+    cv::resize(view(frame), out, cv::Size(kWarpWidth, kWarpHeight));
     return from_mat(out);
 }
 

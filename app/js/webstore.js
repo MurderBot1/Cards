@@ -34,7 +34,7 @@ function writeOwned(card, owned) {
   else delete card.owned;
 }
 
-const defaultSettings = () => ({ theme: 'dark', fontSize: 'medium', requestRate: 'medium', minImageQuality: 'medium' });
+const defaultSettings = () => ({ theme: 'dark', fontSize: 'medium', requestRate: 'medium', minImageQuality: 'medium', detectionMode: 'card' });
 const emptyDb = () => ({ collections: [], settings: defaultSettings() });
 const error = (status, message) => ({ status, body: { error: message } });
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

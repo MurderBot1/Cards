@@ -32,6 +32,50 @@ static cv::Mat card_frame(std::array<cv::Point, 4>& corners) {
 }
 
 int main() {
+    // ---- quad_is_plausible: card-shaped outlines only
+    {
+        const Quad ok = {{{100.f, 100.f}, {400.f, 110.f}, {390.f, 500.f}, {95.f, 490.f}}};
+        CHECK(quad_is_plausible(ok, 800, 600));
+        // the other winding (a mirrored/flipped detection) is still a fine convex outline
+        const Quad flipped = {{{100.f, 100.f}, {95.f, 490.f}, {390.f, 500.f}, {400.f, 110.f}}};
+        CHECK(quad_is_plausible(flipped, 800, 600));
+        const Quad bowtie = {{{100.f, 100.f}, {390.f, 500.f}, {400.f, 110.f}, {95.f, 490.f}}};
+        CHECK(!quad_is_plausible(bowtie, 800, 600));
+        const Quad dent = {{{100.f, 100.f}, {400.f, 100.f}, {250.f, 200.f}, {100.f, 500.f}}};  // one corner folded inwards: concave
+        CHECK(!quad_is_plausible(dent, 800, 600));
+        const Quad speck = {{{10.f, 10.f}, {30.f, 10.f}, {30.f, 30.f}, {10.f, 30.f}}};
+        CHECK(!quad_is_plausible(speck, 800, 600));
+        const Quad line = {{{100.f, 100.f}, {200.f, 100.f}, {300.f, 100.f}, {400.f, 100.f}}};
+        CHECK(!quad_is_plausible(line, 800, 600));
+        CHECK(!quad_is_plausible(ok, 0, 0));
+        const float nan = std::nanf("");
+        const Quad bad = {{{nan, 100.f}, {400.f, 110.f}, {390.f, 500.f}, {95.f, 490.f}}};
+        CHECK(!quad_is_plausible(bad, 800, 600));
+    }
+
+    // ---- warp_quad: the corners are in the card's own order, so a card lying upside down still comes out upright
+    {
+        // a card with a red patch at its top-left and a green patch at its bottom-right, drawn upside down in the frame
+        cv::Mat frame(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
+        std::vector<cv::Point> poly = {{180, 90}, {560, 70}, {590, 520}, {210, 545}};
+        cv::fillConvexPoly(frame, poly, cv::Scalar(230, 235, 240));
+        cv::circle(frame, cv::Point(540, 500), 25, cv::Scalar(0, 0, 255), -1);   // red, near screen bottom-right
+        cv::circle(frame, cv::Point(230, 110), 25, cv::Scalar(0, 255, 0), -1);   // green, near screen top-left
+        // card order: its top-left is the frame's bottom-right corner, going round the card
+        const Quad upside_down = {{{590.f, 520.f}, {210.f, 545.f}, {180.f, 90.f}, {560.f, 70.f}}};
+        Image w = warp_quad(to_image(frame), upside_down);
+        CHECK_EQ(w.width, kWarpWidth);
+        CHECK_EQ(w.height, kWarpHeight);
+        auto px = [&](int x, int y) { return std::array<int, 3>{w.bgr[(static_cast<size_t>(y) * w.width + x) * 3], w.bgr[(static_cast<size_t>(y) * w.width + x) * 3 + 1], w.bgr[(static_cast<size_t>(y) * w.width + x) * 3 + 2]}; };
+        auto red = px(70, 80);                       // near the warped top-left: the red patch
+        CHECK(red[2] > 200 && red[0] < 60 && red[1] < 60);
+        auto green = px(kWarpWidth - 70, kWarpHeight - 80);  // near the warped bottom-right: the green patch
+        CHECK(green[1] > 200 && green[0] < 60 && green[2] < 60);
+        // the screen-ordered quad (what the contour search returns) leaves the same card upside down
+        auto q = find_card_quad(to_image(frame));
+        CHECK(q.has_value());
+    }
+
     // ---- decode_image
     {
         cv::Mat m(40, 60, CV_8UC3, cv::Scalar(10, 20, 30));

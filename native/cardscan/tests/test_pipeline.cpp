@@ -46,6 +46,10 @@ struct State {
     std::map<Size, std::vector<float>> embed;  // crop size -> embedding
     bool has_detector = false;
     std::vector<Detection> detections;
+    bool has_corner = false;                          // the corner model is "downloaded"
+    std::vector<CornerDetection> corner_detections;
+    std::map<int, std::string> corner_class_names = {{0, "mtg"}, {1, "pokemon"}, {2, "yugioh"}};
+    int corner_loads = 0, corner_calls = 0, detector_calls = 0;
     std::map<int, std::string> class_names;
     std::vector<std::vector<float>> index_rows;  // empty -> no vector index
     bool throw_on_ocr_load = false;
@@ -58,7 +62,13 @@ struct State {
 class FakeDetector : public Detector {
 public:
     explicit FakeDetector(State& s) : s_(s) {}
-    std::vector<Detection> detect(const Image&) override { return s_.detections; }
+    std::vector<Detection> detect(const Image&) override { ++s_.detector_calls; return s_.detections; }
+    State& s_;
+};
+class FakeCornerDetector : public CornerDetector {
+public:
+    explicit FakeCornerDetector(State& s) : s_(s) {}
+    std::vector<CornerDetection> detect(const Image&) override { ++s_.corner_calls; return s_.corner_detections; }
     State& s_;
 };
 class FakeOcr : public Ocr {
@@ -110,6 +120,11 @@ public:
         if (!s_.has_detector) return std::nullopt;
         return LoadedDetector{std::make_unique<FakeDetector>(s_), s_.class_names};
     }
+    std::optional<LoadedCornerDetector> load_corner_detector() override {
+        ++s_.corner_loads;
+        if (!s_.has_corner) return std::nullopt;
+        return LoadedCornerDetector{std::make_unique<FakeCornerDetector>(s_), s_.corner_class_names};
+    }
     std::unique_ptr<Ocr> load_ocr() override {
         ++s_.ocr_loads;
         if (s_.no_ocr_or_embedder) return nullptr;
@@ -160,6 +175,14 @@ Image flat_frame(int w = 750, int h = 1050) {
     im.width = w;
     im.height = h;
     im.bgr.assign(static_cast<size_t>(w) * h * 3, 100);
+    return im;
+}
+
+Image frame_to_image(const cv::Mat& m) {
+    Image im;
+    im.width = m.cols;
+    im.height = m.rows;
+    im.bgr.assign(m.data, m.data + static_cast<size_t>(m.cols) * m.rows * 3);
     return im;
 }
 
@@ -623,6 +646,111 @@ int main() {
 
         CHECK_EQ(e.detect("not an image").status, 400);
         CHECK_EQ(e.detect("not an image").body["error"], json("Could not read that image"));
+    }
+
+    // ===== corner detection mode =====
+    {
+        // a card tilted on a dark frame; the model's corners are exactly where the card is (card order tl, tr, br, bl)
+        cv::Mat frame(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
+        std::vector<cv::Point> poly = {{180, 90}, {560, 70}, {590, 520}, {210, 545}};
+        cv::fillConvexPoly(frame, poly, cv::Scalar(230, 235, 240));
+        std::vector<uchar> png;
+        cv::imencode(".png", frame, png);
+        const std::string bytes(png.begin(), png.end());
+        const Quad card = {{{180.f, 90.f}, {560.f, 70.f}, {590.f, 520.f}, {210.f, 545.f}}};
+
+        // default mode is "card": the corner model is not even loaded, so it can't change anything
+        State s;
+        s.has_corner = true;
+        s.corner_detections = {{card, 1, 0.9f}};
+        auto e = make(s);
+        auto r = e.detect(bytes);
+        CHECK_EQ(s.corner_loads, 0);
+        CHECK_EQ(s.corner_calls, 0);
+        CHECK(r.body["game"].is_null());
+
+        // "corner": the quad, the box around it and the game come from the model; the box detector is never asked
+        s.has_detector = true;
+        s.detections = {{1.f, 2.f, 3.f, 4.f, 0, 0.7f}};
+        s.class_names = {{0, "mtg"}};
+        e.set_detection_mode("corner");
+        r = e.detect(bytes);
+        CHECK_EQ(r.status, 200);
+        CHECK_EQ(s.corner_calls, 1);
+        CHECK_EQ(s.detector_calls, 0);
+        CHECK_EQ(r.body["game"], json("pokemon"));
+        CHECK(r.body["quad"].is_array() && r.body["quad"].size() == 4);
+        CHECK(std::abs(r.body["quad"][0]["x"].get<double>() - 180.0) < 0.01 && std::abs(r.body["quad"][2]["y"].get<double>() - 520.0) < 0.01);
+        CHECK(r.body["bbox"] == json({{"x0", 180}, {"y0", 70}, {"x1", 590}, {"y1", 545}}));
+
+        // identify() uses the model's outline for the warp and attaches its box: the card is found without any contour search
+        State si;
+        si.has_corner = true;
+        si.corner_detections = {{card, 0, 0.9f}};
+        si.ocr[kMtgPrimary] = "m10 146/249 R";
+        auto ei = make(si);
+        ei.set_detection_mode("corner");
+        auto id = ei.identify(frame_to_image(frame));
+        CHECK_EQ(uid_of(id.card), std::string("mtg-2"));
+        CHECK(id.card && (*id.card)["bbox"] == json({{"x0", 180}, {"y0", 70}, {"x1", 590}, {"y1", 545}}));
+
+        // the model finds nothing -> back to card detection (here the box detector)
+        State n;
+        n.has_corner = true;
+        n.has_detector = true;
+        n.detections = {{12.f, 34.f, 456.f, 567.f, 2, 0.8f}};
+        n.class_names = {{2, "yugioh"}};
+        auto en = make(n);
+        en.set_detection_mode("corner");
+        auto rn = en.detect(bytes);
+        CHECK_EQ(n.corner_calls, 1);
+        CHECK_EQ(n.detector_calls, 1);
+        CHECK(rn.body["bbox"] == json({{"x0", 12}, {"y0", 34}, {"x1", 456}, {"y1", 567}}));
+        CHECK_EQ(rn.body["game"], json("yugioh"));
+
+        // an outline that is not a card (twisted, or a speck) is not trusted either
+        const Quad twisted = {{{180.f, 90.f}, {590.f, 520.f}, {560.f, 70.f}, {210.f, 545.f}}};
+        const Quad speck = {{{10.f, 10.f}, {20.f, 10.f}, {20.f, 20.f}, {10.f, 20.f}}};
+        for (const Quad& bad : {twisted, speck}) {
+            State b;
+            b.has_corner = true;
+            b.corner_detections = {{bad, 0, 0.99f}};
+            auto eb = make(b);
+            eb.set_detection_mode("corner");
+            auto rb = eb.detect(bytes);
+            CHECK_EQ(b.corner_calls, 1);
+            CHECK(rb.body["quad"].is_array());  // the contour search found the card instead
+            CHECK(rb.body["game"].is_null());
+        }
+
+        // the model is not downloaded: card detection, and the missing file is logged once, not on every frame
+        State m;
+        auto em = make(m);
+        em.set_detection_mode("corner");
+        em.detect(bytes);
+        em.detect(bytes);
+        CHECK_EQ(m.corner_loads, 1);
+        CHECK(std::any_of(m.log.begin(), m.log.end(), [](const std::string& l) { return l.find("corner model") != std::string::npos && l.find("card detection") != std::string::npos; }));
+
+        // ...until it is downloaded: reload_detection_model() makes the engine look again
+        m.has_corner = true;
+        m.corner_detections = {{card, 2, 0.9f}};
+        em.detect(bytes);
+        CHECK_EQ(m.corner_loads, 1);  // not before it is told
+        em.reload_detection_model();
+        auto rm = em.detect(bytes);
+        CHECK_EQ(m.corner_loads, 2);
+        CHECK_EQ(rm.body["game"], json("yugioh"));
+
+        // switching back to card detection stops using the model
+        em.set_detection_mode("card");
+        m.corner_calls = 0;
+        em.detect(bytes);
+        CHECK_EQ(m.corner_calls, 0);
+        // an unknown mode means "card"
+        em.set_detection_mode("sideways");
+        em.detect(bytes);
+        CHECK_EQ(m.corner_calls, 0);
     }
 
     // ===== scan(): decode -> blur gate -> catalog present -> identify =====

@@ -13,6 +13,7 @@
 #pragma once
 
 #include "cardtext/text.hpp"
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -45,6 +46,8 @@ public:
     Result scan(const std::string& image_bytes, const std::string& game_hint, double min_blur_score) override;
     std::string back_image(const std::string& uid) override;
     void warm_up() override;
+    void set_detection_mode(const std::string& mode) override;
+    void reload_detection_model() override;
 
     // Forgets what was loaded (or failed to load) so the next request re-reads the catalog and vector index; call
     // after they were downloaded or rebuilt while the app was running.
@@ -58,6 +61,10 @@ public:
         std::optional<nlohmann::json> bbox_info;  // nullopt only if we bailed before detection ran
     };
     Identified identify(const Image& frame, const std::string& game_hint = "");
+
+    // What detection found in a frame: the card's box, its game when the model knows it, and its outline when the corner
+    // model gave one (defined in pipeline_engine.cpp).
+    struct DetectResult;
 
     // Detection only: {bbox, quad, image_width, image_height, game}.
     nlohmann::json detect_bbox_only(const Image& frame);
@@ -76,6 +83,7 @@ private:
 
     // Lazily-loaded models, each attempted once (null if unavailable or the load failed).
     LoadedDetector* detector();
+    LoadedCornerDetector* corner_detector();
     Ocr* ocr();
     Embedder* embedder();
     VectorIndex* index();
@@ -87,6 +95,9 @@ private:
     class ReaderLease;
     ReaderLease lease_reader();
 
+    // Where the card is in `frame`: the corner model's answer when the mode asks for it and it has one, else the box detector's.
+    DetectResult detect_frame(const Image& frame);
+
     std::string ocr_text(const Image& image);
     std::vector<Candidate> title_candidates(const std::string& game, const Image& warped, size_t limit = 5);
     std::optional<std::vector<float>> embed_art(const Image& warped, const std::string& game);
@@ -96,8 +107,10 @@ private:
     Logger log_;
 
     std::mutex mu_;  // guards the lazy loaders and the name cache
-    bool detector_tried_ = false, ocr_tried_ = false, embedder_tried_ = false, index_tried_ = false;
+    bool detector_tried_ = false, corner_tried_ = false, ocr_tried_ = false, embedder_tried_ = false, index_tried_ = false;
+    std::atomic<bool> corner_mode_{false};  // set_detection_mode("corner")
     std::optional<LoadedDetector> detector_;
+    std::optional<LoadedCornerDetector> corner_;
     std::unique_ptr<Ocr> ocr_;
     std::unique_ptr<Embedder> embedder_;
     std::unique_ptr<VectorIndex> index_;

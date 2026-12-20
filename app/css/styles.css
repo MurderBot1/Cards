@@ -1098,6 +1098,8 @@ svg {
 }
 .setting-label > span:first-child { font-size: 0.9rem; font-weight: 500; }
 .setting-hint { font-size: 0.75rem; color: var(--text-dim); }
+.detection-status { margin: 10px 0 0; }
+.detection-action { margin-top: 8px; }
 
 .segmented {
   display: flex;

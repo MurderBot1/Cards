@@ -23,6 +23,10 @@ public:
     int detect_calls = 0;
 
     int last_search_limit = -1, last_search_offset = -1;
+    std::string detection_mode = "(never set)";
+    int model_reloads = 0;
+    void set_detection_mode(const std::string& mode) override { detection_mode = mode; }
+    void reload_detection_model() override { ++model_reloads; }
 
     json search(const std::string& game, const std::string& query, int limit, int offset) override {
         last_search_game = game;
@@ -58,6 +62,24 @@ public:
     }
 
 private:
+    std::string body_;
+    long status_;
+};
+
+// Records which URL was asked for, and serves `body` (or fails with `status`).
+class RecordingTransport : public cardfetch::Transport {
+public:
+    RecordingTransport(std::string& url, std::string body, long status = 200) : url_(url), body_(std::move(body)), status_(status) {}
+    cardfetch::Response get(const std::string&, int) override { return {status_, body_}; }
+    long get_to_file(const std::string& url, int, const fs::path& dest) override {
+        url_ = url;
+        if (on_download_size) on_download_size(body_.size());
+        if (status_ == 200) std::ofstream(dest, std::ios::binary) << body_;
+        return status_;
+    }
+
+private:
+    std::string& url_;
     std::string body_;
     long status_;
 };
@@ -298,6 +320,92 @@ int main() {
     CHECK_EQ(settings["theme"], json("light"));
     CHECK_EQ(settings["fontSize"], json("medium"));
     CHECK_EQ(cli.Put("/api/settings", "[]", kJson)->status, 400);
+
+    // ---- detection mode: the setting reaches the engine (from the PUT on), and the corner model downloads on demand
+    {
+        CHECK_EQ(engine.detection_mode, std::string("card"));  // the default, applied when the routes were registered
+        CHECK_EQ(parse(cli.Get("/api/detection"))["mode"], json("card"));
+        cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
+        CHECK_EQ(engine.detection_mode, std::string("corner"));
+        CHECK_EQ(parse(cli.Get("/api/detection"))["mode"], json("corner"));
+        cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson);  // not a mode: card detection
+        CHECK_EQ(engine.detection_mode, std::string("card"));
+        cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
+        CHECK_EQ(store.detection_mode(), std::string("corner"));
+
+        // a build with nothing to download with: the status says so and the download route answers 501
+        auto none = parse(cli.Get("/api/detection"))["corner_model"];
+        CHECK_EQ(none["available"], json(false));
+        CHECK_EQ(none["installed"], json(false));
+        CHECK_EQ(cli.Post("/api/detection/corner-model", "", kJson)->status, 501);
+
+        // a service with no transport (a build that can't download) still sees a model someone put in the data directory
+        {
+            const fs::path placed = tmp.path() / "placed";
+            binder::ModelDownloads offline(placed, nullptr);
+            ctx.models = &offline;
+            auto missing = parse(cli.Get("/api/detection"))["corner_model"];
+            CHECK_EQ(missing["available"], json(false));
+            CHECK_EQ(missing["installed"], json(false));
+            CHECK_EQ(cli.Post("/api/detection/corner-model", "", kJson)->status, 501);
+            fs::create_directories(placed);
+            std::ofstream(placed / "corner_detector.onnx", std::ios::binary) << "x";
+            auto there = parse(cli.Get("/api/detection"))["corner_model"];
+            CHECK_EQ(there["available"], json(false));
+            CHECK_EQ(there["installed"], json(true));
+            ctx.models = nullptr;
+        }
+
+        // with a download service: GET says what is missing, POST starts the download, and the model lands in the data directory
+        std::string asked;
+        const fs::path models_dir = tmp.path() / "models";
+        binder::ModelDownloads downloads(models_dir, [&asked] { return std::make_unique<RecordingTransport>(asked, "ONNX-BYTES"); },
+                                         [&engine] { ++engine.model_reloads; }, {}, "https://example.test/assets/");
+        ctx.models = &downloads;
+        auto before = parse(cli.Get("/api/detection"))["corner_model"];
+        CHECK_EQ(before["available"], json(true));
+        CHECK_EQ(before["installed"], json(false));
+        CHECK_EQ(before["state"], json("idle"));
+        auto started = cli.Post("/api/detection/corner-model", "", kJson);
+        CHECK(started->status == 202 || started->status == 200);  // 200 only if the (instant) download has already finished
+        for (int i = 0; i < 200 && !parse(cli.Get("/api/detection"))["corner_model"]["installed"].get<bool>(); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        auto after = parse(cli.Get("/api/detection"))["corner_model"];
+        CHECK_EQ(after["installed"], json(true));
+        CHECK_EQ(asked, std::string("https://example.test/assets/corner_detector.onnx"));
+        for (int i = 0; i < 200 && parse(cli.Get("/api/detection"))["corner_model"]["state"] != json("idle"); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        CHECK_EQ(parse(cli.Get("/api/detection"))["corner_model"]["state"], json("idle"));
+        CHECK_EQ(engine.model_reloads, 1);                                   // the engine was told to look for it
+        std::ifstream landed(models_dir / "corner_detector.onnx", std::ios::binary);
+        std::string content((std::istreambuf_iterator<char>(landed)), std::istreambuf_iterator<char>());
+        CHECK_EQ(content, std::string("ONNX-BYTES"));
+        CHECK(!fs::exists(models_dir / "corner_detector.onnx.part"));        // no half-written file left behind
+        CHECK_EQ(cli.Post("/api/detection/corner-model", "", kJson)->status, 200);  // already there: nothing to do
+        CHECK_EQ(engine.model_reloads, 1);
+
+        // a failed download is reported, leaves nothing behind, and can be retried
+        std::string asked2;
+        const fs::path failing_dir = tmp.path() / "failing";
+        int attempts = 0;
+        binder::ModelDownloads failing(failing_dir, [&] { ++attempts; return std::make_unique<RecordingTransport>(asked2, "", 404); });
+        ctx.models = &failing;
+        CHECK_EQ(cli.Post("/api/detection/corner-model", "", kJson)->status, 202);
+        for (int i = 0; i < 200 && parse(cli.Get("/api/detection"))["corner_model"]["state"] != json("error"); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        auto failed = parse(cli.Get("/api/detection"))["corner_model"];
+        CHECK_EQ(failed["state"], json("error"));
+        CHECK_EQ(failed["installed"], json(false));
+        CHECK(failed["error"].is_string() && failed["error"].get<std::string>().find("404") != std::string::npos);
+        CHECK(!fs::exists(failing_dir / "corner_detector.onnx") && !fs::exists(failing_dir / "corner_detector.onnx.part"));
+        cli.Post("/api/detection/corner-model", "", kJson);  // retry
+        for (int i = 0; i < 200 && attempts < 2; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        CHECK_EQ(attempts, 2);
+        for (int i = 0; i < 200 && parse(cli.Get("/api/detection"))["corner_model"]["state"] != json("error"); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        ctx.models = nullptr;
+        cli.Put("/api/settings", "{\"detectionMode\":\"card\"}", kJson);
+    }
 
     // ---- search goes through the engine (query trimmed, game passed through)
     auto found = parse(cli.Get("/api/search?game=mtg&q=%20bolt%20"));

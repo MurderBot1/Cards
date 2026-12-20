@@ -27,6 +27,20 @@ public:
     virtual std::vector<Detection> detect(const Image& frame) = 0;
 };
 
+// One card found by the corner model: the corners of the card face in the card's own reading order (top-left, top-right,
+// bottom-right, bottom-left, so a card lying sideways still has its top-left where its title is), in the frame's pixels.
+struct CornerDetection {
+    Quad corners;
+    int class_id;
+    float score;
+};
+
+class CornerDetector {
+public:
+    virtual ~CornerDetector() = default;
+    virtual std::vector<CornerDetection> detect(const Image& frame) = 0;  // best first
+};
+
 class Ocr {
 public:
     virtual ~Ocr() = default;
@@ -56,6 +70,11 @@ struct LoadedDetector {
     std::map<int, std::string> class_names;  // class id -> game ("mtg" | "pokemon" | "yugioh")
 };
 
+struct LoadedCornerDetector {
+    std::unique_ptr<CornerDetector> detector;
+    std::map<int, std::string> class_names;  // class id -> game, as for LoadedDetector
+};
+
 // Where the models come from. Each loader returns nullptr / nullopt when that model isn't available
 // (its files haven't been exported yet), and the pipeline degrades gracefully; it may also throw, which
 // the pipeline logs and treats the same way.
@@ -63,6 +82,7 @@ class ModelSource {
 public:
     virtual ~ModelSource() = default;
     virtual std::optional<LoadedDetector> load_detector() { return std::nullopt; }
+    virtual std::optional<LoadedCornerDetector> load_corner_detector() { return std::nullopt; }
     virtual std::unique_ptr<Ocr> load_ocr() { return nullptr; }
     virtual std::unique_ptr<Embedder> load_embedder() { return nullptr; }
     virtual std::unique_ptr<VectorIndex> load_index() { return nullptr; }

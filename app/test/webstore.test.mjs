@@ -78,6 +78,7 @@ test('changing and removing cards', () => {
 test('settings merge into the defaults', () => {
   const { store } = make();
   assert.equal(store.handle('GET', '/settings').body.theme, 'dark');
+  assert.equal(store.handle('GET', '/settings').body.detectionMode, 'card');  // card detection until corner detection is chosen
   assert.equal(store.handle('PUT', '/settings', [1]).status, 400);
   const saved = store.handle('PUT', '/settings', { theme: 'light', minImageQuality: 'high' }).body;
   assert.deepEqual([saved.theme, saved.fontSize, saved.minImageQuality], ['light', 'medium', 'high']);

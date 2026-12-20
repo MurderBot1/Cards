@@ -9,6 +9,7 @@
 #include "cardhttp/server.hpp"
 #include "cardscan/engine.hpp"
 #include "cardstore/store.hpp"
+#include "model_download.hpp"
 #include "setup_status.hpp"
 #include "updater.hpp"
 
@@ -26,6 +27,9 @@ struct ApiContext {
     // Downloads and installs newer releases (POST /api/update/*); none = this build can't (Android and iOS install
     // updates through their own bridges), and those routes answer 501.
     Updater* updater = nullptr;
+    // Reports and downloads the optional scanner models (GET/POST /api/detection...); none = nothing to report, and the download route
+    // answers 501 (so does one with no way to download).
+    ModelDownloads* models = nullptr;
     // Where POST /api/save-file puts exported files (the user's Downloads folder); empty = this build can't (the page then
     // saves through the app's own bridge, or the browser).
     std::filesystem::path save_dir;

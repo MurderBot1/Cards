@@ -66,6 +66,11 @@ python export/export_paddleocr.py --det-model-dir <...> --rec-model-dir <...> --
 details, including `export_paddleocr.py`'s note on locating PaddleOCR's cached model directories (an internal,
 version-sensitive detail of whichever paddleocr/paddlex version is installed).
 
+Binder's optional **corner model** (Settings > Scanner > Detection > Corner detection) is a YOLOv8-pose network with four
+keypoints per card; `src/corner_decode.cpp` decodes it and `export/export_corner.py` exports it. It is not part of the app or
+of the first-launch download: the app fetches `corner_detector.onnx` from the "Assets" release when the setting is turned on,
+and the scanner uses card detection until that file is there.
+
 The five output files (`dinov2_vits14.onnx`, `yolo_card_detector.onnx` + its `.names.json`, `ocr_det.onnx`,
 `ocr_rec.onnx`, `ocr_dict.txt`) land next to `cards.sqlite3` and `card-vectors.cvi`. None of them is required: without a
 model the scanner skips that stage (no detector -> contour-based card detection; no OCR -> art matching only; no

@@ -12,6 +12,7 @@ namespace cardonnx {
 
 // Each factory throws std::runtime_error if the model file can't be loaded (missing/corrupt .onnx).
 std::unique_ptr<cardscan::Detector> make_detector(const std::filesystem::path& onnx_path);
+std::unique_ptr<cardscan::CornerDetector> make_corner_detector(const std::filesystem::path& onnx_path);
 std::unique_ptr<cardscan::Ocr> make_ocr(const std::filesystem::path& det_onnx, const std::filesystem::path& rec_onnx,
                                         const std::filesystem::path& dict);
 std::unique_ptr<cardscan::Embedder> make_embedder(const std::filesystem::path& onnx_path);
@@ -27,6 +28,7 @@ class OnnxModelSource : public cardscan::DataDirModelSource {
 public:
     using DataDirModelSource::DataDirModelSource;
     std::optional<cardscan::LoadedDetector> load_detector() override;
+    std::optional<cardscan::LoadedCornerDetector> load_corner_detector() override;
     std::unique_ptr<cardscan::Ocr> load_ocr() override;
     std::unique_ptr<cardscan::Embedder> load_embedder() override;
 };

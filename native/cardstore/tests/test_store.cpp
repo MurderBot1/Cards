@@ -18,6 +18,8 @@ int main() {
     CHECK_EQ(store.list_collections().body, json::array());
     CHECK_EQ(store.get_settings().body["theme"], json("dark"));
     CHECK_EQ(store.min_image_quality(), std::string("medium"));
+    CHECK_EQ(store.detection_mode(), std::string("card"));            // card detection until the person picks corner detection
+    CHECK_EQ(store.get_settings().body["detectionMode"], json("card"));
     store.ensure_exists();
     CHECK(fs::exists(db));
 
@@ -289,6 +291,13 @@ int main() {
     CHECK_EQ(s.body["custom"], json(1));
     CHECK_EQ(store.min_image_quality(), std::string("high"));
     CHECK_EQ(store.update_settings(json::array()).status, 400);
+    store.update_settings({{"detectionMode", "corner"}});
+    CHECK_EQ(store.detection_mode(), std::string("corner"));
+    store.update_settings({{"detectionMode", "sideways"}});              // anything but "corner" is card detection
+    CHECK_EQ(store.detection_mode(), std::string("card"));
+    store.update_settings({{"detectionMode", 5}});
+    CHECK_EQ(store.detection_mode(), std::string("card"));
+    store.update_settings({{"detectionMode", "card"}});
 
     // ---- delete
     CHECK_EQ(store.delete_collection("nope").status, 404);

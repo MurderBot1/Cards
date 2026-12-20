@@ -10,6 +10,8 @@ import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
 import { clearPrices, pricesEnabled, setPricesEnabled } from './prices.js';
 import { onSyncStatus, syncNow } from './sync.js';
+import { IS_WEB } from './env.js';
+import { actionLabel, detectionView, normalizeMode } from './detectionModel.js';
 
 let currentSettings = null;
 const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -239,11 +241,52 @@ setInterval(() => { if (getSession()) renderSyncStatus(lastSyncStatus); }, 30000
 let lastSyncStatus = { state: 'idle', at: 0, error: '' };
 onSyncStatus((status) => { lastSyncStatus = status; });
 
+// "Detection": Card detection / Corner detection. Turning corner detection on also downloads its model, and the line under the
+// toggle follows the download (see detectionModel.js for the wording). Until the model is there the scanner uses card detection.
+function initDetection(groups) {
+  const group = [...groups].find((g) => g.dataset.setting === 'detectionMode');
+  const statusEl = document.getElementById('detection-status');
+  const actionEl = document.getElementById('detection-action');
+  if (!group || !statusEl || !actionEl || IS_WEB) return;  // the website has no scanner (and nothing to download)
+  let info = null;
+  let timer = null;
+
+  const render = () => {
+    const view = detectionView(currentSettings.detectionMode, info && info.corner_model);
+    statusEl.textContent = view.text;
+    statusEl.classList.toggle('hidden', !view.text);
+    actionEl.textContent = actionLabel(view.action);
+    actionEl.classList.toggle('hidden', !view.action);
+  };
+  const refresh = async () => {
+    clearTimeout(timer);
+    try { info = await api.getDetection(); } catch (err) { info = null; }
+    render();
+    // keep an eye on a download until it is over
+    if (info && info.corner_model && info.corner_model.state === 'downloading') timer = setTimeout(refresh, 700);
+  };
+  const download = async () => {
+    try { info = await api.downloadCornerModel(); } catch (err) { info = null; showToast(err.message || "Couldn't download the corner model"); }
+    render();
+    refresh();
+  };
+
+  group.querySelectorAll('button').forEach((btn) => btn.addEventListener('click', () => {
+    if (btn.dataset.value === 'corner') download();  // POST is a no-op when the model is already there
+    else render();
+  }));
+  actionEl.addEventListener('click', download);
+  // the model may have finished (or the app tried again at launch) while another page was open
+  window.addEventListener('binder:settings-open', (e) => { if (e.detail === 'scanner') refresh(); });
+  refresh();
+}
+
 export async function initSettings() {
   updateAccountUI();
   validateSession();
 
   currentSettings = await api.getSettings();
+  currentSettings.detectionMode = normalizeMode(currentSettings.detectionMode);  // older saved settings have none: card detection
   applyAppearance(currentSettings);
 
   const groups = document.querySelectorAll('.segmented[data-setting]');
@@ -252,6 +295,8 @@ export async function initSettings() {
     setSegmentedValue(group, currentSettings[key]);
     wireSegmented(group, (value) => persist({ [key]: value }));
   });
+
+  initDetection(groups);
 
   // "Shop tiles": Large / Small, kept on this device
   const tiles = document.getElementById('shop-tiles');

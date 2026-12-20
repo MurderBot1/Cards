@@ -34,6 +34,14 @@ public:
     // The picture on the back of a double-faced card, by the card's catalog id; "" for any other card.
     virtual std::string back_image(const std::string& /*uid*/) { return ""; }
 
+    // How the card is found in a frame: "card" (the default; the box detector, then the contour outline) or "corner" (the
+    // corner model: all four corners straight from the network, falling back to "card" when the model isn't there or finds
+    // nothing). Anything else means "card".
+    virtual void set_detection_mode(const std::string& /*mode*/) {}
+
+    // A model file that wasn't there may have been downloaded since: look for it again on the next request.
+    virtual void reload_detection_model() {}
+
     // Load models/indexes now instead of on the first request. Safe to call from a background thread.
     virtual void warm_up() {}
 };

@@ -51,6 +51,7 @@ double min_blur_score_for(const std::string& q) {
 void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     auto& store = ctx.store;
     auto& engine = ctx.engine;
+    engine.set_detection_mode(store.detection_mode());  // how the scanner finds cards, as last chosen in Settings
 
     // ---- auth: bridge to the LoginServer ---------------------------------
     auto auth_route = [&ctx](const char* command, int ok_status, int rejected_status) {
@@ -199,7 +200,29 @@ void register_routes(cardhttp::Server& server, ApiContext& ctx) {
         json body;
         Response failure;
         if (!parse_object(req, body, failure)) return failure;
-        return respond(store.update_settings(body));
+        auto result = store.update_settings(body);
+        engine.set_detection_mode(store.detection_mode());  // the scanner follows the setting at once
+        return respond(result);
+    });
+
+    // ---- detection (Settings > Scanner): how the card is found, and the optional model it needs -------------------------
+    // GET /api/detection -> { mode: "card"|"corner", corner_model: { available, installed, state: "idle"|"downloading"|"error",
+    // bytes, total, error } }; POST /api/detection/corner-model starts downloading the model (202; 200 when it is already
+    // there; 501 in a build that can't download). The scanner uses card detection until the file is there.
+    auto detection_status = [&store, &ctx] {
+        json corner = {{"available", false}, {"installed", false}, {"state", "idle"}, {"bytes", 0}, {"total", 0}, {"error", nullptr}};
+        if (ctx.models) {
+            auto s = ctx.models->corner_model();
+            corner = {{"available", ctx.models->can_download()}, {"installed", s.installed}, {"state", s.state}, {"bytes", s.bytes}, {"total", s.total},
+                      {"error", s.error.empty() ? json(nullptr) : json(s.error)}};
+        }
+        return json{{"mode", store.detection_mode()}, {"corner_model", corner}};
+    };
+    server.route("GET", "/api/detection", [detection_status](const Request&) { return Response::json(200, detection_status().dump()); });
+    server.route("POST", "/api/detection/corner-model", [&ctx, detection_status](const Request&) {
+        if (!ctx.models || !ctx.models->start_corner_model()) return error(501, "This build can't download the corner model");
+        auto status = detection_status();
+        return Response::json(status["corner_model"]["installed"].get<bool>() ? 200 : 202, status.dump());
     });
 
     // ---- recognition -------------------------------------------------------

@@ -83,6 +83,7 @@ int main() {
     {
         cardonnx::OnnxModelSource src(tmp.path() / "empty");
         CHECK(!src.load_detector().has_value());
+        CHECK(!src.load_corner_detector().has_value());
         CHECK(src.load_ocr() == nullptr);
         CHECK(src.load_embedder() == nullptr);
         CHECK(src.load_index() == nullptr);
@@ -107,9 +108,11 @@ int main() {
         fs::path dir = tmp.path() / "garbage";
         write_file(dir / kDetectorModelFile, "this is not an onnx model");
         write_file(dir / kEmbedderModelFile, "neither is this");
+        write_file(dir / kCornerModelFile, "nor this");
         write_file(dir / kOcrDetModelFile, "x");  // OCR needs all three files, so one alone just means "not available"
         cardonnx::OnnxModelSource src(dir);
         CHECK(throws_runtime_error([&] { src.load_detector(); }, "failed to load ONNX model"));
+        CHECK(throws_runtime_error([&] { src.load_corner_detector(); }, "failed to load ONNX model"));
         CHECK(throws_runtime_error([&] { src.load_embedder(); }, "failed to load ONNX model"));
         CHECK(src.load_ocr() == nullptr);
         write_file(dir / kOcrRecModelFile, "x");

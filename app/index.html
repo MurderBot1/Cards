@@ -433,6 +433,19 @@
               <button data-value="high" role="tab">High</button>
             </div>
           </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Detection</span>
+              <span class="setting-hint">How the scanner finds the card. Card detection traces the card's outline. Corner detection finds all four corners and straightens the card before reading it; it needs a small model (about 13 MB) that is downloaded when you turn it on.</span>
+            </div>
+            <div class="segmented" data-setting="detectionMode" role="tablist" aria-label="Detection">
+              <button data-value="card" role="tab">Card detection</button>
+              <button data-value="corner" role="tab">Corner detection</button>
+            </div>
+            <p class="setting-hint detection-status hidden" id="detection-status" role="status" aria-live="polite"></p>
+            <button class="btn btn-secondary detection-action hidden" id="detection-action" type="button"></button>
+          </div>
         </div>
 
         <div class="settings-group" data-section="backup">

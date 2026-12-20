@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "cardnet/corner_detector.hpp"
 #include "cardnet/dino_embedder.hpp"
 #include "cardnet/ocr_pipeline.hpp"
 #include "cardnet/yolo_detector.hpp"
@@ -26,6 +27,25 @@ public:
 
 private:
     cardnet::YoloDetector det_;
+};
+
+class CardnetCornerDetector : public cardscan::CornerDetector {
+public:
+    explicit CardnetCornerDetector(const std::string& path) : det_(path) {}
+    std::vector<cardscan::CornerDetection> detect(const cardscan::Image& frame) override {
+        std::vector<cardscan::CornerDetection> out;
+        for (const auto& d : det_.detect(frame.data(), frame.height, frame.width)) {
+            cardscan::CornerDetection c;
+            for (int i = 0; i < 4; ++i) c.corners[i] = {d.corners[i].x, d.corners[i].y};
+            c.class_id = d.class_id;
+            c.score = d.score;
+            out.push_back(c);
+        }
+        return out;
+    }
+
+private:
+    cardnet::CornerDetector det_;
 };
 
 class CardnetOcr : public cardscan::Ocr {
@@ -67,6 +87,10 @@ bool present(const fs::path& p) {
 
 std::unique_ptr<cardscan::Detector> make_detector(const fs::path& onnx_path) { return std::make_unique<CardnetDetector>(onnx_path.u8string()); }
 
+std::unique_ptr<cardscan::CornerDetector> make_corner_detector(const fs::path& onnx_path) {
+    return std::make_unique<CardnetCornerDetector>(onnx_path.u8string());
+}
+
 std::unique_ptr<cardscan::Ocr> make_ocr(const fs::path& det_onnx, const fs::path& rec_onnx, const fs::path& dict) {
     return std::make_unique<CardnetOcr>(det_onnx.u8string(), rec_onnx.u8string(), dict.u8string());
 }
@@ -92,6 +116,15 @@ std::optional<cardscan::LoadedDetector> OnnxModelSource::load_detector() {
     cardscan::LoadedDetector loaded;
     loaded.detector = make_detector(model);
     loaded.class_names = load_class_names(data_dir() / cardscan::kDetectorNamesFile);
+    return loaded;
+}
+
+std::optional<cardscan::LoadedCornerDetector> OnnxModelSource::load_corner_detector() {
+    fs::path model = data_dir() / cardscan::kCornerModelFile;
+    if (!present(model)) return std::nullopt;  // not downloaded: the pipeline keeps using card detection
+    cardscan::LoadedCornerDetector loaded;
+    loaded.detector = make_corner_detector(model);
+    loaded.class_names = {{0, "mtg"}, {1, "pokemon"}, {2, "yugioh"}};  // the order the model was trained with (no sidecar file)
     return loaded;
 }
 
