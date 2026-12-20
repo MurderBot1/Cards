@@ -106,6 +106,12 @@ Ultralytics / PaddleOCR models, which needs those frameworks — `native/cardnet
 repo, one-off developer tooling. Training the YOLO card detector needs a labelled photo dataset that doesn't exist to
 download; see `native/cardnet/export/export_yolo.py`.
 
+There is also an optional **corner model**, `corner_detector.onnx` (a YOLOv8-pose network that gives the card's four corners, trained
+on synthetic renders; `native/cardnet/export/export_corner.py` exports it). It lives on the `Assets` release next to the catalog,
+but the app only downloads it when **Settings > Scanner > Detection > Corner detection** is turned on (`GET /api/detection` reports
+it, `POST /api/detection/corner-model` starts the download). Until the file is there, and whenever it finds no card, the scanner
+uses card detection (the box detector, then contours).
+
 ## Packaging
 
 `cmake --install build/native --component binder --prefix dist` lays out the app as it is shipped (the component keeps

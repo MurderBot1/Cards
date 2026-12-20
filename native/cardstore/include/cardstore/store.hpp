@@ -72,6 +72,9 @@ public:
     Result get_settings();
     Result update_settings(const nlohmann::json& body);
 
+    // settings["detectionMode"]: "corner" (find the card with the corner model) or "card" (anything else, and when unset).
+    std::string detection_mode();
+
     // settings["minImageQuality"] ("low" | "medium" | "high"), "medium" if unset.
     std::string min_image_quality();
 

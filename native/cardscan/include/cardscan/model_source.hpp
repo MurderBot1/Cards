@@ -13,6 +13,8 @@ inline constexpr const char* kCatalogFile = "cards.sqlite3";
 inline constexpr const char* kVectorIndexFile = "card-vectors.cvi";
 inline constexpr const char* kDetectorModelFile = "yolo_card_detector.onnx";
 inline constexpr const char* kDetectorNamesFile = "yolo_card_detector.names.json";
+// The optional corner model (Settings > Scanner > Detection): downloaded when the person turns it on, not shipped with the app.
+inline constexpr const char* kCornerModelFile = "corner_detector.onnx";
 inline constexpr const char* kEmbedderModelFile = "dinov2_vits14.onnx";
 inline constexpr const char* kOcrDetModelFile = "ocr_det.onnx";
 inline constexpr const char* kOcrRecModelFile = "ocr_rec.onnx";

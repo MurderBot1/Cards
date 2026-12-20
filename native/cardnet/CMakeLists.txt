@@ -61,7 +61,10 @@ add_library(cardnet_core STATIC
     src/db_postprocess.cpp
     src/ort_session.cpp
     src/dino_embedder.cpp
+    src/letterbox.cpp
     src/yolo_detector.cpp
+    src/corner_decode.cpp
+    src/corner_detector.cpp
     src/ocr_pipeline.cpp
 )
 target_include_directories(cardnet_core PUBLIC
@@ -86,7 +89,7 @@ target_link_libraries(cardnet_core PUBLIC Threads::Threads)
 option(CARDNET_BUILD_TESTS "Build the standalone C++ test executables" OFF)
 if(CARDNET_BUILD_TESTS)
     add_executable(cardnet_pure_test tests/test_pure_cpp.cpp
-        src/nms.cpp src/ctc_decode.cpp src/geometry.cpp src/db_postprocess.cpp)
+        src/nms.cpp src/ctc_decode.cpp src/geometry.cpp src/db_postprocess.cpp src/corner_decode.cpp)
     target_include_directories(cardnet_pure_test PRIVATE include)
 
     add_executable(cardnet_ort_smoke_test tests/test_ort_smoke.cpp)

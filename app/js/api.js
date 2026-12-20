@@ -36,6 +36,7 @@ function loadMockDb() {
       fontSize: 'medium',
       requestRate: 'medium',
       minImageQuality: 'medium',
+      detectionMode: 'card',
     },
     // mock-mode-only account store: username -> { email, password }. The real account service never stores
     // plaintext like this (it keeps a salted PBKDF2 hash) — this is purely a standalone-demo stand-in.
@@ -460,6 +461,21 @@ export const api = {
   },
 
   // ---- settings --------------------------------------------------------------
+  // ---- detection mode (Settings > Scanner) ----------------------------------
+  // The detectionMode setting itself ('card' | 'corner') goes through getSettings/saveSettings. These two are about the
+  // corner model, which only the app can download.
+  async getDetection() {
+    if (USE_MOCK || IS_WEB) return { mode: 'card', corner_model: { available: false, installed: false, state: 'idle', bytes: 0, total: 0, error: null } };
+    // BACKEND: GET /api/detection -> { mode, corner_model: { available, installed, state, bytes, total, error } }
+    return request('/detection');
+  },
+
+  async downloadCornerModel() {
+    if (USE_MOCK || IS_WEB) throw new Error("This version of Binder can't download the corner model");
+    // BACKEND: POST /api/detection/corner-model -> the same shape as GET /api/detection (202 while it downloads, 200 when it is there)
+    return request('/detection/corner-model', { method: 'POST' });
+  },
+
   async getSettings() {
     if (USE_MOCK) {
       await delay(60);

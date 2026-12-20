@@ -33,6 +33,7 @@ struct App::Impl {
     cardstore::Store store;
     std::shared_ptr<cardscan::PipelineEngine> engine;  // shared: the background warm-up thread outlives a quick App
     std::shared_ptr<SetupStatus> setup = std::make_shared<SetupStatus>();  // shared with the download thread
+    std::unique_ptr<ModelDownloads> models;  // the optional corner model: its status, and downloading it
     cardlog::RotatingLog api_log;
     cardhttp::Server server;
     ApiContext ctx;
@@ -74,6 +75,22 @@ App::App(AppOptions options) {
     impl_ = std::make_unique<Impl>(std::move(options));
     impl_->store.ensure_exists();
 
+    // The corner model is fetched when the person turns "Corner detection" on (Settings > Scanner), through the same transport as
+    // the catalog; once it lands the engine is told to look for it.
+    {
+        auto make_transport = impl_->options.make_transport;
+#ifdef BINDER_HAVE_CURL_TRANSPORT
+        if (!make_transport) make_transport = [] { return std::make_unique<cardfetch::CurlTransport>(); };
+#endif
+        // (made even with no transport, so the settings page can still say the model is there when someone put it in the data directory)
+        auto engine = impl_->engine;
+        auto options = impl_->options;
+        impl_->models = std::make_unique<ModelDownloads>(
+            impl_->options.paths.data_dir, make_transport, [engine] { engine->reload_detection_model(); },
+            [options](const std::string& m) { Impl::say(options, m); });
+        impl_->ctx.models = impl_->models.get();
+    }
+
     // Updates: the desktop builds download and run installers themselves, the Android app does it in Kotlin and iOS
     // can't. Needs libcurl to download with.
 #if defined(BINDER_HAVE_CURL_TRANSPORT) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
@@ -113,6 +130,9 @@ void App::stop() { impl_->server.stop(); }
 bool App::is_running() const { return impl_->server.is_running(); }
 
 void App::warm_up_in_background() {
+    // "Corner detection" was turned on but the model never finished downloading (no connection at the time, or the app was
+    // closed first): try again now. Until it is there the scanner uses card detection.
+    if (impl_->options.download_missing_data && impl_->models && impl_->store.detection_mode() == "corner") impl_->models->start_corner_model();
     auto engine = impl_->engine;
     auto make_transport = impl_->options.make_transport;
 #ifdef BINDER_HAVE_CURL_TRANSPORT

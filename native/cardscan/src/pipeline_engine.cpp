@@ -156,6 +156,7 @@ void PipelineEngine::reload_data() {
     name_cache_.clear();
     // models that were missing when first asked for may have just been downloaded: ask again (loaded ones stay)
     if (!detector_) detector_tried_ = false;
+    if (!corner_) corner_tried_ = false;
     if (!ocr_) ocr_tried_ = false;
     if (!embedder_) embedder_tried_ = false;
 }
@@ -177,6 +178,27 @@ LoadedDetector* PipelineEngine::detector() {
         }
     }
     return detector_ && detector_->detector ? &*detector_ : nullptr;
+}
+
+LoadedCornerDetector* PipelineEngine::corner_detector() {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!corner_tried_) {
+        corner_tried_ = true;
+        try {
+            corner_ = models_->load_corner_detector();
+            if (!corner_) log_("corner model (" + std::string(kCornerModelFile) + ") not downloaded or not supported by this build, using card detection");
+        } catch (const std::exception& e) {
+            log_(std::string("could not load the corner model (") + e.what() + "); using card detection");
+        }
+    }
+    return corner_ && corner_->detector ? &*corner_ : nullptr;
+}
+
+void PipelineEngine::set_detection_mode(const std::string& mode) { corner_mode_ = (mode == "corner"); }
+
+void PipelineEngine::reload_detection_model() {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!corner_) corner_tried_ = false;
 }
 
 Ocr* PipelineEngine::ocr() {
@@ -228,6 +250,10 @@ void PipelineEngine::warm_up() {
     {
         Stage s("detector");
         detector();
+    }
+    if (corner_mode_) {
+        Stage s("corner_detector");
+        corner_detector();
     }
     {
         Stage s("ocr");
@@ -420,14 +446,14 @@ std::string PipelineEngine::ocr_text(const Image& image) {
 // ---------------------------------------------------------------------------
 // detection
 // ---------------------------------------------------------------------------
-namespace {
-struct DetectResult {
+struct PipelineEngine::DetectResult {
     std::optional<std::array<int, 4>> bbox;
     std::string game;
+    std::optional<Quad> quad;  // the corner model's outline of the card; empty with the box detector (the contour search finds it)
 };
-}  // namespace
 
-static DetectResult detect_and_classify(LoadedDetector* det, const Image& frame) {
+static PipelineEngine::DetectResult detect_and_classify(LoadedDetector* det, const Image& frame) {
+    using DetectResult = PipelineEngine::DetectResult;
     if (!det) return {};  // no trained detector: the caller uses the whole frame
     Stage stage("detector");
     auto detections = det->detector->detect(frame);
@@ -442,10 +468,40 @@ static DetectResult detect_and_classify(LoadedDetector* det, const Image& frame)
     return r;
 }
 
+PipelineEngine::DetectResult PipelineEngine::detect_frame(const Image& frame) {
+    if (corner_mode_) {
+        if (LoadedCornerDetector* cd = corner_detector()) {
+            Stage stage("corners");
+            auto found = cd->detector->detect(frame);
+            const CornerDetection* best = nullptr;
+            for (const auto& c : found)
+                if (quad_is_plausible(c.corners, frame.width, frame.height) && (!best || c.score > best->score)) best = &c;
+            if (best) {
+                DetectResult r;
+                r.quad = best->corners;
+                float min_x = best->corners[0].x, max_x = min_x, min_y = best->corners[0].y, max_y = min_y;
+                for (const auto& p : best->corners) {
+                    min_x = std::min(min_x, p.x), max_x = std::max(max_x, p.x);
+                    min_y = std::min(min_y, p.y), max_y = std::max(max_y, p.y);
+                }
+                r.bbox = std::array<int, 4>{std::clamp(static_cast<int>(min_x), 0, frame.width - 1), std::clamp(static_cast<int>(min_y), 0, frame.height - 1),
+                                            std::clamp(static_cast<int>(max_x), 0, frame.width - 1), std::clamp(static_cast<int>(max_y), 0, frame.height - 1)};
+                auto it = cd->class_names.find(best->class_id);
+                if (it != cd->class_names.end() && cardcatalog::is_game(it->second)) r.game = it->second;
+                return r;
+            }
+        }
+    }
+    return detect_and_classify(detector(), frame);  // card detection (also what "corner" falls back to)
+}
+
 json PipelineEngine::detect_bbox_only(const Image& frame) {
-    DetectResult d = detect_and_classify(detector(), frame);
+    DetectResult d = detect_frame(frame);
     json quad = nullptr;
-    if (!d.bbox) {
+    if (d.quad) {
+        quad = json::array();
+        for (const auto& p : *d.quad) quad.push_back({{"x", p.x}, {"y", p.y}});
+    } else if (!d.bbox) {
         Stage stage("contours");
         if (auto q = find_card_quad(frame)) {
             quad = json::array();
@@ -657,13 +713,17 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     }
     cardcatalog::Reader& reader = **lease;
 
-    DetectResult det = detect_and_classify(detector(), frame);
+    DetectResult det = detect_frame(frame);
     Image warped;
     bool card_seen = det.bbox.has_value();
     {
         Stage stage("warp");
-        if (!card_seen) card_seen = find_card_quad(frame).has_value();
-        warped = warp_perspective(frame);
+        if (det.quad) {
+            warped = warp_quad(frame, *det.quad);  // the corner model already outlined the card
+        } else {
+            if (!card_seen) card_seen = find_card_quad(frame).has_value();
+            warped = warp_perspective(frame);
+        }
     }
 
     std::vector<std::string> games_to_try;

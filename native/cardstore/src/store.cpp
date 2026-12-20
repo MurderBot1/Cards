@@ -103,7 +103,7 @@ std::string with_commas(long long n) {
 }
 
 json default_settings() {
-    return {{"theme", "dark"}, {"fontSize", "medium"}, {"requestRate", "medium"}, {"minImageQuality", "medium"}};
+    return {{"theme", "dark"}, {"fontSize", "medium"}, {"requestRate", "medium"}, {"minImageQuality", "medium"}, {"detectionMode", "card"}};
 }
 json empty_db() { return {{"collections", json::array()}, {"settings", default_settings()}}; }
 
@@ -720,6 +720,13 @@ Result Store::update_settings(const json& body) {
     for (auto it = body.begin(); it != body.end(); ++it) db["settings"][it.key()] = it.value();
     save_locked(db);
     return {200, db["settings"]};
+}
+
+std::string Store::detection_mode() {
+    std::lock_guard<std::mutex> lock(mu_);
+    json settings = load_locked()["settings"];
+    auto it = settings.find("detectionMode");
+    return it != settings.end() && it->is_string() && it->get<std::string>() == "corner" ? "corner" : "card";  // a stray value is "card"
 }
 
 std::string Store::min_image_quality() {

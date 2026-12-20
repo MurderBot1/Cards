@@ -3,6 +3,7 @@
 // postprocessing pipeline. All exercised against synthetic data, since
 // no trained model weights are needed to check these algorithms are
 // implemented correctly.
+#include "cardnet/corner_detector.hpp"
 #include "cardnet/ctc_decode.hpp"
 #include "cardnet/db_postprocess.hpp"
 #include "cardnet/geometry.hpp"
@@ -144,11 +145,53 @@ static void test_db_postprocess() {
     }
 }
 
+static void test_corner_decode() {
+    // (1, 4 + 3 classes + 12 keypoint values, 4 anchors), channel-major. Letterbox: scale 0.5, pad (10, 20), on a 400x600 image.
+    const int C = 19, N = 4;
+    std::vector<float> out(static_cast<size_t>(C) * N, 0.f);
+    auto set = [&](int channel, int anchor, float v) { out[static_cast<size_t>(channel) * N + anchor] = v; };
+    auto anchor = [&](int a, float cx, float cy, float w, float h, int cls, float score, const float (&kp)[8]) {
+        set(0, a, cx); set(1, a, cy); set(2, a, w); set(3, a, h);
+        set(4 + cls, a, score);
+        for (int k = 0; k < 4; ++k) { set(7 + k * 3, a, kp[k * 2]); set(7 + k * 3 + 1, a, kp[k * 2 + 1]); set(7 + k * 3 + 2, a, 0.99f); }
+    };
+    const float kp[8] = {30, 40, 110, 40, 110, 180, 30, 180};  // TL, TR, BR, BL in letterboxed pixels
+    anchor(0, 70, 110, 80, 140, 2, 0.90f, kp);          // the card: class 2
+    anchor(1, 71, 111, 80, 140, 2, 0.80f, kp);          // a duplicate of it, suppressed by NMS
+    anchor(2, 200, 200, 30, 30, 1, 0.10f, kp);          // below the score threshold
+    anchor(3, 300, 300, 40, 40, 0, 0.60f, kp);          // a different card of another class, kept
+
+    auto d = cardnet::decode_corner_output(out.data(), C, N, 0.5f, 10, 20, 400, 600, 0.25f, 0.45f);
+    check(d.size() == 2, "corner_decode keeps the card and the other-class one, drops the duplicate and the weak one");
+    if (d.size() == 2) {
+        check(d[0].class_id == 2 && d[0].score > 0.89f, "corner_decode sorts by score, best first");
+        // (x - pad_x) / scale, (y - pad_y) / scale
+        check(std::fabs(d[0].corners[0].x - 40.f) < 1e-3f && std::fabs(d[0].corners[0].y - 40.f) < 1e-3f, "corner_decode maps the top-left corner back onto the image");
+        check(std::fabs(d[0].corners[2].x - 200.f) < 1e-3f && std::fabs(d[0].corners[2].y - 320.f) < 1e-3f, "corner_decode maps the bottom-right corner back onto the image");
+        check(std::fabs(d[0].corners[3].x - 40.f) < 1e-3f && std::fabs(d[0].corners[3].y - 320.f) < 1e-3f, "corner_decode keeps the corner order (bottom-left last)");
+        check(std::fabs(d[0].box.x0 - 40.f) < 1e-3f && std::fabs(d[0].box.y1 - 320.f) < 1e-3f, "corner_decode maps the box back onto the image too");
+        check(d[1].class_id == 0, "corner_decode second detection is the other class");
+    }
+    // a corner outside the image stays outside (the card is partly out of frame): it is not clamped
+    const float outside[8] = {-20, 40, 110, 40, 110, 180, -20, 180};
+    std::vector<float> o2(static_cast<size_t>(C) * 1, 0.f);
+    o2[0] = 70; o2[1] = 110; o2[2] = 80; o2[3] = 140; o2[4 + 1] = 0.9f;
+    for (int k = 0; k < 4; ++k) { o2[7 + k * 3] = outside[k * 2]; o2[7 + k * 3 + 1] = outside[k * 2 + 1]; }
+    auto e = cardnet::decode_corner_output(o2.data(), C, 1, 0.5f, 10, 20, 400, 600, 0.25f, 0.45f);
+    check(e.size() == 1 && e[0].corners[0].x < 0.f, "corner_decode does not clamp corners that lie outside the image");
+    check(e.size() == 1 && e[0].box.x0 >= 0.f, "corner_decode clamps the box to the image");
+
+    bool threw = false;
+    try { cardnet::decode_corner_output(out.data(), 16, N, 0.5f, 0, 0, 400, 600, 0.25f, 0.45f); } catch (const std::runtime_error&) { threw = true; }
+    check(threw, "corner_decode rejects an output with no class channels (a plain detector model)");
+}
+
 int main() {
     test_nms();
     test_ctc_decode();
     test_geometry();
     test_db_postprocess();
+    test_corner_decode();
 
     if (g_failures == 0) {
         std::printf("OK: all cardnet pure-C++ tests passed\n");

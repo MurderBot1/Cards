@@ -48,6 +48,13 @@ double blur_score(const Image& image);
 // least 15% of the frame), ordered tl/tr/br/bl; nullopt if nothing convincing was found.
 std::optional<Quad> find_card_quad(const Image& frame);
 
+// Whether four corners (top-left, top-right, bottom-right, bottom-left) make a card-shaped outline in a w x h frame: a convex
+// quadrilateral, in order, covering at least 1% of the frame. The corner model's answer is checked with this before it is used.
+bool quad_is_plausible(const Quad& quad, int width, int height);
+
+// Warps the card inside `quad` (as ordered above) to kWarpWidth x kWarpHeight.
+Image warp_quad(const Image& frame, const Quad& quad);
+
 // Warps the detected card quad to kWarpWidth x kWarpHeight; if no clean quad is found, plain-resizes the
 // whole frame (still reasonable, since the scan UI already frames the card fairly tightly).
 Image warp_perspective(const Image& frame);
