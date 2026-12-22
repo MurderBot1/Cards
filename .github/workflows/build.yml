@@ -212,7 +212,7 @@ jobs:
           if-no-files-found: error
 
   # The Android app downloads its scanner models from the "Assets" release on first run (next to the card catalog;
-  # desktop and iOS ship them inside the app). This keeps those four files there: it only uploads a file whose size
+  # desktop and iOS ship them inside the app). This keeps those four files there: it only uploads a file whose SHA-256
   # differs from what is already published, and never touches cards.sqlite3 / card-vectors.cvi.
   publish-models:
     name: Publish scanner models
@@ -232,10 +232,12 @@ jobs:
       - name: Upload what changed
         run: |
           for f in dinov2_vits14.onnx ocr_det.onnx ocr_rec.onnx ocr_dict.txt; do
-            new=$(stat -c %s "models/$f")
-            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.size")
-            if [ "$new" = "$old" ]; then echo "$f unchanged ($new bytes)"; continue; fi
-            echo "$f: ${old:-none} -> $new bytes"
+            # by content, not size: a re-exported model with new weights is usually exactly as big as the old one
+            # (an asset without a digest, from before GitHub recorded them, is uploaded again)
+            new="sha256:$(sha256sum "models/$f" | cut -d' ' -f1)"
+            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.digest // \"\"")
+            if [ "$new" = "$old" ]; then echo "$f unchanged ($new)"; continue; fi
+            echo "$f: ${old:-none} -> $new"
             gh release upload Assets "models/$f" --clobber
           done
 

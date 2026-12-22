@@ -175,5 +175,11 @@ int main() {
         CHECK(crop(im, {300, 0, 400, 50}).empty());  // entirely outside
     }
 
+    // ---- blur score of a very wide, flat picture (scaled down, its height rounds to nothing)
+    {
+        Image strip = to_image(cv::Mat(2, 5000, CV_8UC3, cv::Scalar(90, 90, 90)));
+        CHECK_EQ(blur_score(strip), 0.0);
+    }
+
     return cardtest::finish("cardscan image");
 }
