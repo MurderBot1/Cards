@@ -326,11 +326,15 @@ function groupOut(row, lines, { forBuyer }) {
     shippedAt: g.shipped_at, deliveredAt: g.delivered_at, hold: !!g.hold, refundedCents: g.refunded_cents,
     payoutCents: g.status === 'paid_out' ? g.payout_cents : payoutFor(g), paidOutAt: g.paid_out_at,
     lines: lines.map((l) => ({ name: l.name, set: l.set_code, number: l.number, image: l.image, condition: l.condition, foil: !!l.foil, qty: l.qty, priceCents: l.price_cents })),
-    canCancel: forBuyer && g.status === 'awaiting_shipment',
+    canCancel: forBuyer && g.status === 'awaiting_shipment' && (g.tracking_mode === '' || g.updated_at < nowSeconds() - STALE_CLAIM_SECONDS),
     canConfirm: forBuyer && g.status === 'shipped',
     ...(forBuyer ? { review: g.review ? { rating: g.review.rating, comment: g.review.comment } : null, canReview: !g.review && ['delivered', 'paid_out'].includes(g.status) && !g.refunded_cents } : {}),
   };
 }
+
+// While a label is being bought ('buying') or an unshipped sale is being refunded ('refunding'), tracking_mode is a claim on the
+// sale, so the two can't overlap. A claim this old was left behind by a request that died, and a refund may take it over.
+const STALE_CLAIM_SECONDS = 10 * 60;
 
 /** What the seller gets for a group: the items minus Binder's fee, plus the shipping if the seller posted it themselves. */
 export function payoutFor(g) {
@@ -416,9 +420,22 @@ export async function refundGroup(env, group, { reason }) {
   if (group.status === 'refunding' || group.status === 'paying') return { error: 'A payment for this order is still being processed: try again shortly', conflict: true };
   if (group.items_cents + group.shipping_cents - group.refunded_cents <= 0) return { error: 'There is nothing left to refund' };
   if (group.status === 'paid_out' && !group.payout_ref.startsWith('tr_')) return { error: "This seller was already paid through PayPal and that can't be taken back: contact them" };
-  if (!(await claimGroup(env.DB, group.id, group.status, 'refunding'))) return { error: 'That order just changed: refresh and try again', conflict: true };
+  // an unshipped sale: take it away from the label buyer first (a claim left by a request that died goes stale)
+  if (group.status === 'awaiting_shipment') {
+    const claim = await env.DB
+      .prepare("UPDATE order_groups SET tracking_mode = 'refunding', updated_at = ? WHERE id = ? AND status = 'awaiting_shipment' AND (tracking_mode = '' OR (tracking_mode IN ('buying', 'refunding') AND updated_at < ?))")
+      .bind(nowSeconds(), group.id, nowSeconds() - STALE_CLAIM_SECONDS)
+      .run();
+    if (claim.meta.changes !== 1) return { error: 'This order is being shipped or refunded right now: try again in a few minutes', busy: true };
+  }
+  if (!(await claimGroup(env.DB, group.id, group.status, 'refunding'))) {
+    await releaseLabelClaim(env.DB, group.id);
+    return { error: 'That order just changed: refresh and try again', conflict: true };
+  }
   return finishRefund(env, order, group, group.status, reason);
 }
+
+const releaseLabelClaim = (db, groupId) => db.prepare("UPDATE order_groups SET tracking_mode = '' WHERE id = ? AND tracking_mode = 'refunding'").bind(groupId).run();
 
 /** Moves the money for a group this caller has claimed as 'refunding' and settles it. `from` is the status it was claimed from. */
 async function finishRefund(env, order, group, from, reason) {
@@ -432,14 +449,17 @@ async function finishRefund(env, order, group, from, reason) {
     }
     await refundMoney(env, order, cents, `binder-refund-${group.id}`, group.id);
   } catch (err) {
-    if (definitelyRefused(err)) await claimGroup(env.DB, group.id, 'refunding', from);
-    else console.error(`refund of ${group.id} (${reason}) left as 'refunding': ${err.message}${reversed ? ' (transfer already reversed)' : ''}`);
+    if (definitelyRefused(err)) {
+      await claimGroup(env.DB, group.id, 'refunding', from);
+      await releaseLabelClaim(env.DB, group.id);
+    } else console.error(`refund of ${group.id} (${reason}) left as 'refunding': ${err.message}${reversed ? ' (transfer already reversed)' : ''}`);
     return { error: err.message || "The refund didn't go through" };
   }
   const at = nowSeconds();
   const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ? AND status = 'refunding'").bind(cents, at, group.id).run();
   if (settled.meta.changes !== 1) return { ok: true };   // somebody else settled it (and restocked)
   if (from === 'awaiting_shipment') {
+    await releaseLabelClaim(env.DB, group.id);
     const lines = await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(group.id).all();
     for (const l of lines.results) await env.DB.prepare("UPDATE listings SET quantity = quantity + ?, status = CASE WHEN status = 'sold' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?").bind(l.qty, at, l.listing_id).run();
   }
@@ -463,7 +483,7 @@ export async function onBuyerCancel({ request, env }) {
   if (!group) return fail('That order was not found', 404);
   if (group.status !== 'awaiting_shipment') return fail("It has already shipped, so it can't be cancelled: ask the seller for a refund", 409);
   const done = await refundGroup(env, group, { reason: 'buyer_cancelled' });
-  return done.error ? fail(done.error, done.conflict ? 409 : 502) : json({ ok: true });
+  return done.error ? fail(done.error, done.conflict || done.busy ? 409 : 502) : json({ ok: true });
 }
 
 export async function onSellerRefund({ request, env }) {
@@ -498,10 +518,16 @@ export async function onLabel({ request, env }) {
       metadata: group.id,
     });
     const at = nowSeconds();
-    await env.DB
-      .prepare("UPDATE order_groups SET status = 'shipped', tracking_mode = 'shippo', carrier = ?, tracking_number = ?, tracking_url = ?, label_url = ?, label_cost_cents = ?, ship_service = ?, shipped_at = ?, tracking_status = 'PRE_TRANSIT', updated_at = ? WHERE id = ?")
+    const saved = await env.DB
+      .prepare("UPDATE order_groups SET status = 'shipped', tracking_mode = 'shippo', carrier = ?, tracking_number = ?, tracking_url = ?, label_url = ?, label_cost_cents = ?, ship_service = ?, shipped_at = ?, tracking_status = 'PRE_TRANSIT', updated_at = ? WHERE id = ? AND status = 'awaiting_shipment' AND tracking_mode = 'buying'")
       .bind(label.carrier, label.trackingNumber, label.trackingUrl || trackingLink(label.carrier, label.trackingNumber), label.labelUrl, label.labelCostCents, label.service, at, at, group.id)
       .run();
+    if (saved.meta.changes !== 1) {
+      // the sale was settled while Shippo was working: don't bring it back. The label was paid for, so leave a trace to void it by.
+      console.error(`Unused shipping label for group ${group.id}: ${label.carrier} ${label.trackingNumber}`);
+      await env.DB.prepare("UPDATE order_groups SET tracking_mode = '' WHERE id = ? AND tracking_mode = 'buying'").bind(group.id).run();
+      return fail('That order is no longer waiting to be shipped, so do not use the label', 409);
+    }
   } catch (err) {
     await env.DB.prepare("UPDATE order_groups SET tracking_mode = '' WHERE id = ? AND tracking_mode = 'buying'").bind(group.id).run();
     return fail(err.message || "The label couldn't be bought", 502);
@@ -554,6 +580,7 @@ const groupForPayout = (db, groupId) => db.prepare('SELECT g.*, o.charge_ref, o.
 export async function releasePayout(env, groupId) {
   const group = await groupForPayout(env.DB, groupId);
   if (!group || group.status !== 'delivered') return { paid: false };
+  if (group.refunded_cents > 0) return { paid: false, reason: 'refunded' };
   if (group.hold || group.flag === 'disputed') return { paid: false, reason: 'on hold' };
   if (!(await claimGroup(env.DB, group.id, 'delivered', 'paying', ' AND hold = 0'))) return { paid: false };
   return finishPayout(env, group);
@@ -639,7 +666,7 @@ export async function runMaintenance(env) {
     await applyTracking(env, g, await trackingStatus(env, token, g.tracking_number));
     report.polled++;
   }
-  const unpaid = (await env.DB.prepare("SELECT id FROM order_groups WHERE status = 'delivered' AND hold = 0 LIMIT 25").all()).results;
+  const unpaid = (await env.DB.prepare("SELECT id FROM order_groups WHERE status = 'delivered' AND hold = 0 AND refunded_cents = 0 LIMIT 25").all()).results;
   for (const g of unpaid) if ((await releasePayout(env, g.id)).paid) report.retried++;
   return report;
 }

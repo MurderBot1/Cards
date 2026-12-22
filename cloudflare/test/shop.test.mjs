@@ -396,6 +396,96 @@ test('Shippo says the parcel came back: the seller is not paid', async () => {
   assert.equal(shop.world.state.transfers.length, 0);
 });
 
+// ---- cancelling or refunding while a label is being bought ------------------------------------------------------------------------
+
+/** Runs `during` while the Worker is waiting on the first outside call that matches, then lets that call go ahead. */
+function meanwhile(match, during) {
+  const real = globalThis.fetch;
+  let done = false;
+  globalThis.fetch = async (url, init) => {
+    if (!done && match(new URL(url))) { done = true; await during(); }
+    return real(url, init);
+  };
+}
+const buyingLabel = (u) => u.pathname === '/transactions';
+const refunding = (u) => u.pathname === '/v1/refunds';
+
+test('a buyer cannot cancel while the label is being bought, so the seller is never paid for a refunded order', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  let cancel;
+  meanwhile(buyingLabel, async () => {
+    assert.equal((await shop.call('GET', '/api/shop/orders')).data.orders[0].groups[0].canCancel, false);
+    cancel = await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id });
+  });
+  assert.equal((await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).status, 200);
+  assert.equal(cancel.status, 409);
+  assert.equal(shop.world.state.refunds.length, 0);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'shipped');
+  assert.equal(row.refunded_cents, 0);
+});
+
+test('a label cannot be bought, or tracking typed, while a refund is going through', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  let label, ship;
+  meanwhile(refunding, async () => {
+    label = await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob');
+    ship = await shop.call('POST', '/api/shop/sales/ship', { groupId: group.id, carrier: 'USPS', trackingNumber: '9400111899223344556677' }, 'bob');
+  });
+  assert.equal((await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id })).status, 200);
+  assert.equal(label.status, 409);
+  assert.equal(ship.status, 409);
+  assert.equal(shop.world.find((c) => c.path === '/transactions').length, 0);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.tracking_mode, '');
+});
+
+test('a refund that fails leaves the sale free to be shipped', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  shop.world = fakeWorld({ failRefund: true });
+  assert.equal((await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id })).status, 502);
+  assert.equal(shop.DB.sql('SELECT tracking_mode FROM order_groups')[0].tracking_mode, '');
+  assert.equal((await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).status, 200);
+});
+
+test('a label that arrives after the sale stopped waiting for it does not bring the sale back', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  meanwhile(buyingLabel, async () => shop.DB.sql("UPDATE order_groups SET status = 'refunded', refunded_cents = 1730"));
+  const res = await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob');
+  assert.equal(res.status, 409);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.tracking_number, '');
+  assert.equal(row.label_url, '');
+});
+
+test('a group with money already refunded is never paid out', async () => {
+  const shop = await shopWithListings();
+  const { group } = await paidOrder(shop, 1);
+  const { releasePayout, runMaintenance } = await import('../src/orders.js');
+  shop.DB.sql("UPDATE order_groups SET status = 'delivered', refunded_cents = 1730");
+  assert.equal((await releasePayout(shop.env, group.id)).paid, false);
+  assert.equal((await runMaintenance(shop.env)).retried, 0);
+  assert.equal(shop.world.state.transfers.length, 0);
+});
+
+test('the hourly sweep leaves a label purchase alone, unless it was abandoned long ago', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  await paidOrder(shop, 1);
+  const { runMaintenance } = await import('../src/orders.js');
+  shop.DB.sql('UPDATE orders SET paid_at = 1');
+  shop.DB.sql("UPDATE order_groups SET tracking_mode = 'buying', updated_at = ?", Math.floor(Date.now() / 1000));
+  assert.equal((await runMaintenance(shop.env)).autoRefunded, 0);
+  assert.equal(shop.world.state.refunds.length, 0);
+  shop.DB.sql('UPDATE order_groups SET updated_at = 1');   // the Worker died mid-purchase
+  assert.equal((await runMaintenance(shop.env)).autoRefunded, 1);
+});
+
 // ---- webhooks ---------------------------------------------------------------------------------------------------------------------
 
 async function stripeEvent(shop, event, secret = 'whsec_test', timestamp = Math.floor(Date.now() / 1000)) {
