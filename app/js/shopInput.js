@@ -10,6 +10,20 @@ export const MAX_ACTIVE_LISTINGS = 1000;
 export const MAX_CART_LINES = 100;
 export const SHIP_TO_COUNTRIES = ['US'];  // shipping labels and rates are US-domestic for now
 
+// The only places a card picture may come from (the catalog's sources). Any other address would let a seller see who looks at
+// a listing, or change the picture afterwards.
+export const IMAGE_HOSTS = ['cards.scryfall.io', 'images.pokemontcg.io', 'images.ygoprodeck.com'];
+
+/** The picture's address when it is https on one of IMAGE_HOSTS, else ''. */
+export function cardImage(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && IMAGE_HOSTS.includes(url.hostname) && !url.port && !url.username && !url.password ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 const squash = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 const NAME_RE = /^[\p{L}][\p{L}\p{M}'’.\- ]*$/u;
 const POSTAL_RE = /^[A-Za-z0-9][A-Za-z0-9 \-]{1,10}[A-Za-z0-9]$/;
@@ -36,7 +50,7 @@ export function cleanListing(body) {
   const note = squash(body.note);
   if (note.length > 200) return { error: 'Keep the note under 200 characters' };
   let image = typeof body.image === 'string' ? body.image.trim() : '';
-  if (image && (image.length > 300 || !/^https:\/\/[^\s]+$/.test(image))) image = '';  // only https pictures are ever shown
+  image = image.length > 300 ? '' : cardImage(image);
   return { listing: { game, cardId, name, set, number, image, condition, foil: body.foil === true, language, priceCents, quantity, note } };
 }
 

@@ -1160,6 +1160,7 @@ svg {
   margin-top: 2px;
 }
 .account-sync { color: var(--accent-text); }
+.account-security { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 2px 0; font-size: 0.8125rem; }
 .account-sync-now { display: inline-block; margin: 2px 0 0; padding: 2px 0; font-size: 0.75rem; text-align: left; }
 .account-sync-now:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 .account-action {

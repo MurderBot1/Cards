@@ -17,14 +17,14 @@ test('the app and the Worker share one copy of the shop rules (only the import l
   assert.equal(body(strip(app)), body(strip(worker)));
 });
 
-const LISTING = { game: 'MTG', cardId: 'mtg-abc', name: '  Lightning   Bolt ', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: ' light  wear ' };
+const LISTING = { game: 'MTG', cardId: 'mtg-abc', name: '  Lightning   Bolt ', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: ' light  wear ' };
 const ADDRESS = { name: 'Julie Buyer', phone: '(555) 123-0000', line1: '9 Buyer Lane', line2: '', city: 'Austin', region: 'TX', postal: '78701', country: 'us' };
 
 for (const [label, input] of [['app', appInput], ['worker', workerInput]]) {
   test(`${label}: a listing is cleaned, and what cannot be sold is refused`, () => {
     const ok = input.cleanListing(LISTING);
     assert.equal(ok.error, undefined);
-    assert.deepEqual(ok.listing, { game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: 'light wear' });
+    assert.deepEqual(ok.listing, { game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: 'light wear' });
     const bad = (change, pattern) => assert.match(input.cleanListing({ ...LISTING, ...change }).error || '', pattern);
     bad({ name: '' }, /card name/);
     bad({ cardId: '' }, /Pick the card/);
@@ -38,6 +38,7 @@ for (const [label, input] of [['app', appInput], ['worker', workerInput]]) {
     bad({ quantity: 1.5 }, /how many/);
     bad({ note: 'x'.repeat(201) }, /note/);
     assert.equal(input.cleanListing({ ...LISTING, image: 'http://insecure.example/a.jpg' }).listing.image, '', 'only https pictures are kept');
+    assert.equal(input.cleanListing({ ...LISTING, image: 'https://tracker.example/a.jpg' }).listing.image, '', 'only the catalog\'s own hosts');
     assert.equal(input.cleanListing({ ...LISTING, foil: 'yes' }).listing.foil, false, 'foil must be a real true');
     assert.equal(input.cleanListing({ ...LISTING, quantity: undefined }).listing.quantity, 1);
     assert.equal(input.cleanListing(null).error, 'Fill in the listing');
