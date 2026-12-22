@@ -163,6 +163,8 @@ void App::warm_up_in_background() {
         download.on_size = [setup](unsigned long long bytes) { setup->set_total(bytes); };
         setup->set_warming(true);
         std::thread([engine, options, setup, data_dir, download, needed, make_transport] {
+          // (anything thrown out of a thread ends the process)
+          try {
             if (needed) {
                 carddownload::Result result;
                 try {
@@ -194,13 +196,21 @@ void App::warm_up_in_background() {
             } catch (const std::exception& e) {
                 Impl::say(options, std::string("[catalog] update check failed: ") + e.what());
             }
+          } catch (const std::exception& e) {
+              setup->set_warming(false);
+              setup->fail(std::string("could not load the card data (") + e.what() + ")");
+          }
         }).detach();
         return;
     }
     auto setup = impl_->setup;
     setup->set_warming(true);
     std::thread([engine, setup] {
-        engine->warm_up();
+        try {
+            engine->warm_up();
+        } catch (const std::exception& e) {
+            setup->fail(std::string("could not load the card data (") + e.what() + ")");
+        }
         setup->set_warming(false);
     }).detach();
 }

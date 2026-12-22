@@ -247,33 +247,42 @@ void PipelineEngine::warm_up() {
     if (!is_ready()) return;
     const auto start = std::chrono::steady_clock::now();
     Timings timings;
-    t_timings = &timings;
-    {
-        Stage s("detector");
-        detector();
+    // Runs on a background thread, where anything thrown ends the process: a corrupt catalog is logged instead, and the
+    // app comes up (to say so, and to download a newer one).
+    try {
+        struct Timed {
+            explicit Timed(Timings* t) { t_timings = t; }
+            ~Timed() { t_timings = nullptr; }
+        } timed(&timings);
+        {
+            Stage s("detector");
+            detector();
+        }
+        if (corner_mode_) {
+            Stage s("corner_detector");
+            corner_detector();
+        }
+        {
+            Stage s("ocr");
+            ocr();
+        }
+        {
+            Stage s("index");
+            index();
+        }
+        {
+            Stage s("embedder");
+            embedder();
+        }
+        // the name tables too (built once and kept in a file after that), so the first scan doesn't pay for them
+        {
+            Stage s("names");
+            for (const auto& game : kGames) names_for(game);
+        }
+    } catch (const std::exception& e) {
+        log_(std::string("warm up failed (") + e.what() + ")");
+        return;
     }
-    if (corner_mode_) {
-        Stage s("corner_detector");
-        corner_detector();
-    }
-    {
-        Stage s("ocr");
-        ocr();
-    }
-    {
-        Stage s("index");
-        index();
-    }
-    {
-        Stage s("embedder");
-        embedder();
-    }
-    // the name tables too (built once and kept in a file after that), so the first scan doesn't pay for them
-    {
-        Stage s("names");
-        for (const auto& game : kGames) names_for(game);
-    }
-    t_timings = nullptr;
     log_(timings.summary("warm_up", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
     // diagnostics: how SQLite runs the printings lookup that every scan makes (it costs ~80 ms on a phone, which an
     // indexed lookup shouldn't)
