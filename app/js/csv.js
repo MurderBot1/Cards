@@ -74,15 +74,24 @@ export function parseCsv(text, delimiter = null) {
   return rows;
 }
 
-const needsQuotes = /[",\r\n]/;
+const needsQuotes = /[",;\t\r\n]/;   // (; and tab too: some spreadsheets split on them, which would start a new cell)
 
-/** CSV text for rows of values (numbers and booleans are written as they print; null and undefined as empty). */
+// A spreadsheet runs a cell that starts like this as a formula. Text gets a ' in front, which spreadsheets take to mean
+// "this is text"; `unguard` takes it off again when the file is read back.
+const startsFormula = /^[=+\-@\t\r]/;
+const guard = (value, text) => (typeof value === 'string' && startsFormula.test(text) ? `'${text}` : text);
+export const unguard = (text) => (text[0] === "'" && startsFormula.test(text.slice(1)) ? text.slice(1) : text);
+
+/**
+ * CSV text for rows of values (numbers and booleans are written as they print; null and undefined as empty). Text that a
+ * spreadsheet would run as a formula is written with a leading '.
+ */
 export function toCsv(rows) {
   return rows
     .map((row) =>
       row
         .map((value) => {
-          const text = value === null || value === undefined ? '' : String(value);
+          const text = guard(value, value === null || value === undefined ? '' : String(value));
           return needsQuotes.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text;
         })
         .join(',')
