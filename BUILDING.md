@@ -570,7 +570,10 @@ keytool -genkeypair -v -keystore binder.keystore -alias binder -keyalg RSA -keys
 base64 -w0 binder.keystore            # macOS: base64 -i binder.keystore
 ```
 
-and add these repository secrets (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_B64` (that base64
+and add these secrets to the `android-signing` environment (Settings → Environments; limit its deployment branches and
+tags to `main` and `v*`, so no other branch's workflow can read the key): `ANDROID_KEYSTORE_B64` (that base64
 text), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`binder`) and `ANDROID_KEY_PASSWORD`. Keep `binder.keystore` somewhere
-safe: if it is lost, the next release can't be installed over the old ones. The first build signed with it also needs one
+safe: if it is lost, the next release can't be installed over the old ones. Only published APKs (main, `v*` tags,
+versioned runs) are signed with it, by the `sign-android` job, which fails without it; branch builds have a throwaway
+key and don't install over a released copy. The first build signed with it also needs one
 uninstall of the throwaway-signed version.
