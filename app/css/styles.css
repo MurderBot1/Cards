@@ -953,13 +953,7 @@ svg {
 .scan-torch svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .scan-torch[aria-pressed="true"] { background: #FACC15; color: #1A1A2E; }
 .scan-torch[aria-pressed="true"] svg { fill: currentColor; }
-.scan-auto-note {
-  font-size: 0.72rem;
-  color: var(--text-dim);
-  text-align: center;
-  margin-top: 10px;
-  line-height: 1.4;
-}
+.scan-auto-note { justify-content: center; margin-top: 10px; }
 .scan-hint {
   position: absolute;
   bottom: 14px;
@@ -2159,3 +2153,50 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
   #print-page .print-set { color: #666; font-size: 10pt; }
 }
+
+/* chips that stand in for a sentence (import, scan, share) */
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
+.chip-row.scan-auto-note { margin-top: 10px; }
+.chip--icon { gap: 6px; }
+.chip--icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chip--warn { border: 1px solid var(--gold); background: transparent; color: var(--gold); min-height: 32px; cursor: pointer; font-family: inherit; }
+.chip--warn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.unmatched-badge { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--gold); color: var(--gold); font-size: 0.7rem; font-weight: 700; vertical-align: middle; }
+
+/* import: tap the card name column */
+.import-columns-title { margin: 14px 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.import-columns-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.import-columns-table { border-collapse: collapse; width: 100%; font-size: var(--text-xs); }
+.import-columns-table th, .import-columns-table td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.import-columns-table td { padding: 6px 10px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.import-columns-table tr:last-child td { border-bottom: none; }
+.import-columns-table th button { display: block; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.import-columns-table th button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.import-columns-table .is-name, .import-columns-table .is-name button { background: var(--accent-glow); color: var(--accent-text); }
+.import-header-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--text-sm); color: var(--text-dim); }
+#modal-import.is-done :is(.import-apps, #import-file, label[for="import-file"], .import-paste, #import-new-group, #import-game-group, #import-columns, #import-cancel) { display: none; }
+
+/* bulk scan: the ring that fills while the card is held steady, then the tick */
+.scan-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.scan-ring-fill { fill: none; stroke: #4ADE80; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 0.5s linear; }
+.scan-tick { position: absolute; top: 50%; left: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; display: grid; place-items: center; border-radius: 50%; background: #4ADE80; color: #06210F; pointer-events: none; animation: pop var(--dur-slow) var(--ease-spring); }
+.scan-tick svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* delete a list: what is about to go */
+.delete-preview { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.delete-thumbs { display: flex; justify-content: center; gap: 6px; margin-bottom: 6px; }
+.delete-thumbs img { width: 52px; aspect-ratio: 5 / 7; object-fit: cover; border-radius: 4px; background: var(--surface-3); }
+.delete-name { font-weight: 650; overflow-wrap: anywhere; }
+.delete-count { font-size: var(--text-sm); color: var(--text-dim); }
+.delete-warning { text-align: center; }
+
+/* share: the public page switch */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.switch-row:disabled { opacity: 0.5; cursor: default; }
+.switch-row .share-public-title { margin: 0; }
+.switch { position: relative; flex-shrink: 0; width: 44px; height: 26px; border-radius: 13px; background: var(--surface-3); border: 1px solid var(--border-strong); transition: background-color var(--dur) var(--ease-out); }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform var(--dur) var(--ease-out); }
+.switch-row[aria-checked="true"] .switch { background: var(--accent); border-color: var(--accent); }
+.switch-row[aria-checked="true"] .switch::after { transform: translateX(18px); background: var(--on-accent); }
+.switch-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share-public-address { font-size: var(--text-sm); color: var(--text-faint); overflow-wrap: anywhere; }

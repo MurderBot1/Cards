@@ -142,19 +142,22 @@ function looksLikeCodes(values) {
  *   { ok: true, format, columns, rows: [{ line, name, quantity, game, setCode, setName, number, condition, language,
  *     foil, rarity, scryfallId, binderId, image, owned }], skipped, assumedCondition, hasGame }
  *   { ok: false, error }
+ *   { ok: false, error, needsName: true, sample }   (no column is called a name: `sample` is the first rows, to pick from)
+ * `nameColumn` (an index) says which column holds the card names; `hasHeader: false` reads the first row as a card too.
  * `format` is the app the file looks like (or null); `skipped` counts rows with no name or a zero count; each row's
  * `game` is null when the file doesn't say (the caller chooses); `assumedCondition` counts rows whose condition cell was
  * blank or unrecognised and so became Near Mint; `language` is '' for English (the default, which isn't stored).
  */
-export function parseCollectionCsv(text) {
+export function parseCollectionCsv(text, { nameColumn = null, hasHeader = true } = {}) {
   const table = parseCsv(text);
   if (table.length === 0) return { ok: false, error: 'That file is empty.' };
-  const header = table[0];
+  const header = hasHeader ? table[0] : [];
   const columns = mapColumns(header);
+  if (nameColumn !== null) columns.name = nameColumn;
   if (columns.name === -1) {
-    return { ok: false, error: "Couldn't find a card name column. The first row should name its columns (Name, Count, Set, Condition…)." };
+    return { ok: false, error: 'Tap the card name column', needsName: true, sample: table.slice(0, 5) };
   }
-  const body = table.slice(1);
+  const body = table.slice(hasHeader ? 1 : 0);
   const cell = (row, field) => (columns[field] === -1 ? '' : unguard(String(row[columns[field]] == null ? '' : row[columns[field]])).trim());
 
   // a plain "Set" / "Edition" column is a code or a name, depending on what is in it
@@ -187,7 +190,7 @@ export function parseCollectionCsv(text) {
     const condition = normalizeCondition(conditionText);
     if (!condition && columns.condition !== -1) assumedCondition += 1;  // (no condition column at all is just "Near Mint")
     rows.push({
-      line: i + 2,
+      line: i + (hasHeader ? 2 : 1),
       name,
       quantity,
       game: normalizeGame(cell(raw, 'game')),

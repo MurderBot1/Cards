@@ -153,3 +153,11 @@ export function importPreview(rows, matches, magicIndexes) {
   }
   return { total: rows.length, matched: magicIndexes.length - unmatched.length, unmatched };
 }
+
+/**
+ * Whether a stored card was never matched to a real printing: a Magic card with no catalog id and no picture (an
+ * import row Scryfall didn't know). Worked out from the card, so nothing extra is stored or synced.
+ */
+export function isUnmatched(card) {
+  return !!card && card.game === 'mtg' && !card.uid && !card.image;
+}
