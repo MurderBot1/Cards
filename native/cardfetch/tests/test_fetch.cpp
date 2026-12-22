@@ -241,10 +241,10 @@ int main() {
 
         // and one past the limit is abandoned, leaving no file
         {
-            cardfetch::CurlTransport small(cardfetch::kUserAgent, true);  // plain http: the test server
-            small.max_body_bytes = small.max_file_bytes = 1024 * 1024;
-            CHECK(throws_error([&] { small.get(base + "/big", 10); }, "too large"));
-            CHECK(throws_error([&] { small.get_to_file(base + "/big", 10, tmp.path() / "too-big"); }, "too large"));
+            cardfetch::CurlTransport capped(cardfetch::kUserAgent, true);  // plain http: the test server
+            capped.max_body_bytes = capped.max_file_bytes = 1024 * 1024;
+            CHECK(throws_error([&] { capped.get(base + "/big", 10); }, "too large"));
+            CHECK(throws_error([&] { capped.get_to_file(base + "/big", 10, tmp.path() / "too-big"); }, "too large"));
             CHECK(!fs::exists(tmp.path() / "too-big"));
         }
         fs::path dest = tmp.path() / "dl" / "big.bin";

@@ -156,9 +156,9 @@ int main() {
         // a frame with nothing card-like in it -> no quad
         CHECK(!find_card_quad(to_image(cv::Mat(300, 400, CV_8UC3, cv::Scalar(90, 90, 90)))).has_value());
         // a small rectangle (< 15% of the frame) is not a card
-        cv::Mat small(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
-        cv::rectangle(small, cv::Point(100, 100), cv::Point(200, 220), cv::Scalar(230, 230, 230), cv::FILLED);
-        CHECK(!find_card_quad(to_image(small)).has_value());
+        cv::Mat tiny(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
+        cv::rectangle(tiny, cv::Point(100, 100), cv::Point(200, 220), cv::Scalar(230, 230, 230), cv::FILLED);
+        CHECK(!find_card_quad(to_image(tiny)).has_value());
         CHECK(!find_card_quad(Image{}).has_value());
     }
 

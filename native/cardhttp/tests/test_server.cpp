@@ -106,12 +106,12 @@ int main() {
 
     // ---- bodies are limited: over the limit is 413, and one that doesn't say its size is 411 (never read unbounded)
     {
-        cardhttp::Server small;
-        small.set_max_body(1000);
-        small.route("POST", "/api/echo", [](const Request& q) { return Response::json(201, q.body); });
-        int small_port = small.bind_any_port("127.0.0.1");
-        std::thread ts([&] { small.listen_after_bind(); });
-        for (int i = 0; i < 200 && !small.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        cardhttp::Server limited;
+        limited.set_max_body(1000);
+        limited.route("POST", "/api/echo", [](const Request& q) { return Response::json(201, q.body); });
+        int small_port = limited.bind_any_port("127.0.0.1");
+        std::thread ts([&] { limited.listen_after_bind(); });
+        for (int i = 0; i < 200 && !limited.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         httplib::Client sc("127.0.0.1", small_port);
         auto ok = sc.Post("/api/echo", std::string(1000, 'a'), "application/json");
         CHECK(ok && ok->status == 201);
@@ -128,7 +128,7 @@ int main() {
             },
             "application/json");
         CHECK(!c || c->status == 411);  // (the client may see the connection close before it has sent everything)
-        small.stop();
+        limited.stop();
         ts.join();
     }
 
