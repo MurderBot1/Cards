@@ -368,9 +368,8 @@ int main() {
         cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
         CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(parse(cli.Get("/api/detection"))["mode"], json("corner"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson);  // not a mode: card detection
-        CHECK_EQ(engine.detection_mode, std::string("card"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
+        CHECK_EQ(cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson)->status, 400);  // not a mode: refused
+        CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(store.detection_mode(), std::string("corner"));
 
         // a build with nothing to download with: the status says so and the download route answers 501
