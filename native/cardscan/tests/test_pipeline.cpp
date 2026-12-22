@@ -52,6 +52,7 @@ struct State {
     int corner_loads = 0, corner_calls = 0, detector_calls = 0;
     std::map<int, std::string> class_names;
     std::vector<std::vector<float>> index_rows;  // empty -> no vector index
+    std::int64_t index_dim = kDim;
     bool throw_on_ocr_load = false;
     bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
@@ -97,6 +98,7 @@ public:
     explicit FakeIndex(State& s) : s_(s) {}
     ~FakeIndex() override { ++s_.index_drops; }
     std::int64_t ntotal() const override { return static_cast<std::int64_t>(s_.index_rows.size()); }
+    std::int64_t dim() const override { return s_.index_dim; }
     void search(const float* q, std::int64_t k, float* scores, std::int64_t* labels) const override {
         // Only rows with positive similarity count as hits (the one-hot test vectors make that "the same
         // direction"); everything else is reported as missing, label -1.
@@ -522,6 +524,18 @@ int main() {
             with_rows(s);
             s.embed[kMtgArt] = unit(3);
             CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d2"));
+        }
+        // an index whose rows aren't the embedder's size is never searched with its vectors
+        {
+            State s;
+            s.ocr[kMtgTitle] = "Insectile";
+            with_rows(s);
+            s.index_dim = kDim + 1;
+            s.embed[kMtgArt] = unit(3);
+            int searched = 0;
+            s.on_index_use = [&] { ++searched; };
+            make(s, db).identify(flat_frame(), "mtg");
+            CHECK_EQ(searched, 0);
         }
         // the card sheet's Flip button asks for the back picture by the card's id
         {

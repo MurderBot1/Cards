@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -207,24 +208,51 @@ std::shared_ptr<const void> map_file(const std::string& path, std::size_t length
 }
 #endif
 constexpr std::size_t kHeaderBytes = 4 + 2 * sizeof(std::int64_t);
+// Far more than any embedding model produces; a header claiming more is not a real index.
+constexpr std::int64_t kMaxDim = 65536;
+
+struct Header {
+    std::int64_t dim, ntotal;
+};
+
+// Reads and checks the header of the open file `f` (left at the first row): the row count it claims must be exactly
+// what the file holds. Checked by division, so no claimed count can wrap around to a size that looks right.
+Header read_header(std::FILE* f, const std::string& path) {
+    char bytes[kHeaderBytes];
+    if (std::fread(bytes, 1, 4, f) != 4 || std::memcmp(bytes, kMagic, 4) != 0) {
+        throw std::runtime_error("cardvec: '" + path + "' is not a cardvec index file "
+                                 "(it may still be in the old faiss-cpu format — rebuild it "
+                                 "with build_scanner_models.py)");
+    }
+    Header h{0, 0};
+    if (std::fread(&h.dim, sizeof(h.dim), 1, f) != 1 || std::fread(&h.ntotal, sizeof(h.ntotal), 1, f) != 1 ||
+        h.dim <= 0 || h.dim > kMaxDim || h.ntotal < 0) {
+        throw std::runtime_error("cardvec: '" + path + "' has a corrupt header");
+    }
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(std::filesystem::u8path(path), ec);
+    const std::uintmax_t row_bytes = static_cast<std::uintmax_t>(h.dim) * sizeof(float);
+    if (ec || size < kHeaderBytes || (size - kHeaderBytes) % row_bytes != 0 ||
+        (size - kHeaderBytes) / row_bytes != static_cast<std::uintmax_t>(h.ntotal) ||
+        size - kHeaderBytes > std::numeric_limits<std::size_t>::max()) {
+        throw std::runtime_error("cardvec: '" + path + "' is truncated or its size doesn't match its header");
+    }
+    return h;
+}
 }  // namespace
+
+void FlatIndexIP::check_file(const std::string& path) {
+    FileGuard fg{open_file(path, "rb")};
+    if (!fg.f) throw std::runtime_error("cardvec: could not open '" + path + "' for reading");
+    read_header(fg.f, path);
+}
 
 FlatIndexIP FlatIndexIP::load(const std::string& path) {
     FileGuard fg{open_file(path, "rb")};
     if (!fg.f) throw std::runtime_error("cardvec: could not open '" + path + "' for reading");
 
-    char magic[4];
-    if (std::fread(magic, 1, 4, fg.f) != 4 || std::memcmp(magic, kMagic, 4) != 0) {
-        throw std::runtime_error("cardvec: '" + path + "' is not a cardvec index file "
-                                  "(it may still be in the old faiss-cpu format — rebuild it "
-                                  "with build_scanner_models.py)");
-    }
-    std::int64_t dim = 0, ntotal = 0;
-    if (std::fread(&dim, sizeof(dim), 1, fg.f) != 1 ||
-        std::fread(&ntotal, sizeof(ntotal), 1, fg.f) != 1 ||
-        dim <= 0 || ntotal < 0) {
-        throw std::runtime_error("cardvec: '" + path + "' has a corrupt header");
-    }
+    const Header header = read_header(fg.f, path);
+    const std::int64_t dim = header.dim, ntotal = header.ntotal;
 
     FlatIndexIP index(dim);
     if (ntotal > 0) {
@@ -233,18 +261,13 @@ FlatIndexIP FlatIndexIP::load(const std::string& path) {
         // Map the file instead of reading ~1 GB into memory: nothing is copied at load, and the pages can be
         // dropped again under memory pressure. Same bytes, same rows, so every search gives the same answer.
         {
-            std::fseek(fg.f, 0, SEEK_END);
-            long file_size = std::ftell(fg.f);
-            if (file_size >= 0 && static_cast<std::size_t>(file_size) >= kHeaderBytes + count * sizeof(float)) {
-                const void* base = nullptr;
-                if (auto map = map_file(path, static_cast<std::size_t>(file_size), base)) {
-                    index.mapping_ = std::move(map);
-                    index.mapped_data_ = reinterpret_cast<const float*>(static_cast<const char*>(base) + kHeaderBytes);
-                    index.ntotal_ = ntotal;
-                    return index;
-                }
+            const void* base = nullptr;
+            if (auto map = map_file(path, kHeaderBytes + count * sizeof(float), base)) {  // the size read_header checked
+                index.mapping_ = std::move(map);
+                index.mapped_data_ = reinterpret_cast<const float*>(static_cast<const char*>(base) + kHeaderBytes);
+                index.ntotal_ = ntotal;
+                return index;
             }
-            std::fseek(fg.f, static_cast<long>(kHeaderBytes), SEEK_SET);
         }
 #endif
         index.data_.resize(count);
@@ -270,13 +293,11 @@ bool FlatIndexIP::all_rows_unit(float tolerance) const {
 void FlatIndexIP::write_normalized_copy(const std::string& src, const std::string& dst) {
     FileGuard in{open_file(src, "rb")};
     if (!in.f) throw std::runtime_error("cardvec: could not open '" + src + "' for reading");
+    const auto [dim, ntotal] = read_header(in.f, src);
     char header[kHeaderBytes];
-    if (std::fread(header, 1, kHeaderBytes, in.f) != kHeaderBytes || std::memcmp(header, kMagic, 4) != 0)
-        throw std::runtime_error("cardvec: '" + src + "' is not a cardvec index file");
-    std::int64_t dim = 0, ntotal = 0;
-    std::memcpy(&dim, header + 4, sizeof(dim));
-    std::memcpy(&ntotal, header + 4 + sizeof(dim), sizeof(ntotal));
-    if (dim <= 0 || ntotal < 0) throw std::runtime_error("cardvec: '" + src + "' has a corrupt header");
+    std::memcpy(header, kMagic, 4);
+    std::memcpy(header + 4, &dim, sizeof(dim));
+    std::memcpy(header + 4 + sizeof(dim), &ntotal, sizeof(ntotal));
 
     const std::string tmp = dst + ".part";
     bool ok = false;

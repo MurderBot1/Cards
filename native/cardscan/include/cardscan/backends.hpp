@@ -59,6 +59,8 @@ class VectorIndex {
 public:
     virtual ~VectorIndex() = default;
     virtual std::int64_t ntotal() const = 0;
+    // Floats per row: what a query vector must have.
+    virtual std::int64_t dim() const = 0;
     // Top-k inner-product search for one query vector. Writes k scores (descending) and k labels;
     // missing results are label -1.
     virtual void search(const float* query, std::int64_t k, float* scores, std::int64_t* labels) const = 0;
