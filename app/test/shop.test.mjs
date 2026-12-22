@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as workerInput from '../../cloudflare/src/shopInput.js';
 import { escapeHtml, usd } from '../js/dom.js';
-import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, statusTone, sellerNextStep, trackingText } from '../js/orderText.js';
+import { dateText, groupStatusText, orderStatusText, payoutLine, progressSteps, saleStatusText, statusTone, trackingText } from '../js/orderText.js';
 import { sellerStatus } from '../js/sellerProfile.js';
 import * as appInput from '../js/shopInput.js';
 
@@ -111,18 +111,46 @@ test('tracking: the carrier\'s word, and a progress strip', () => {
   assert.deepEqual(progressSteps(group({ status: 'shipped' })).map((s) => s.done), [true, true, false]);
   assert.deepEqual(progressSteps(group({ status: 'paid_out' })).map((s) => s.done), [true, true, true]);
   assert.deepEqual(progressSteps(group({ status: 'refunded' })), []);
-  assert.match(sellerNextStep(group()), /Ship this order/);
-  assert.match(sellerNextStep(group({ status: 'shipped', trackingMode: 'manual' })), /14 days/);
-  assert.match(sellerNextStep(group({ status: 'shipped', trackingMode: 'shippo' })), /carrier reports it delivered/);
   assert.equal(dateText(0), '');
   assert.match(dateText(1795000000), /2026/);
+});
+
+test('the tracker: a seller sees "Paid out", a hold or a report is one amber step', () => {
+  const show = (g, options) => progressSteps(g, options).map((s) => `${s.label}${s.done ? '+' : ''}${s.hold ? '!' : ''}`);
+  assert.deepEqual(show(group({ status: 'delivered' }), { seller: true }), ['Paid+', 'Shipped+', 'Delivered+', 'Paid out']);
+  assert.deepEqual(show(group({ status: 'paid_out' }), { seller: true }), ['Paid+', 'Shipped+', 'Delivered+', 'Paid out+']);
+  assert.deepEqual(show(group({ status: 'awaiting_shipment', hold: true }), { seller: true }), ['Paid+', 'On hold!', 'Delivered', 'Paid out']);
+  assert.deepEqual(show(group({ status: 'delivered', hold: true }), { seller: true }), ['Paid+', 'Shipped+', 'Delivered+', 'On hold!']);
+  assert.deepEqual(show(group({ status: 'shipped', hold: true })), ['Paid+', 'Shipped+', 'On hold!']);
+  assert.deepEqual(show(group({ status: 'delivered', hold: true })), ['Paid+', 'Shipped+', 'Delivered+'], 'a buyer\'s delivered parcel stays delivered');
+  assert.deepEqual(show(group({ status: 'delivered', hold: true, disputed: true })), ['Paid+', 'Shipped+', 'Under review!']);
+});
+
+test('the payout date is only given when the service\'s data supports it', () => {
+  const day = 86400;
+  const now = 1795000000;
+  const at = (over) => payoutLine(group(over), now);
+  assert.equal(at({}), 'Payout on delivery');
+  assert.equal(at({ payoutWait: 3 * day }), 'Payout 3 days after delivery');
+  assert.equal(at({ status: 'delivered', deliveredAt: now - day, payoutWait: 3 * day }), `Expected payout ${dateText(now + 2 * day)}`);
+  assert.equal(at({ status: 'delivered', deliveredAt: now - 4 * day, payoutWait: 3 * day }), 'Payout pending');
+  assert.equal(at({ status: 'delivered', deliveredAt: now, payoutWait: 0 }), 'Payout pending');
+  const manual = { status: 'shipped', trackingMode: 'manual', releaseAt: now + 10 * day };
+  assert.equal(at({ ...manual, payoutWait: 0 }), `Expected payout by ${dateText(now + 10 * day)}`);
+  assert.equal(at({ ...manual, payoutWait: 3 * day }), `Expected payout by ${dateText(now + 13 * day)}`);
+  assert.equal(at(manual), 'Payout on delivery', 'an older service says nothing about the wait: no date');
+  assert.equal(at({ ...manual, payoutWait: 0, releaseAt: now - day }), 'Payout on delivery', 'a date that passed is not shown');
+  assert.equal(at({ status: 'shipped', trackingMode: 'shippo', payoutWait: 0, releaseAt: null }), 'Payout on delivery');
+  assert.equal(at({ ...manual, payoutWait: 0, hold: true }), 'Payout on hold');
+  assert.equal(at({ status: 'paid_out', paidOutAt: now }), `Paid out ${dateText(now)}`);
+  assert.equal(at({ status: 'refunded' }), 'Refunded to the buyer');
 });
 
 test('a Venmo or PayPal seller is not ready until PayPal is switched on', () => {
   const seller = { legalName: 'Julie', address: {}, payout: { kind: 'venmo', ref: '5551234567' }, stripe: null };
   const off = sellerStatus({ ...seller, ready: false }, { stripe: true, paypal: false });
   assert.deepEqual([off.ready, off.needsStripe, off.headline], [false, false, 'Profile saved']);
-  assert.match(off.detail, /not switched on yet/);
+  assert.match(off.detail, /coming soon/);
   assert.match(off.detail, /Venmo \(5551234567\)/);
   assert.equal(sellerStatus({ ...seller, ready: true }, { stripe: true, paypal: true }).ready, true);
 });

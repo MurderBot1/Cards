@@ -29,7 +29,7 @@ test('checkout: address, then the quote with shipping, then off to the payment p
   await page.waitForSelector('#checkout-review');
   await page.click('#checkout-review');
   await page.waitForSelector('[data-pay="stripe"]');
-  assert.match(await page.textContent('[data-pay="stripe"]'), /Pay \$29\.00/);
+  assert.match(await page.textContent('[data-pay="stripe"]'), /Pay \$29\.00 on Stripe/);
   assert.match(await page.textContent('.sheet--shop'), /USPS Ground/);
   await page.click('[data-pay="stripe"]');
   await page.waitForURL('**/paid-stub');

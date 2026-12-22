@@ -7,7 +7,7 @@
 import { openReviewSheet, starsText } from './reviewsView.js';
 import { artHtml, escapeHtml, usd } from './dom.js';
 import { openLink } from './links.js';
-import { dateText, groupStatusText, orderStatusText, progressSteps, saleStatusText, sellerNextStep, statusTone, trackingText } from './orderText.js';
+import { dateText, groupStatusText, orderStatusText, payoutLine, progressSteps, saleStatusText, statusTone, trackingText } from './orderText.js';
 import { getSession } from './session.js';
 import { openSheet } from './sheet.js';
 import { shopApi } from './shopApi.js';
@@ -19,11 +19,11 @@ let sales = [];
 let state = 'idle';   // 'idle' | 'loading' | 'error'
 let errorText = '';
 
-const stepsHtml = (group) => {
-  const steps = progressSteps(group);
-  return steps.length
-    ? `<ol class="steps">${steps.map((s) => `<li class="${s.done ? 'is-done' : ''}${s.linked ? ' is-linked' : ''}">${escapeHtml(s.label)}</li>`).join('')}</ol>`
-    : '';
+const stepHtml = (s) => `<li class="${s.done ? 'is-done' : ''}${s.linked ? ' is-linked' : ''}${s.hold ? ' is-hold' : ''}">${s.hold ? '<span aria-hidden="true">\u26a0 </span>' : ''}${escapeHtml(s.label)}${s.done ? '<span class="sr-only"> (done)</span>' : ''}</li>`;
+
+const stepsHtml = (group, options) => {
+  const steps = progressSteps(group, options);
+  return steps.length ? `<ol class="steps" aria-label="Order progress">${steps.map(stepHtml).join('')}</ol>` : '';
 };
 
 const linesHtml = (lines) => lines
@@ -48,6 +48,7 @@ function orderHtml(o) {
     <section class="order-group" data-gid="${escapeHtml(g.id)}">
       <div class="order-group-head"><span class="order-seller">From <strong>${escapeHtml(g.seller)}</strong></span><span class="pill" data-tone="${statusTone(g)}">${escapeHtml(groupStatusText(g))}</span></div>
       ${stepsHtml(g)}
+      ${g.disputed && (g.status === 'shipped' || g.status === 'delivered') ? '<p class="steps-note">Seller\u2019s payment held</p>' : ''}
       ${linesHtml(g.lines)}
       ${trackingHtml(g)}
       <div class="order-actions">
@@ -79,12 +80,12 @@ function saleHtml(s) {
   return `
     <article class="order sale" data-gid="${escapeHtml(s.id)}">
       <header class="order-head"><span class="order-date">${escapeHtml(dateText(s.paidAt))}<span class="order-state">to ${escapeHtml(s.buyer)}</span></span><span class="pill" data-tone="${statusTone(s)}">${escapeHtml(saleStatusText(s))}</span></header>
-      ${stepsHtml(s)}
+      ${stepsHtml(s, { seller: true })}
       ${linesHtml(s.lines)}
       <div class="ship-to"><p class="ship-to-title">Ship to</p>
         <p>${escapeHtml(to.name)}<br>${escapeHtml(to.line1)}${to.line2 ? `<br>${escapeHtml(to.line2)}` : ''}<br>${escapeHtml(to.city)} ${escapeHtml(to.region)} ${escapeHtml(to.postal)}${to.phone ? `<br>${escapeHtml(to.phone)}` : ''}</p></div>
       ${trackingHtml(s, { seller: true })}
-      <p class="order-foot">${escapeHtml(sellerNextStep(s))} You receive <strong>${usd(s.payoutCents)}</strong>${s.shipMode === 'flat' && s.trackingMode !== 'shippo' ? ' including shipping' : ''}.</p>
+      <p class="order-foot">${s.status === 'refunded' ? '' : `You receive <strong>${usd(s.payoutCents)}</strong>${s.trackingMode === 'manual' && s.shippingCents ? ' incl. shipping' : ''} · `}<span class="payout-when">${escapeHtml(payoutLine(s))}</span></p>
       <div class="order-actions">${actions.join('')}</div>
     </article>`;
 }
@@ -190,7 +191,7 @@ async function onClick(e) {
       showToast('Label bought: print it and send the parcel', 3500);
     }
     if (act === 'received') showToast('Thanks for confirming', 3000);
-    if (act === 'dispute') showToast('Reported: the seller\u2019s payment is held while Binder looks into it', 4500);
+    if (act === 'dispute') showToast('Reported', 3000);
     if (act === 'cancel') showToast('Order cancelled: the money is on its way back', 3500);
     if (act === 'refund') showToast('Refunded', 3000);
   } catch (err) {

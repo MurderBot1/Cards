@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanSeller as workerClean, SELLER_COUNTRIES as workerCountries } from '../../cloudflare/src/sellerInput.js';
-import { SELLER_COUNTRIES, cleanPhone, cleanSeller, countryName, payoutText, sellerStatus } from '../js/sellerProfile.js';
+import { SELLER_COUNTRIES, cleanPhone, cleanSeller, countryName, errorField, payoutOff, payoutText, sellerStatus } from '../js/sellerProfile.js';
 
 const GOOD = {
   legalName: '  Julie   Anne McRidland ',
@@ -37,7 +37,21 @@ test('what the cleaned profile looks like', () => {
     address: { line1: '12 Main Street', line2: 'Apt 4', city: 'Portland', region: 'OR', postal: '97201', country: 'US' },
     payout: { kind: 'stripe', ref: '' },
   });
-  assert.match(cleanSeller(withChange({ legalName: 'Julie' })).error, /full legal name/);
+  assert.match(cleanSeller(withChange({ legalName: 'Julie' })).error, /first and last name/);
+});
+
+test('every refusal points at its box, and Venmo and PayPal are off until PayPal is on', () => {
+  for (const body of CASES) {
+    const { error } = cleanSeller(body);
+    if (error && error !== 'Fill in the form') assert.ok(errorField(error), error);
+  }
+  assert.equal(errorField(cleanSeller(withChange({ phone: 'x' })).error), 'phone');
+  assert.equal(errorField(cleanSeller(withChange({ payout: { kind: 'venmo', ref: '12' } })).error), 'payout-ref');
+  assert.equal(errorField(cleanSeller(withAddress({ line2: 'x'.repeat(101) })).error), 'line2');
+  assert.equal(errorField('Too many tries'), '');
+  assert.equal(payoutOff('venmo', { paypal: false }), true);
+  assert.equal(payoutOff('stripe', { paypal: false }), false);
+  assert.equal(payoutOff('paypal', { paypal: true }), false);
 });
 
 test('names for countries and for how a seller is paid', () => {
