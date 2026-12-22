@@ -13,6 +13,12 @@
 
 namespace cardstore {
 
+// Parses JSON that came from outside. Nothing Binder sends nests more than a few levels, and copying or writing a deeply
+// nested value recurses once per level (a small request could overflow the stack), so past kMaxJsonDepth the answer is a
+// discarded value, as for text that isn't JSON.
+constexpr int kMaxJsonDepth = 32;
+nlohmann::json parse_untrusted(const std::string& text);
+
 struct Result {
     int status = 200;
     nlohmann::json body;

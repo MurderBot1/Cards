@@ -215,6 +215,25 @@ std::string random_id() {
 
 }  // namespace
 
+json parse_untrusted(const std::string& text) {
+    int depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (quoted) {
+            if (ch == '\\') ++i;
+            else if (ch == '"') quoted = false;
+        } else if (ch == '"') {
+            quoted = true;
+        } else if (ch == '[' || ch == '{') {
+            if (++depth > kMaxJsonDepth) return json(json::value_t::discarded);
+        } else if (ch == ']' || ch == '}') {
+            --depth;
+        }
+    }
+    return json::parse(text, nullptr, /*allow_exceptions=*/false);
+}
+
 Store::Store(fs::path db_path, std::function<std::string()> make_id, std::function<long long()> now_ms)
     : db_path_(std::move(db_path)),
       make_id_(make_id ? std::move(make_id) : random_id),

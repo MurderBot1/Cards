@@ -698,5 +698,14 @@ int main() {
         CHECK_EQ(cards[0]["quantity"], json(1));
     }
 
+    // ---- outside JSON may only nest so deep (brackets inside strings don't count)
+    {
+        const auto nested = [](int n) { return std::string(n, '[') + std::string(n, ']'); };
+        CHECK(!cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth + 1)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(20000)).is_discarded());
+        CHECK_EQ(cardstore::parse_untrusted("{\"a\":\"\\\"" + std::string(100, '[') + "\"}")["a"], json("\"" + std::string(100, '[')));
+    }
+
     return cardtest::finish("cardstore");
 }
