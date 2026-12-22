@@ -1,6 +1,6 @@
 import {
-  checkUsername, clearFailures, clientIp, createSession, fail, json, readJson, recordFailure, spendPasswordTime,
-  tooManyFailures, verifyPassword,
+  checkUsername, clearFailures, clientIp, createSession, fail, json, readJson, rememberLogin, spendPasswordTime,
+  takeLoginAttempt, verifyPassword,
 } from '../lib.js';
 
 // POST { username, password } -> 200 { username, token, expires_at }
@@ -14,7 +14,7 @@ export async function onRequestPost({ request, env }) {
 
   const usernameLower = username.toLowerCase();
   const ip = clientIp(request);
-  if (await tooManyFailures(env.DB, usernameLower, ip)) {
+  if (!(await takeLoginAttempt(env.DB, usernameLower, ip))) {   // counted before the slow password check
     return fail('Too many failed attempts. Try again in a few minutes.', 429, { 'Retry-After': '900' });
   }
 
@@ -25,10 +25,8 @@ export async function onRequestPost({ request, env }) {
   if (user) ok = await verifyPassword(body.password, user.password_hash);
   else await spendPasswordTime(body.password);
 
-  if (!ok) {
-    await recordFailure(env.DB, usernameLower, ip);
-    return fail('Invalid username or password', 401);
-  }
-  await clearFailures(env.DB, usernameLower);
+  if (!ok) return fail('Invalid username or password', 401);
+  await clearFailures(env.DB, usernameLower, ip);
+  await rememberLogin(env.DB, usernameLower, ip);
   return json({ username: user.username, ...(await createSession(env.DB, user.id)) });
 }

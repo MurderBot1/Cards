@@ -41,8 +41,10 @@ by a [D1](https://developers.cloudflare.com/d1/) database. Both are on Cloudflar
   mail is sent. It is there so password reset and similar can be added later.
 - Passwords are stored as salted PBKDF2-SHA256 (100,000 iterations, the most Workers allows). A session token is random;
   only its SHA-256 is stored, and sessions last 30 days.
-- Sign-in is rate limited: 8 failures per username or 30 per address in 15 minutes locks that name/address out for the rest
-  of the window (HTTP 429).
+- Sign-in is rate limited (HTTP 429), counted before the password is checked so parallel guesses can't slip through: in 15
+  minutes, 8 wrong passwords for one username from one address, 30 from one address, or 100 for one username from all
+  addresses together. The last does not apply to an address the account has signed in from in the past 90 days, so
+  somebody else's guessing does not lock the owner out.
 - Requests authenticate with a header, never a cookie, so the API allows any origin (the app calls it from
   `http://127.0.0.1:<port>`).
 

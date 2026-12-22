@@ -1,5 +1,5 @@
 import {
-  checkEmail, checkPassword, checkUsername, createSession, fail, hashPassword, json, now, readJson,
+  checkEmail, checkPassword, checkUsername, clientIp, createSession, fail, hashPassword, json, now, readJson, rememberLogin,
 } from '../lib.js';
 
 // POST { username, email, password } -> 201 { username, token, expires_at }
@@ -31,6 +31,7 @@ export async function onRequestPost({ request, env }) {
     if (String(err.message).includes('UNIQUE')) return fail('Username or email is already registered', 409);
     throw err;
   }
+  await rememberLogin(env.DB, usernameLower, clientIp(request));
   const session = await createSession(env.DB, userId);
   return json({ username, ...session }, 201);
 }

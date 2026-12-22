@@ -3,8 +3,10 @@
 export const PBKDF2_ITERATIONS = 100000; // the most Workers' WebCrypto allows
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const FAILURE_WINDOW_SECONDS = 15 * 60;
-const MAX_FAILURES_PER_USERNAME = 8;
+const MAX_FAILURES_PER_PAIR = 8;        // one username from one address
 const MAX_FAILURES_PER_IP = 30;
+const MAX_FAILURES_PER_USERNAME = 100;  // one username from all addresses it has not signed in from
+const KNOWN_ADDRESS_SECONDS = 90 * 24 * 60 * 60;
 
 const encoder = new TextEncoder();
 
@@ -129,28 +131,47 @@ export async function deleteSession(db, token) {
 }
 
 // ---- rate limiting ---------------------------------------------------------------------------
+// A sign-in attempt is written down BEFORE the password is checked, in one statement that only writes while the counts are under
+// the limits, so guesses sent at the same time cannot all get through. A right password removes them again. The tight limit is per
+// username AND address, so a stranger's guesses don't lock the owner out; the looser one per username (guesses spread over many
+// addresses) does not apply to an address that account has signed in from before.
 
+/** The caller's address; an IPv6 address counts as its /64, which one machine can pick from at will. */
 export function clientIp(request) {
-  return request.headers.get('CF-Connecting-IP') || 'unknown';
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [head, tail] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-// True when this username or this address has failed too often recently.
-export async function tooManyFailures(db, usernameLower, ip) {
-  const since = now() - FAILURE_WINDOW_SECONDS;
-  const byUser = await db
-    .prepare('SELECT COUNT(*) AS n FROM login_failures WHERE username_lower = ? AND at > ?')
-    .bind(usernameLower, since)
-    .first();
-  const byIp = await db.prepare('SELECT COUNT(*) AS n FROM login_failures WHERE ip = ? AND at > ?').bind(ip, since).first();
-  return byUser.n >= MAX_FAILURES_PER_USERNAME || byIp.n >= MAX_FAILURES_PER_IP;
-}
-
-export async function recordFailure(db, usernameLower, ip) {
+/** Records an attempt and returns true, or returns false (recording nothing) when a limit is reached. */
+export async function takeLoginAttempt(db, usernameLower, ip) {
   const at = now();
-  await db.prepare('INSERT INTO login_failures (username_lower, ip, at) VALUES (?, ?, ?)').bind(usernameLower, ip, at).run();
-  await db.prepare('DELETE FROM login_failures WHERE at < ?').bind(at - FAILURE_WINDOW_SECONDS).run();
+  const since = at - FAILURE_WINDOW_SECONDS;
+  await db.prepare('DELETE FROM login_failures WHERE at <= ?').bind(since).run();
+  const res = await db
+    .prepare(
+      'INSERT INTO login_failures (username_lower, ip, at) SELECT ?1, ?2, ?3 ' +
+        'WHERE (SELECT COUNT(*) FROM login_failures WHERE username_lower = ?1 AND ip = ?2 AND at > ?4) < ?5 ' +
+        'AND (SELECT COUNT(*) FROM login_failures WHERE ip = ?2 AND at > ?4) < ?6 ' +
+        'AND ((SELECT COUNT(*) FROM login_failures WHERE username_lower = ?1 AND at > ?4) < ?7 ' +
+        'OR EXISTS (SELECT 1 FROM login_known WHERE username_lower = ?1 AND ip = ?2))'
+    )
+    .bind(usernameLower, ip, at, since, MAX_FAILURES_PER_PAIR, MAX_FAILURES_PER_IP, MAX_FAILURES_PER_USERNAME)
+    .run();
+  return res.meta.changes === 1;
 }
 
-export async function clearFailures(db, usernameLower) {
-  await db.prepare('DELETE FROM login_failures WHERE username_lower = ?').bind(usernameLower).run();
+/** Remembers that this account signed in from this address (for 90 days). */
+export async function rememberLogin(db, usernameLower, ip) {
+  const at = now();
+  await db.prepare('INSERT INTO login_known (username_lower, ip, at) VALUES (?, ?, ?) ON CONFLICT(username_lower, ip) DO UPDATE SET at = excluded.at').bind(usernameLower, ip, at).run();
+  await db.prepare('DELETE FROM login_known WHERE username_lower = ? AND at < ?').bind(usernameLower, at - KNOWN_ADDRESS_SECONDS).run();
+}
+
+export async function clearFailures(db, usernameLower, ip) {
+  await db.prepare('DELETE FROM login_failures WHERE username_lower = ? AND ip = ?').bind(usernameLower, ip).run();
 }

@@ -29,7 +29,7 @@ export async function createD1() {
     all: async () => ({ results: exec(sql, params).rows }),
     run: async () => {
       const { changes } = exec(sql, params);
-      return { success: true, meta: { changes } };
+      return { success: true, meta: { changes, last_row_id: exec('SELECT last_insert_rowid() AS id', []).rows[0].id } };
     },
   });
   return {
