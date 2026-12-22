@@ -25,6 +25,13 @@ endforeach()
 if(_keys)
     set_property(SOURCE src/update_signature.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BINDER_UPDATE_PUBLIC_KEYS=\"${_keys}\"")
 endif()
+# The release this build is (CI stamps app/js/version.js before configuring): the updater only installs a newer one.
+set(_version_file "${CMAKE_CURRENT_SOURCE_DIR}/../../app/js/version.js")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_version_file}")
+file(READ "${_version_file}" _version_js)
+if(_version_js MATCHES "APP_VERSION = '(v[0-9]+\\.[0-9]+\\.[0-9]+)'")
+    set_property(SOURCE src/updater.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BINDER_APP_VERSION=\"${CMAKE_MATCH_1}\"")
+endif()
 if(WIN32)
     target_link_libraries(binder_api PRIVATE shell32)  # ShellExecute, for opening a download in the browser
 endif()

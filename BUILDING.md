@@ -488,7 +488,8 @@ newest `vX.Y.Z` release with a banner. **Update** downloads this platform's inst
 | iOS | can't install anything itself: opens the IPA download in Safari, to be sideloaded again |
 
 The backend (`native/binder/src/updater.cpp`, `/api/update/*`; Android: `ApkUpdater.kt`) only downloads this project's
-installer files from a `…/releases/download/vX.Y.Z/` URL and refuses to run one whose SHA-256 differs from the digest GitHub
+installer files from a `…/releases/download/vX.Y.Z/` URL, only of a release newer than the running one (so it can't be used to
+put an old version back), and refuses to run one whose SHA-256 differs from the digest GitHub
 publishes for that asset (so a damaged download is never started). That digest comes from the same release as the file, so it
 doesn't protect against someone who can replace release assets; "Signed updates" below does. Every launch of a released build starts with a
 full-screen "Checking for updates" (it gives up after 6 seconds, so being offline doesn't hold the app up), and when there is

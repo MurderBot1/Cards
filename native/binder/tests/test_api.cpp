@@ -282,10 +282,28 @@ int main() {
     const std::string installer_url = release + "Binder-linux-amd64.deb";
     CHECK_EQ(cli.Get("/api/update/status")->status, 501);  // no updater in this context yet
     CHECK_EQ(cli.Post("/api/update/install", "{}", kJson)->status, 501);
+    CHECK(binder::is_newer_version("v1.0.10", "v1.0.9"));
+    CHECK(binder::is_newer_version("v2.0.0", "v1.99.99"));
+    CHECK(!binder::is_newer_version("v1.0.8", "v1.0.8"));
+    CHECK(!binder::is_newer_version("v1.0.07", "v1.0.7"));
+    CHECK(!binder::is_newer_version("v1.0.7", "v1.0.8"));
+    CHECK(!binder::is_newer_version("v1.0.9", "dev"));
+    // a forged request can't put an older (or the same) release back, and a development build installs nothing
+    for (const char* current : {"v1.0.8", "v1.0.9", "dev"}) {
+        binder::Updater::Hooks old_hooks;
+        old_hooks.current_version = current;
+        old_hooks.make_transport = [&] { return std::make_unique<FakeTransport>(installer); };
+        binder::Updater refuses(tmp.path() / "refused", old_hooks);
+        std::string why;
+        CHECK(!refuses.start_download(installer_url, binder::sha256_hex(installer), why));
+        CHECK(why.find("newer") != std::string::npos);
+        CHECK(!refuses.install(why));
+    }
     int launched = 0, quit_calls = 0;
     fs::path launched_file;
     binder::Updater::Hooks update_hooks;
     update_hooks.public_keys = {};  // the unsigned flow, whatever key this build was given (signing: test_update_signature)
+    update_hooks.current_version = "v0.0.1";
     update_hooks.make_transport = [&] { return std::make_unique<FakeTransport>(installer); };
     update_hooks.launch = [&](const fs::path& file, std::string&) {
         ++launched;

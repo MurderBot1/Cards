@@ -84,6 +84,33 @@ bool is_update_url(const std::string& url) {
     return split_update_url(url, tag, name);
 }
 
+bool is_newer_version(const std::string& a, const std::string& b) {
+    if (!is_version_tag(a) || !is_version_tag(b)) return false;
+    // compared as digit strings (leading zeros dropped), so no number is too long
+    auto parts = [](const std::string& tag) {
+        std::vector<std::string> out(1);
+        for (size_t i = 1; i < tag.size(); ++i) {
+            if (tag[i] == '.') out.emplace_back();
+            else if (!out.back().empty() || tag[i] != '0') out.back() += tag[i];
+        }
+        return out;
+    };
+    const auto x = parts(a), y = parts(b);
+    for (size_t i = 0; i < x.size(); ++i) {
+        if (x[i].size() != y[i].size()) return x[i].size() > y[i].size();
+        if (x[i] != y[i]) return x[i] > y[i];
+    }
+    return false;
+}
+
+std::string built_version() {
+#ifdef BINDER_APP_VERSION
+    return BINDER_APP_VERSION;
+#else
+    return "dev";
+#endif
+}
+
 bool is_sha256_hex(const std::string& hex) {
     return hex.size() == 64 && std::all_of(hex.begin(), hex.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
 }
@@ -106,6 +133,10 @@ bool Updater::start_download(const std::string& url, const std::string& sha256, 
     std::string tag, name;
     if (!split_update_url(url, tag, name)) {
         error = "that isn't one of this project's installers";
+        return false;
+    }
+    if (!is_newer_version(tag, state_->hooks.current_version)) {
+        error = "only a release newer than this one can be installed";
         return false;
     }
     if (!is_sha256_hex(sha256)) {

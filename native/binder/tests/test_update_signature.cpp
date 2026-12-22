@@ -68,6 +68,7 @@ binder::Updater::Status download(const fs::path& dir, const std::map<std::string
     binder::Updater::Hooks hooks;
     hooks.make_transport = [&] { return std::make_unique<ReleaseTransport>(files); };
     hooks.public_keys = keys;
+    hooks.current_version = "v0.0.1";
     binder::Updater updater(dir, hooks);
     std::string error;
     const std::string url = "https://github.com/MurderBot1/Cards/releases/download/" + tag + "/Binder-linux-amd64.deb";
