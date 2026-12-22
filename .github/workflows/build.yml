@@ -702,9 +702,21 @@ jobs:
   #   - every push to main refreshes the rolling "latest" pre-release with that commit's builds
   #   - a manual run with a `version` (e.g. v1.2.0) creates a normal release with that tag on the commit it ran on
   # Pushes to any other branch, and manual runs without a version, build and upload artifacts but don't publish.
+  # The place to require a person's approval before anything is published (BUILDING.md, "Locking down the repository"):
+  # add required reviewers to the `release` environment. The rolling "latest" build has its own, so it can stay automatic.
+  approve-release:
+    name: Approve the release
+    needs: [windows, macos, linux, android, sign-android, ios]
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    environment: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 'release' || 'latest-build' }}
+    permissions: {}
+    steps:
+      - run: echo "approved"
+
   release:
     name: Release
-    needs: [windows, macos, linux, android, sign-android, ios]
+    needs: [windows, macos, linux, android, sign-android, ios, approve-release]
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')
     # Where the update signing key lives (BUILDING.md, "Signed updates"): restrict this environment to main and v* tags

@@ -551,6 +551,40 @@ Things to keep in mind:
   Sign it the same way after uploading a file by hand (the corner model): keep the existing two list files in the
   folder then, and name only the new file.
 
+### Locking down the repository
+
+Everyone's app updates itself from this repository, so one stolen token (a person's or an agent's) shouldn't be able to
+publish. These are settings, which only an owner can change (github.com/MurderBot1/Cards → Settings):
+
+1. **Rules → Rulesets → New branch ruleset** "main": enforcement *Active*, target *Include default branch*; turn on
+   *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (1 approval if a second person or
+   account can give it) and *Require status checks to pass* (`Test`, `Windows`, `macOS`, `Linux`, `Android`, `iOS`).
+   Leave the bypass list empty.
+2. **Rules → Rulesets → New tag ruleset** "release tags": enforcement *Active*, target the pattern `v*`; turn on
+   *Restrict updates*, *Restrict deletions* and *Block force pushes*, so a published release's tag can't be moved.
+   (*Restrict creations* would also stop the release workflow creating the tag for a dispatched release unless its
+   token is on the bypass list; publishing from a new tag is held by the `release` environment's approval instead.)
+3. **Environments** (create any that don't exist yet; for each, *Deployment branches and tags → Selected*):
+
+   | Environment | Allowed | Required reviewers | Secrets |
+   |---|---|---|---|
+   | `update-signing` | branch `main`, tag `v*` | no (the daily catalog update uses it) | `UPDATE_SIGNING_KEY` |
+   | `android-signing` | branch `main`, tag `v*` | no | the four `ANDROID_*` |
+   | `release` | branch `main`, tag `v*` | **yes: you** | none |
+   | `latest-build` | branch `main` | no | none |
+   | `publish-assets` | branch `main` | **yes: you** | none |
+
+4. **Secrets and variables → Actions → Repository secrets**: after adding the four `ANDROID_*` values to
+   `android-signing`, delete the repository-level ones. Until then any branch's workflow can still read them. (Use your
+   saved `binder.keystore`; the values can't be read back from GitHub.)
+5. **Actions → General → Workflow permissions**: *Read repository contents*, and leave "Allow GitHub Actions to create
+   and approve pull requests" off.
+6. Give agents and scripts fine-grained tokens without the *Workflows*, *Administration* or *Environments* permissions,
+   and not from an account on a bypass list.
+
+What this does not cover: a workflow file on any pushed branch can ask for `contents: write` and edit releases directly.
+That is what the two signing keys are for; they are only readable from `main` and `v*` tags.
+
 **Android updates need a fixed signing key.** Android installs a new APK over an old one only if both were signed with the
 same key, and a CI runner invents a new debug key every time, so without one the banner's download fails with "App not
 installed" until the old app is uninstalled (signed-in collections come back through sync). To give the builds one key, run this on your own computer (it needs a JDK for `keytool`, plus `openssl`; with the
