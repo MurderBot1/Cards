@@ -30,7 +30,7 @@ async function shippoCall(env, method, path, body) {
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((data && (data.detail || data.message)) || `Shippo answered ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error((data && (data.detail || data.message)) || `Shippo answered ${res.status}`), { status: res.status });
     return data;
   } finally {
     clearTimeout(timer);
@@ -98,14 +98,50 @@ export async function buyLabel(env, { seller, to, cardCount, metadata }) {
   }
 }
 
+const getTrack = (env, carrier, trackingNumber) => shippoCall(env, 'GET', `/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingNumber)}`);
+
 /** The carrier's latest status for a parcel: PRE_TRANSIT, TRANSIT, DELIVERED, RETURNED, FAILURE or UNKNOWN; null when unknown. */
 export async function trackingStatus(env, carrier, trackingNumber) {
   if (!shippoConfigured(env)) return null;
   try {
-    const data = await shippoCall(env, 'GET', `/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingNumber)}`);
+    const data = await getTrack(env, carrier, trackingNumber);
     return (data && data.tracking_status && data.tracking_status.status) || null;
   } catch {
     return null;
+  }
+}
+
+const postalKey = (postal, country) => {
+  const key = String(postal || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return country === 'US' ? key.slice(0, 5) : key;
+};
+
+/**
+ * Is this tracking record plausibly the parcel for this order? 'ok' (it is going to the buyer's postal code and the carrier first
+ * scanned it after the buyer paid), 'wrong_destination', 'too_old', or 'unverified' when the carrier does not say enough.
+ */
+export function checkTrack(track, { postal, country, paidAt }) {
+  const scans = [...((track && track.tracking_history) || []), track && track.tracking_status]
+    .filter((s) => s && s.status && s.status !== 'PRE_TRANSIT' && s.status !== 'UNKNOWN')
+    .map((s) => Date.parse(s.status_date) / 1000)
+    .filter(Number.isFinite);
+  const to = postalKey(track && track.address_to && track.address_to.zip, country);
+  if (to && to !== postalKey(postal, country)) return 'wrong_destination';
+  if (scans.length && Math.min(...scans) <= paidAt) return 'too_old';
+  return to && scans.length ? 'ok' : 'unverified';
+}
+
+/**
+ * checkTrack for a hand-typed number, asking Shippo. 'unverified' also covers a carrier Shippo does not follow and a number it
+ * does not know; 'unavailable' means Shippo could not be asked just now (try again later).
+ */
+export async function verifyTracking(env, carrier, trackingNumber, order) {
+  const token = shippoCarrierToken(carrier);
+  if (!token) return 'unverified';
+  try {
+    return checkTrack(await getTrack(env, token, trackingNumber), order);
+  } catch (err) {
+    return err && (err.status === 400 || err.status === 404) ? 'unverified' : 'unavailable';
   }
 }
 

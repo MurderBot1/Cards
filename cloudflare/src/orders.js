@@ -7,6 +7,7 @@
 //            GET  /api/shop/orders                                              -> { orders }
 //            POST /api/shop/orders/cancel    { groupId }                        -> { ok }             before it ships: full refund
 //            POST /api/shop/orders/received  { groupId }                        -> { ok }             "it arrived": pays the seller
+//            POST /api/shop/orders/dispute   { groupId }                        -> { ok }             "it has not arrived": holds the payout
 //   seller:  GET  /api/shop/sales                                               -> { sales }          what to ship
 //            POST /api/shop/sales/label     { groupId }                        -> { sale }           buy the label through Shippo
 //            POST /api/shop/sales/ship      { groupId, carrier, trackingNumber } -> { sale }         tracking typed by hand
@@ -16,13 +17,17 @@
 // "save my payment info" box). Binder holds it, and when a seller's parcel is DELIVERED (the carrier says so, or the buyer taps
 // "received", or 14 days pass on a hand-tracked order) it pays that seller the item price minus Binder's fee (and, when the seller
 // posted it themselves, the shipping the buyer paid). A parcel that is never shipped is refunded after 10 days.
+// A hand-typed tracking number only counts when the carrier shows it going to the buyer's postal code and first scanned after
+// the payment (with Shippo on); new sellers wait a few days after delivery; holds.js lists what stops a payout.
 import { addressOf, buyerRow, saveAddress } from './buyer.js';
 import { loadCart } from './cart.js';
+import { ADMIN_RELEASED, BUYER_CONFIRMED, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, HOLD_UNVERIFIED, fileOrderReport, isHeld } from './holds.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
-import { MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, newId, nowSeconds } from './money.js';
+import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, newId, nowSeconds } from './money.js';
 import { capturePayPalOrder, createPayPalOrder, paypalConfig, payoutToSeller, refundPayPalCapture } from './paypal.js';
+import { sellerBlocked } from './reports.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
-import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, trackingLink, trackingStatus } from './shipping.js';
+import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking } from './shipping.js';
 import { cleanShipTo, cleanTracking } from './shopInput.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -321,11 +326,12 @@ function groupOut(g, lines, { forBuyer }) {
     id: g.id, seller: g.username, status: g.status, itemsCents: g.items_cents, shippingCents: g.shipping_cents, cardCount: g.card_count,
     shipMode: g.ship_mode, shipService: g.ship_service, carrier: g.carrier, trackingNumber: g.tracking_number,
     trackingUrl: g.tracking_url, labelUrl: forBuyer ? '' : g.label_url, trackingStatus: g.tracking_status, trackingMode: g.tracking_mode,
-    shippedAt: g.shipped_at, deliveredAt: g.delivered_at, hold: !!g.hold, refundedCents: g.refunded_cents,
+    shippedAt: g.shipped_at, deliveredAt: g.delivered_at, hold: isHeld(g.hold), disputed: !!(g.hold & HOLD_NOT_RECEIVED), refundedCents: g.refunded_cents,
     payoutCents: g.status === 'paid_out' ? g.payout_cents : payoutFor(g), paidOutAt: g.paid_out_at,
     lines: lines.map((l) => ({ name: l.name, set: l.set_code, number: l.number, image: l.image, condition: l.condition, foil: !!l.foil, qty: l.qty, priceCents: l.price_cents })),
     canCancel: forBuyer && g.status === 'awaiting_shipment',
-    canConfirm: forBuyer && g.status === 'shipped',
+    canConfirm: forBuyer && (g.status === 'shipped' || (g.status === 'delivered' && !!(g.hold & HOLD_NOT_RECEIVED))),
+    canDispute: forBuyer && (g.status === 'shipped' || g.status === 'delivered') && !(g.hold & HOLD_NOT_RECEIVED),
     ...(forBuyer ? { review: g.review ? { rating: g.review.rating, comment: g.review.comment } : null, canReview: !g.review && ['delivered', 'paid_out'].includes(g.status) && !g.refunded_cents } : {}),
   };
 }
@@ -501,16 +507,45 @@ export async function onReceived({ request, env }) {
   if (!user) return fail('Not signed in', 401);
   const group = await myGroup(env, ((await readJson(request)) || {}).groupId, 'buyer', user.id);
   if (!group) return fail('That order was not found', 404);
-  if (group.status !== 'shipped') return fail('That order has not shipped yet', 409);
-  await markDelivered(env, group, 'buyer');
+  if (group.status !== 'shipped' && group.status !== 'delivered') return fail('That order has not shipped yet', 409);
+  // the buyer's word ends their own "not received" and a tracking number that did not check out; other holds stay
+  await env.DB.prepare('UPDATE order_groups SET hold = (hold & ~?) | ?, updated_at = ? WHERE id = ?').bind(HOLD_NOT_RECEIVED | HOLD_UNVERIFIED, BUYER_CONFIRMED, nowSeconds(), group.id).run();
+  await env.DB.prepare("UPDATE reports SET status = 'dismissed', action = 'buyer-received', handled_at = ? WHERE status = 'open' AND kind = 'order' AND target = ? AND reason != 'seller_suspended'").bind(nowSeconds(), group.id).run();
+  if (group.status === 'shipped') await markDelivered(env, group, 'buyer');
+  else await releasePayout(env, group.id);
   return json({ ok: true });
+}
+
+/** "It has not arrived": holds the seller's payout until the buyer says it did, or an admin decides. */
+export async function onDispute({ request, env }) {
+  const user = await sessionUser(env.DB, request);
+  if (!user) return fail('Not signed in', 401);
+  const group = await myGroup(env, ((await readJson(request)) || {}).groupId, 'buyer', user.id);
+  if (!group) return fail('That order was not found', 404);
+  const res = await env.DB.prepare("UPDATE order_groups SET hold = (hold | ?) & ~?, updated_at = ? WHERE id = ? AND status IN ('shipped', 'delivered')").bind(HOLD_NOT_RECEIVED, BUYER_CONFIRMED, nowSeconds(), group.id).run();
+  if (res.meta.changes !== 1) return fail(group.status === 'paid_out' ? 'The seller has already been paid: report the seller so Binder can look into it' : "That order can't be reported as not received", 409);
+  await fileOrderReport(env.DB, group.id, 'not_received', 'The buyer says the parcel has not arrived.');
+  return json({ ok: true });
+}
+
+/** A seller is new until orders from a few different buyers have been paid out to them. */
+async function newSeller(db, sellerId) {
+  const row = await db.prepare("SELECT COUNT(DISTINCT o.buyer_id) AS n FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.seller_id = ? AND g.status = 'paid_out'").bind(sellerId).first();
+  return row.n < NEW_SELLER_BUYERS;
 }
 
 /** Pays the seller for a delivered group. Safe to call again: a payment that went through is never repeated. */
 export async function releasePayout(env, groupId) {
   const group = await env.DB.prepare('SELECT g.*, o.charge_ref, o.payment_ref, o.provider, o.flag, o.id AS oid FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?').bind(groupId).first();
   if (!group || group.status !== 'delivered') return { paid: false };
-  if (group.hold || group.flag === 'disputed') return { paid: false, reason: 'on hold' };
+  if (isHeld(group.hold) || group.flag === 'disputed') return { paid: false, reason: 'on hold' };
+  if (!(group.hold & ADMIN_RELEASED) && (await sellerBlocked(env.DB, group.seller_id))) {
+    await env.DB.prepare('UPDATE order_groups SET hold = hold | ? WHERE id = ?').bind(HOLD_SUSPENDED, group.id).run();
+    return { paid: false, reason: 'on hold' };
+  }
+  if (!(group.hold & (BUYER_CONFIRMED | ADMIN_RELEASED)) && group.delivered_at > nowSeconds() - NEW_SELLER_WAIT_SECONDS && (await newSeller(env.DB, group.seller_id))) {
+    return { paid: false, reason: 'new seller wait' };
+  }
   const seller = await sellerRow(env.DB, group.seller_id);
   const cents = payoutFor(group);
   let ref = 'none';
@@ -532,13 +567,38 @@ export async function releasePayout(env, groupId) {
   return { paid: true, cents };
 }
 
+const UNVERIFIED_NOTES = {
+  wrong_destination: 'The tracking number goes to a different postal code than the buyer\'s.',
+  too_old: 'The carrier scanned this tracking number before the order was paid.',
+  unverified: 'The carrier gives nothing that shows this tracking number is the buyer\'s parcel.',
+};
+
+/** Checks a hand-typed tracking number against this order (see shipping.js checkTrack). */
+async function verifyGroup(env, group) {
+  const order = await orderRow(env.DB, group.order_id);
+  return verifyTracking(env, group.carrier, group.tracking_number, { postal: order.ship_postal, country: order.ship_country, paidAt: order.paid_at });
+}
+
+async function holdUnverified(env, group, verdict) {
+  const res = await env.DB.prepare("UPDATE order_groups SET hold = hold | ?, updated_at = ? WHERE id = ? AND status = 'shipped'").bind(HOLD_UNVERIFIED, nowSeconds(), group.id).run();
+  if (res.meta.changes === 1) await fileOrderReport(env.DB, group.id, `tracking_${verdict}`, UNVERIFIED_NOTES[verdict]);
+}
+
 /** A carrier update for a shipped group: delivered pays the seller; a parcel coming back puts the payout on hold. */
 export async function applyTracking(env, group, status) {
   if (!status) return { changed: false };
   await env.DB.prepare('UPDATE order_groups SET tracking_status = ?, updated_at = ? WHERE id = ? AND status = ?').bind(status, nowSeconds(), group.id, group.status).run();
-  if (status === 'DELIVERED') return markDelivered(env, group, 'tracking');
+  if (status === 'DELIVERED') {
+    if (group.tracking_mode === 'manual') {
+      // the seller typed this number: "delivered" means nothing until it is shown to be this buyer's parcel
+      const verdict = shippoConfigured(env) ? await verifyGroup(env, group) : 'unavailable';
+      if (verdict === 'wrong_destination' || verdict === 'too_old') { await holdUnverified(env, group, verdict); return { changed: true, held: true }; }
+      if (verdict !== 'ok') return { changed: false };
+    }
+    return markDelivered(env, group, 'tracking');
+  }
   if ((status === 'RETURNED' || status === 'FAILURE') && group.status === 'shipped') {
-    await env.DB.prepare('UPDATE order_groups SET hold = 1 WHERE id = ?').bind(group.id).run();
+    await env.DB.prepare('UPDATE order_groups SET hold = hold | 1 WHERE id = ?').bind(group.id).run();
     return { changed: true, held: true };
   }
   return { changed: false };
@@ -560,8 +620,15 @@ export async function runMaintenance(env) {
   }
   const unshipped = (await env.DB.prepare("SELECT g.* FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.status = 'awaiting_shipment' AND o.paid_at < ? LIMIT 25").bind(at - UNSHIPPED_REFUND_SECONDS).all()).results;
   for (const g of unshipped) if ((await refundGroup(env, g, { reason: 'seller_never_shipped' })).ok) report.autoRefunded++;
-  const overdue = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND release_at IS NOT NULL AND release_at < ? AND hold = 0 LIMIT 25").bind(at).all()).results;
-  for (const g of overdue) if ((await markDelivered(env, g, 'timeout')).changed) report.autoReleased++;
+  const overdue = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND release_at IS NOT NULL AND release_at < ? AND (hold & 15) = 0 LIMIT 25").bind(at).all()).results;
+  for (const g of overdue) {
+    if (shippoConfigured(env)) {   // the carriers can be asked: time alone does not pay for a number that shows nothing
+      const verdict = await verifyGroup(env, g);
+      if (verdict === 'unavailable') { await env.DB.prepare('UPDATE order_groups SET release_at = ? WHERE id = ?').bind(at + 6 * 3600, g.id).run(); continue; }
+      if (verdict !== 'ok') { await holdUnverified(env, g, verdict); continue; }
+    }
+    if ((await markDelivered(env, g, 'timeout')).changed) report.autoReleased++;
+  }
   const followed = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND tracking_number != '' AND last_polled < ? ORDER BY last_polled LIMIT 20").bind(at - 3 * 3600).all()).results;
   for (const g of followed) {
     await env.DB.prepare('UPDATE order_groups SET last_polled = ? WHERE id = ?').bind(at, g.id).run();
@@ -570,7 +637,7 @@ export async function runMaintenance(env) {
     await applyTracking(env, g, await trackingStatus(env, token, g.tracking_number));
     report.polled++;
   }
-  const unpaid = (await env.DB.prepare("SELECT id FROM order_groups WHERE status = 'delivered' AND hold = 0 LIMIT 25").all()).results;
+  const unpaid = (await env.DB.prepare("SELECT id FROM order_groups WHERE status = 'delivered' AND (hold & 15) = 0 ORDER BY delivered_at LIMIT 25").all()).results;
   for (const g of unpaid) if ((await releasePayout(env, g.id)).paid) report.retried++;
   return report;
 }

@@ -53,6 +53,7 @@ export const shopApi = {
   orders: () => get('/shop/orders'),
   cancelGroup: (groupId) => post('/shop/orders/cancel', { groupId }),
   received: (groupId) => post('/shop/orders/received', { groupId }),
+  notReceived: (groupId) => post('/shop/orders/dispute', { groupId }),
   // sales (as a seller)
   sales: () => get('/shop/sales'),
   buyLabel: (groupId) => post('/shop/sales/label', { groupId }),

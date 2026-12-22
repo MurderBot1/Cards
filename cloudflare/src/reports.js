@@ -1,11 +1,15 @@
 // Reports: a signed-in person can report a listing or a seller, and an admin works through the open ones.
 //   POST /api/shop/report           { kind: 'listing' | 'seller', target, reason, note? } -> { ok, already? }   (target: a listing id, or a seller's username)
 //   GET  /api/admin/reports?status= admin only -> { reports }   (open by default; 'all' for everything, newest first)
-//   POST /api/admin/reports/action  admin only { id, action: 'dismiss' | 'remove-listing' | 'suspend-seller' } -> { ok }
+//   POST /api/admin/reports/action  admin only { id, action: 'dismiss' | 'remove-listing' | 'suspend-seller' | 'release-payment' | 'refund-buyer' } -> { ok }
+// Orders also land here as kind 'order' (a buyer says it did not arrive, a tracking number does not check out, a suspended
+// seller's open orders): 'release-payment' pays the seller, 'refund-buyer' refunds, 'dismiss' rejects a "not received".
 // Admins are the usernames in ADMIN_USERS (comma separated, whole usernames, default none). Suspending a seller takes down their
-// active listings and stops them selling or listing again (`seller_blocks`).
+// active listings and stops them selling or listing again (`seller_blocks`); their unpaid orders are held.
+import { ADMIN_RELEASED, HOLD_MASK, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, fileOrderReport } from './holds.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { newId, nowSeconds } from './money.js';
+import { markDelivered, refundGroup, releasePayout } from './orders.js';
 
 export const REPORT_REASONS = ['counterfeit', 'misleading', 'abuse', 'scam', 'other'];
 export const MAX_REPORTS_PER_DAY = 10;
@@ -71,6 +75,7 @@ export async function onReport({ request, env }) {
 const reportOut = (r) => ({
   id: r.id, kind: r.kind, reason: r.reason, note: r.note, status: r.status, action: r.action || '', createdAt: r.created_at,
   reporter: r.reporter, seller: r.seller, sellerSuspended: !!r.blocked,
+  order: r.kind === 'order' && r.group_status ? { groupId: r.target, status: r.group_status, totalCents: r.group_cents } : null,
   listing: r.listing_id ? { id: r.listing_id, name: r.listing_name, status: r.listing_status, priceCents: r.price_cents } : null,
 });
 
@@ -88,8 +93,10 @@ export async function onAdminReports({ request, env }) {
   const where = status === 'all' ? '' : 'WHERE r.status = ?';
   const rows = await env.DB
     .prepare(`SELECT r.*, ru.username AS reporter, su.username AS seller, l.name AS listing_name, l.status AS listing_status, l.price_cents AS price_cents,
+      g.status AS group_status, g.items_cents + g.shipping_cents AS group_cents,
       (SELECT 1 FROM seller_blocks b WHERE b.user_id = r.seller_id) AS blocked
       FROM reports r JOIN users ru ON ru.id = r.reporter_id JOIN users su ON su.id = r.seller_id LEFT JOIN listings l ON l.id = r.listing_id
+      LEFT JOIN order_groups g ON r.kind = 'order' AND g.id = r.target
       ${where} ORDER BY r.created_at DESC LIMIT 100`)
     .bind(...(where ? [status] : []))
     .all();
@@ -102,14 +109,31 @@ export async function onAdminAction({ request, env }) {
   const body = await readJson(request);
   const id = body && typeof body.id === 'string' ? body.id : '';
   const action = body && body.action;
-  if (!['dismiss', 'remove-listing', 'suspend-seller'].includes(action)) return fail('Unknown action', 400);
+  if (!['dismiss', 'remove-listing', 'suspend-seller', 'release-payment', 'refund-buyer'].includes(action)) return fail('Unknown action', 400);
   const report = await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(id).first();
   if (!report) return fail('That report was not found', 404);
   const at = nowSeconds();
   const close = (where, args, status, label) =>
     env.DB.prepare(`UPDATE reports SET status = ?, action = ?, handled_by = ?, handled_at = ? WHERE status = 'open' AND ${where}`).bind(status, label, gate.user.id, at, ...args).run();
 
-  if (action === 'dismiss') {
+  const group = report.kind === 'order' ? await env.DB.prepare('SELECT * FROM order_groups WHERE id = ?').bind(report.target).first() : null;
+  if (action === 'release-payment' || action === 'refund-buyer') {
+    if (!group) return fail('That report is not about an order', 400);
+    if (action === 'refund-buyer') {
+      const done = await refundGroup(env, group, { reason: 'admin_refunded' });
+      if (done.error) return fail(done.error, 409);
+    } else {
+      if (!['shipped', 'delivered'].includes(group.status)) return fail('Only a shipped order can be paid to the seller', 409);
+      await env.DB.prepare('UPDATE order_groups SET hold = (hold & ~?) | ?, updated_at = ? WHERE id = ?').bind(HOLD_MASK, ADMIN_RELEASED, at, group.id).run();
+      if (group.status === 'shipped') await markDelivered(env, group, 'admin');
+      else await releasePayout(env, group.id);
+    }
+    await close("kind = 'order' AND target = ?", [report.target], 'actioned', action);
+  } else if (action === 'dismiss') {
+    if (group && ['awaiting_shipment', 'shipped', 'delivered'].includes(group.status)) {
+      if (group.hold & HOLD_MASK & ~HOLD_NOT_RECEIVED) return fail('This order is held for another reason: pay the seller or refund the buyer', 409);
+      await env.DB.prepare('UPDATE order_groups SET hold = hold & ~?, updated_at = ? WHERE id = ?').bind(HOLD_NOT_RECEIVED, at, group.id).run();
+    }
     await close('id = ?', [id], 'dismissed', 'dismiss');
   } else if (action === 'remove-listing') {
     if (!report.listing_id) return fail('That report is not about a listing', 400);
@@ -119,6 +143,12 @@ export async function onAdminAction({ request, env }) {
     await env.DB.prepare('INSERT OR IGNORE INTO seller_blocks (user_id, reason, created_at) VALUES (?, ?, ?)').bind(report.seller_id, report.reason, at).run();
     await env.DB.prepare("UPDATE listings SET status = 'removed', updated_at = ? WHERE seller_id = ? AND status != 'removed'").bind(at, report.seller_id).run();
     await close('seller_id = ?', [report.seller_id], 'actioned', 'suspend-seller');
+    // money not yet paid to them is held (a suspension also takes back an earlier "pay"), and each order is listed for a decision
+    const open = (await env.DB.prepare("SELECT id FROM order_groups WHERE seller_id = ? AND status IN ('awaiting_shipment', 'shipped', 'delivered')").bind(report.seller_id).all()).results;
+    for (const g of open) {
+      await env.DB.prepare('UPDATE order_groups SET hold = (hold | ?) & ~?, updated_at = ? WHERE id = ?').bind(HOLD_SUSPENDED, ADMIN_RELEASED, at, g.id).run();
+      await fileOrderReport(env.DB, g.id, 'seller_suspended', 'The seller was suspended before being paid for this order.');
+    }
   }
   return json({ ok: true });
 }

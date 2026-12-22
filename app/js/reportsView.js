@@ -3,7 +3,7 @@
  * Reporting a listing or a seller (a sheet with the reason), and the admin's list of open reports with the actions on each one.
  * Whether the signed-in account is an admin comes from the service (/auth/me); the list is only offered to admins.
  */
-import { escapeHtml } from './dom.js';
+import { escapeHtml, usd } from './dom.js';
 import { getSession } from './session.js';
 import { openSheet } from './sheet.js';
 import { shopApi } from './shopApi.js';
@@ -17,11 +17,24 @@ export const REASONS = [
   ['other', 'Something else'],
 ];
 
-export const ACTION_LABELS = { dismiss: 'Dismiss', 'remove-listing': 'Remove the listing', 'suspend-seller': 'Suspend the seller' };
+export const ACTION_LABELS = { dismiss: 'Dismiss', 'remove-listing': 'Remove the listing', 'suspend-seller': 'Suspend the seller', 'release-payment': 'Pay the seller', 'refund-buyer': 'Refund the buyer' };
+
+// why an order was put in front of an admin (filed by the service, not picked by a person)
+const ORDER_REASONS = [
+  ['not_received', 'Buyer says it has not arrived'],
+  ['tracking_wrong_destination', 'Tracking goes to another address'],
+  ['tracking_too_old', 'Tracking is older than the order'],
+  ['tracking_unverified', 'Tracking could not be checked'],
+  ['seller_suspended', 'Seller suspended'],
+];
 
 /** The actions an admin can take on a report: a listing report can take the listing down; a seller report can't. */
 export function actionsFor(report) {
   const list = report.kind === 'listing' && report.listing && report.listing.status !== 'removed' ? ['remove-listing'] : [];
+  if (report.order && ['awaiting_shipment', 'shipped', 'delivered'].includes(report.order.status)) {
+    if (report.order.status !== 'awaiting_shipment') list.push('release-payment');
+    list.push('refund-buyer');
+  }
   if (!report.sellerSuspended) list.push('suspend-seller');
   list.push('dismiss');
   return list;
@@ -65,8 +78,10 @@ export function openReport({ listing, seller, label }) {
 function reportHtml(r) {
   const what = r.kind === 'listing'
     ? `Listing: ${escapeHtml(r.listing ? r.listing.name : '(gone)')}${r.listing && r.listing.status === 'removed' ? ' (removed)' : ''} by ${escapeHtml(r.seller)}`
-    : `Seller: ${escapeHtml(r.seller)}${r.sellerSuspended ? ' (suspended)' : ''}`;
-  const reason = (REASONS.find(([v]) => v === r.reason) || [r.reason, r.reason])[1];
+    : r.kind === 'order'
+      ? `Order ${escapeHtml(r.order ? `${r.order.groupId} (${usd(r.order.totalCents)}, ${r.order.status.replace('_', ' ')})` : '(gone)')} from ${escapeHtml(r.seller)}`
+      : `Seller: ${escapeHtml(r.seller)}${r.sellerSuspended ? ' (suspended)' : ''}`;
+  const reason = ([...REASONS, ...ORDER_REASONS].find(([v]) => v === r.reason) || [r.reason, r.reason])[1];
   const buttons = r.status === 'open'
     ? actionsFor(r).map((a) => `<button class="btn btn-small ${a === 'dismiss' ? 'btn-secondary' : 'btn-primary'}" type="button" data-act="${a}">${ACTION_LABELS[a]}</button>`).join('')
     : `<span class="setting-hint">${escapeHtml(r.status)}${r.action ? ` · ${escapeHtml(r.action)}` : ''}</span>`;

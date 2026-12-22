@@ -29,3 +29,7 @@ export function newId(prefix) {
   const bytes = crypto.getRandomValues(new Uint8Array(10));
   return prefix + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+// A new seller (paid for orders from fewer than this many different buyers) waits this long after delivery, so a buyer can say
+// it did not arrive; a buyer who says it did arrive ends the wait.
+export const NEW_SELLER_BUYERS = 3;
+export const NEW_SELLER_WAIT_SECONDS = 3 * 24 * 60 * 60;

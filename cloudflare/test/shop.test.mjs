@@ -294,6 +294,9 @@ test('a label is bought through Shippo: tracking appears, the buyer sees it, del
   assert.equal((await hook('hook-secret', 'TRANSIT')).status, 200);
   assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
   assert.equal((await hook('hook-secret', 'DELIVERED')).status, 200);
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'a new seller waits a few days');
+  shop.DB.sql('UPDATE order_groups SET delivered_at = 1');
+  await (await import('../src/orders.js')).runMaintenance(shop.env);
   const row = shop.DB.sql('SELECT * FROM order_groups')[0];
   assert.equal(row.status, 'paid_out');
   assert.equal(row.payout_cents, 2250, 'items minus the 10% fee; the buyer-paid shipping stays with Binder, which bought the label');
@@ -328,6 +331,9 @@ test('without Shippo the seller types the tracking: the shipping money is theirs
   assert.equal((await runMaintenance(timed.env)).autoReleased, 0, 'not yet');
   timed.DB.sql('UPDATE order_groups SET release_at = 1');
   assert.equal((await runMaintenance(timed.env)).autoReleased, 1);
+  assert.equal(timed.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'a new seller waits a few days');
+  timed.DB.sql('UPDATE order_groups SET delivered_at = 1');
+  assert.equal((await runMaintenance(timed.env)).retried, 1);
   assert.equal(timed.DB.sql('SELECT status FROM order_groups')[0].status, 'paid_out');
 });
 

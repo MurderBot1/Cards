@@ -128,7 +128,11 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
         return reply(200, { object_id: `txn_${n}`, status: 'SUCCESS', tracking_number: `9400${n}`, tracking_url_provider: `https://track.example/9400${n}`, label_url: `https://shippo-delivery-east.s3.amazonaws.com/label_${n}.pdf`, rate: json && json.rate });
       }
       const tm = /^\/tracks\/([^/]+)\/([^/]+)$/.exec(u.pathname);
-      if (tm && method === 'GET') return reply(200, { tracking_number: tm[2], carrier: tm[1], tracking_status: { status: state.tracks.get(tm[2]) || 'TRANSIT' } });
+      // state.tracks: number -> a status, or a whole record ({ tracking_status, tracking_history, address_to }) as Shippo gives it
+      if (tm && method === 'GET') {
+        const known = state.tracks.get(tm[2]);
+        return reply(200, { tracking_number: tm[2], carrier: tm[1], ...(known && typeof known === 'object' ? known : { tracking_status: { status: known || 'TRANSIT' } }) });
+      }
     }
     if (u.host === 'api-m.sandbox.paypal.com') {
       const p = u.pathname;
