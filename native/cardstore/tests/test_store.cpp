@@ -700,7 +700,7 @@ int main() {
         cardstore::Store st(tmp.path() / "hostile.json", [n = 0]() mutable { return "h" + std::to_string(++n); });
         const std::string bad_url = "https://x/a\" onerror=\"alert(1)";
         auto id = st.create_collection({{"name", "H"}}).body["id"].get<std::string>();
-        auto added = st.add_card(id, {{"name", "Bolt"}, {"game", "mtg"}, {"set", std::string(99, 'a') + "\u00e9"}, {"image", bad_url}}).body["cards"][0];
+        auto added = st.add_card(id, {{"name", "Bolt"}, {"game", "mtg"}, {"set", std::string(99, 'a') + "\xC3\xA9"  /* e-acute as UTF-8: MSVC would turn \u00e9 into one ANSI byte */}, {"image", bad_url}}).body["cards"][0];
         CHECK_EQ(added["image"], json(""));
         CHECK_EQ(added["set"], json(std::string(99, 'a')));  // cut before the two-byte letter, not through it
         for (const char* url : {"https://evil.example/a.jpg", "https://cards.scryfall.io.evil.example/a", "http://cards.scryfall.io/a"})
