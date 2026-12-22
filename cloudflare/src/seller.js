@@ -8,7 +8,7 @@
 //                                   payout?: { kind: 'stripe' | 'venmo' | 'paypal', ref? } }   (register or update) -> same as GET
 //   POST /api/seller/stripe       -> { url }   Stripe's own pages where the seller gives their ID and bank/debit card
 //   POST /api/seller/delete       -> { ok, stripe: 'deleted' | 'kept' | 'none' }   remove the profile
-import { fail, json, readJson, sessionUser } from './lib.js';
+import { confirmPassword, fail, json, readJson, sessionUser } from './lib.js';
 import { cleanSeller } from './sellerInput.js';
 import { paypalConfig } from './paypal.js';
 import { sellerBlocked } from './reports.js';
@@ -106,8 +106,16 @@ export async function onSellerGet({ request, env }) {
 export async function onSellerSave({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
-  const { seller, error } = cleanSeller(await readJson(request));
+  const body = await readJson(request);
+  const { seller, error } = cleanSeller(body);
   if (error) return fail(error, 400);
+  // moving where the money goes takes the password: a stolen session token alone must not redirect payouts
+  const before = await sellerRow(env.DB, user.id);
+  const redirects = before ? before.payout_kind !== seller.payout.kind || before.payout_ref !== seller.payout.ref : seller.payout.kind !== 'stripe';
+  if (redirects) {
+    const refused = await confirmPassword(env.DB, request, user, body && body.password);
+    if (refused) return refused;
+  }
   const now = Date.now();
   const a = seller.address;
   await env.DB
@@ -128,6 +136,9 @@ export async function onSellerStripe({ request, env }) {
   if (!user) return fail('Not signed in', 401);
   const row = await sellerRow(env.DB, user.id);
   if (!row) return fail('Register as a seller first', 404);
+  // Stripe's pages are where the bank or debit card is entered and changed, so the link to them takes the password too
+  const refused = await confirmPassword(env.DB, request, user, ((await readJson(request)) || {}).password);
+  if (refused) return refused;
   const config = stripeConfig(env);
   if (!config.configured) return fail(`Payments aren't available yet: ${config.problem}`, 503);
   try {
@@ -162,6 +173,8 @@ export async function onSellerStripe({ request, env }) {
 export async function onSellerDelete({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const refused = await confirmPassword(env.DB, request, user, ((await readJson(request)) || {}).password);
+  if (refused) return refused;
   const row = await sellerRow(env.DB, user.id);
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM order_groups WHERE seller_id = ? AND status IN ('pending', 'awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(user.id).first();
   if (open && open.n > 0) return fail('You still have orders to ship or be paid for: finish those first', 409);

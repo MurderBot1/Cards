@@ -16,7 +16,7 @@ async function shop() {
 
 test('a report is checked: what, why, and a short note', () => {
   assert.ok(cleanReport({ kind: 'listing', target: 'lst_1', reason: 'scam' }).report);
-  assert.match(cleanReport({ kind: 'cart', target: 'x', reason: 'scam' }).error, /listing or a seller/);
+  assert.match(cleanReport({ kind: 'cart', target: 'x', reason: 'scam' }).error, /listing, a seller or a review/);
   assert.match(cleanReport({ kind: 'listing', target: '', reason: 'scam' }).error, /what you are reporting/);
   assert.match(cleanReport({ kind: 'listing', target: 'x', reason: 'because' }).error, /reason/);
   assert.equal(cleanReport({ kind: 'seller', target: 'bob', reason: 'other', note: 'x'.repeat(900) }).report.note.length, 500);

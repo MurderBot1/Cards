@@ -53,7 +53,12 @@ export async function paypalCall(env, method, path, body = null, { requestId } =
     throw failure("Couldn't reach PayPal, try again in a moment", 502);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw Object.assign(failure((data && (data.message || (data.details && data.details[0] && data.details[0].description))) || `PayPal answered ${res.status}`, res.status >= 500 ? 502 : 400), { providerStatus: res.status });
+  if (!res.ok) {
+    const said = (data && (data.message || (data.details && data.details[0] && data.details[0].description))) || '';
+    console.error(`PayPal ${method} ${path} answered ${res.status}: ${said}`);   // logged, not shown to the person
+    const shown = res.status >= 500 ? 'PayPal is having trouble, try again in a moment' : "PayPal couldn't complete that";
+    throw Object.assign(failure(shown, res.status >= 500 ? 502 : 400), { providerStatus: res.status, providerMessage: said });
+  }
   return data;
 }
 

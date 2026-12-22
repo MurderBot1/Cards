@@ -1,5 +1,6 @@
 // Shared set-up for the shop tests: a real SQLite database with the Worker's schema, three people with sessions
 // (julie the buyer, bob and carol sellers), and helpers to call the Worker and to stand in for Stripe and Shippo.
+import { hashPassword } from '../../src/lib.js';
 import { forgetSchema } from '../../src/schema.js';
 import worker from '../../src/worker.js';
 import { createD1 } from './d1.mjs';
@@ -10,6 +11,8 @@ export const TOKENS = {
   carol: 'carol-token-carol-token-carol-tok',
 };
 export const IDS = { julie: 1, bob: 2, carol: 3 };
+export const PASSWORD = 'password123';
+const PASSWORD_HASH = hashPassword(PASSWORD);
 
 async function sha256Hex(text) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -29,7 +32,7 @@ export async function createShop(extraEnv = {}) {
   await worker.fetch(new Request('https://binder.example/api/auth/me'), env);
   const farFuture = Math.floor(Date.now() / 1000) + 86400;
   for (const [name, id] of Object.entries(IDS)) {
-    DB.sql('INSERT INTO users (id, username, username_lower, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, name, name, `${name}@example.com`, 'x', 1);
+    DB.sql('INSERT INTO users (id, username, username_lower, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, name, name, `${name}@example.com`, await PASSWORD_HASH, 1);
     DB.sql('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256Hex(TOKENS[name]), id, 1, farFuture);
   }
   const call = async (method, path, body, who = 'julie', headers = {}) => {
@@ -58,7 +61,7 @@ export async function createShop(extraEnv = {}) {
 }
 
 export const LISTING = {
-  game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg',
+  game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg',
   condition: 'Near Mint', foil: false, language: 'English', priceCents: 1250, quantity: 4, note: '',
 };
 

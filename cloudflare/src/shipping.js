@@ -30,7 +30,10 @@ async function shippoCall(env, method, path, body) {
       signal: controller.signal,
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw Object.assign(new Error((data && (data.detail || data.message)) || `Shippo answered ${res.status}`), { status: res.status });
+    if (!res.ok) {
+      console.error(`Shippo ${method} ${path} answered ${res.status}: ${(data && (data.detail || data.message)) || ''}`);   // logged, not shown
+      throw Object.assign(new Error("The label service couldn't do that, try again in a moment"), { status: res.status });
+    }
     return data;
   } finally {
     clearTimeout(timer);
@@ -82,8 +85,8 @@ export async function buyLabel(env, { seller, to, cardCount, metadata }) {
     if (!rate) throw new Error('No shipping rate was available for this address');
     const bought = await shippoCall(env, 'POST', '/transactions', { rate: rate.object_id, label_file_type: 'PDF', async: false, metadata: String(metadata || '').slice(0, 100) });
     if (bought.status !== 'SUCCESS' || !bought.tracking_number) {
-      const reason = Array.isArray(bought.messages) && bought.messages[0] && (bought.messages[0].text || bought.messages[0]);
-      throw new Error(typeof reason === 'string' && reason ? reason : 'The label could not be bought');
+      console.error(`Shippo would not sell a label: ${JSON.stringify(bought.messages || [])}`);
+      throw new Error('The label could not be bought: check both addresses, or enter a tracking number instead');
     }
     return {
       trackingNumber: bought.tracking_number,
@@ -94,7 +97,8 @@ export async function buyLabel(env, { seller, to, cardCount, metadata }) {
       service: `${rate.provider} ${(rate.servicelevel && rate.servicelevel.name) || ''}`.trim(),
     };
   } catch (err) {
-    throw new Error(err && err.message ? err.message : "Couldn't reach the label service, try again in a moment");
+    if (err && (err.name === 'AbortError' || err instanceof TypeError)) throw new Error("Couldn't reach the label service, try again in a moment");
+    throw err;
   }
 }
 

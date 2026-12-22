@@ -127,7 +127,7 @@ test('a payout whose answer is lost blocks refunds until the sweep has settled i
   assert.equal((await shop.refund()).status, 409);
   assert.equal(shop.world.state.refunds.length, 0);
   assert.equal((await shop.call('GET', '/api/shop/sales', undefined, 'bob')).data.sales[0].status, 'delivered');
-  assert.equal((await shop.call('POST', '/api/seller/delete', {}, 'bob')).status, 409);
+  assert.equal((await shop.call('POST', '/api/seller/delete', { password: 'password123' }, 'bob')).status, 409);
   await runMaintenance(shop.env);
   assert.equal(shop.group().status, 'paying', 'too fresh: the first request may still be running');
   shop.DB.sql('UPDATE order_groups SET updated_at = updated_at - 3600');

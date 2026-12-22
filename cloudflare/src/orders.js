@@ -26,9 +26,10 @@ import { fail, json, readJson, sessionUser } from './lib.js';
 import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, newId, nowSeconds } from './money.js';
 import { capturePayPalOrder, createPayPalOrder, paypalConfig, payoutToSeller, refundPayPalCapture } from './paypal.js';
 import { sellerBlocked } from './reports.js';
+import { canBeReviewed } from './reviews.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
 import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking } from './shipping.js';
-import { cleanShipTo, cleanTracking } from './shopInput.js';
+import { cardImage, cleanShipTo, cleanTracking } from './shopInput.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
 const origin = (request) => new URL(request.url).origin;
@@ -330,11 +331,11 @@ function groupOut(row, lines, { forBuyer }) {
     trackingUrl: g.tracking_url, labelUrl: forBuyer ? '' : g.label_url, trackingStatus: g.tracking_status, trackingMode: g.tracking_mode,
     shippedAt: g.shipped_at, deliveredAt: g.delivered_at, hold: isHeld(g.hold), disputed: !!(g.hold & HOLD_NOT_RECEIVED), refundedCents: g.refunded_cents,
     payoutCents: g.status === 'paid_out' ? g.payout_cents : payoutFor(g), paidOutAt: g.paid_out_at,
-    lines: lines.map((l) => ({ name: l.name, set: l.set_code, number: l.number, image: l.image, condition: l.condition, foil: !!l.foil, qty: l.qty, priceCents: l.price_cents })),
+    lines: lines.map((l) => ({ name: l.name, set: l.set_code, number: l.number, image: cardImage(l.image), condition: l.condition, foil: !!l.foil, qty: l.qty, priceCents: l.price_cents })),
     canCancel: forBuyer && g.status === 'awaiting_shipment' && (g.tracking_mode === '' || g.updated_at < nowSeconds() - STALE_CLAIM_SECONDS),
     canConfirm: forBuyer && (g.status === 'shipped' || (g.status === 'delivered' && !!(g.hold & HOLD_NOT_RECEIVED))),
     canDispute: forBuyer && (g.status === 'shipped' || g.status === 'delivered') && !(g.hold & HOLD_NOT_RECEIVED),
-    ...(forBuyer ? { review: g.review ? { rating: g.review.rating, comment: g.review.comment } : null, canReview: !g.review && ['delivered', 'paid_out'].includes(g.status) && !g.refunded_cents } : {}),
+    ...(forBuyer ? { review: g.review ? { rating: g.review.rating, comment: g.review.comment } : null, canReview: !g.review && canBeReviewed(g) } : {}),
   };
 }
 
@@ -602,6 +603,23 @@ async function newSeller(db, sellerId) {
 }
 
 const groupForPayout = (db, groupId) => db.prepare('SELECT g.*, o.charge_ref, o.payment_ref, o.provider, o.flag, o.id AS oid FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?').bind(groupId).first();
+
+/**
+ * The buyer's money went back from outside Binder (the Stripe dashboard) after the seller was paid: takes the transfer back.
+ * { ok } when there is nothing left with the seller, { flag } when it can't be taken back and an admin must look, { retry } when the
+ * outcome isn't known (the same idempotency key as finishRefund, so asking again never reverses twice).
+ */
+export async function reversePayout(env, group) {
+  if (!group.payout_cents) return { ok: true };
+  if (!group.payout_ref.startsWith('tr_')) return { flag: true };
+  try {
+    await stripeCall(env, 'POST', `/v1/transfers/${encodeURIComponent(group.payout_ref)}/reversals`, { amount: group.payout_cents, metadata: { group_id: group.id } }, { idempotencyKey: `binder-reverse-${group.id}` });
+    return { ok: true };
+  } catch (err) {
+    console.error(`reversal of ${group.id} failed: ${err.providerMessage || err.message}`);
+    return definitelyRefused(err) ? { flag: true } : { retry: true };
+  }
+}
 
 /** Pays the seller for a delivered group. Safe to call again: a payment that went through is never repeated. */
 export async function releasePayout(env, groupId) {

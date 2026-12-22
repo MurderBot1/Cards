@@ -234,7 +234,7 @@ test('checkout refuses what cannot be bought, and gives cards back when payment 
   globalThis.fetch = async (url, init) => (String(url).includes('/v1/checkout/sessions') ? { ok: false, status: 400, json: async () => ({ error: { message: 'Stripe said no' } }) } : prior(url, init));
   const failed = await shop.call('POST', '/api/shop/checkout', { address: ADDRESS });
   assert.equal(failed.status, 400);
-  assert.equal(failed.data.error, 'Stripe said no');
+  assert.equal(failed.data.error, "Stripe couldn't complete that");
   assert.equal(shop.DB.sql('SELECT quantity FROM listings WHERE id = ?', shop.bolt.id)[0].quantity, 4);
   assert.equal(shop.DB.sql("SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled'")[0].n, 1);
   const off = await createShop({ STRIPE_SECRET_KEY: '' });
@@ -289,7 +289,11 @@ test('a label is bought through Shippo: tracking appears, the buyer sees it, del
   assert.equal(mine.groups[0].trackingNumber, sale.trackingNumber);
   assert.equal(mine.groups[0].labelUrl, '', "the label is the seller's");
   assert.equal(mine.groups[0].canConfirm, true);
-  const hook = (token, status) => shop.call('POST', `/api/shippo/webhook?token=${token}`, { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status } } }, null);
+  // the body only says which parcel: the status is what Shippo itself answers
+  const hook = (token, status) => {
+    shop.world.state.tracks.set(sale.trackingNumber, status);
+    return shop.call('POST', `/api/shippo/webhook?token=${token}`, { event: 'track_updated', data: { tracking_number: sale.trackingNumber } }, null);
+  };
   assert.equal((await hook('wrong', 'DELIVERED')).status, 403);
   assert.equal((await hook('hook-secret', 'TRANSIT')).status, 200);
   assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
@@ -395,7 +399,11 @@ test('Shippo says the parcel came back: the seller is not paid', async () => {
   const shop = await shopWithListings({ SHIPPO_API_KEY: 'k', SHIPPO_WEBHOOK_TOKEN: 't' });
   const { group } = await paidOrder(shop, 1);
   const sale = (await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).data.sale;
-  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status: 'RETURNED' } } }, null);
+  // a body that claims a delivery Shippo does not report changes nothing
+  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status: 'DELIVERED' } } }, null);
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
+  shop.world.state.tracks.set(sale.trackingNumber, 'RETURNED');
+  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber } }, null);
   assert.equal(shop.DB.sql('SELECT hold FROM order_groups')[0].hold, 1);
   await shop.call('POST', '/api/shop/orders/received', { groupId: group.id });
   assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'on hold, not paid');
@@ -548,11 +556,11 @@ test('saved cards are listed from Stripe (brand and last four only) and can be r
 test('a seller with open orders cannot remove their profile', async () => {
   const shop = await shopWithListings();
   await paidOrder(shop, 1);
-  const refused = await shop.call('POST', '/api/seller/delete', {}, 'bob');
+  const refused = await shop.call('POST', '/api/seller/delete', { password: 'password123' }, 'bob');
   assert.equal(refused.status, 409);
   const group = shop.DB.sql('SELECT id FROM order_groups')[0];
   await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id });
-  assert.equal((await shop.call('POST', '/api/seller/delete', {}, 'bob')).status, 200);
+  assert.equal((await shop.call('POST', '/api/seller/delete', { password: 'password123' }, 'bob')).status, 200);
   assert.equal((await shop.call('GET', '/api/shop/listings?cardId=mtg-abc', undefined, null)).data.listings.length, 0, 'their listings go with the profile');
 });
 

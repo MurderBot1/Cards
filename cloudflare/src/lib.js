@@ -130,6 +130,19 @@ export async function deleteSession(db, token) {
   await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
 }
 
+// Asks for the password again before something a stolen session token must not be able to do (moving payouts, deleting the
+// account). Returns null when it is right, or the response to send. Guesses count against the same limits as signing in.
+export async function confirmPassword(db, request, user, password) {
+  if (typeof password !== 'string' || !password) return json({ error: 'Enter your password to confirm this', needsPassword: true }, 403);
+  const usernameLower = String(user.username).toLowerCase();
+  const ip = clientIp(request);
+  if (!(await takeLoginAttempt(db, usernameLower, ip))) return fail('Too many failed attempts. Try again in a few minutes.', 429, { 'Retry-After': '900' });
+  const row = await db.prepare('SELECT password_hash FROM users WHERE id = ?').bind(user.id).first();
+  if (password.length > 256 || !row || !(await verifyPassword(password, row.password_hash))) return json({ error: 'That password is not right', needsPassword: true }, 403);
+  await clearFailures(db, usernameLower, ip);
+  return null;
+}
+
 // ---- rate limiting ---------------------------------------------------------------------------
 // A sign-in attempt is written down BEFORE the password is checked, in one statement that only writes while the counts are under
 // the limits, so guesses sent at the same time cannot all get through. A right password removes them again. The tight limit is per
