@@ -102,6 +102,69 @@ std::string with_commas(long long n) {
     return out;
 }
 
+// What a stored card may hold (the same rules as app/js/cardFields.js): cards arrive from files and from sync.
+constexpr size_t kMaxImage = 600;
+
+// The picture address if it is an https one on a card picture site, else "".
+std::string safe_image(const json& v) {
+    if (!v.is_string()) return "";
+    const std::string url = v.get<std::string>(), scheme = "https://";
+    if (url.size() > kMaxImage || url.compare(0, scheme.size(), scheme) != 0) return "";
+    for (unsigned char ch : url)
+        if (ch <= ' ' || ch == 127 || ch == '"' || ch == '\'' || ch == '<' || ch == '>' || ch == '`' || ch == '\\') return "";
+    const size_t end = url.find_first_of("/?#", scheme.size());
+    const std::string host = url.substr(scheme.size(), end == std::string::npos ? std::string::npos : end - scheme.size());
+    for (const char* allowed : {"cards.scryfall.io", "errors.scryfall.com", "images.pokemontcg.io", "images.scrydex.com",
+                                "images.ygoprodeck.com"})
+        if (host == allowed) return url;
+    return "";
+}
+
+// At most `max` bytes, never cutting a UTF-8 character in two.
+std::string clipped(const std::string& s, size_t max) {
+    if (s.size() <= max) return s;
+    size_t n = max;
+    while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+    return s.substr(0, n);
+}
+
+// Makes every field the card (or request to add one) has safe; fields it lacks stay absent.
+void clean_fields(json& card) {
+    const std::pair<const char*, size_t> limits[] = {{"name", 300}, {"set", 100}, {"rarity", 100},
+                                                     {"language", 40}, {"number", 40}, {"id", 200}, {"uid", 200}};
+    for (const auto& [key, max] : limits) {
+        auto it = card.find(key);
+        if (it == card.end()) continue;
+        if (it->is_string()) *it = clipped(it->get<std::string>(), max);
+        else if (it->is_number() && std::string(key) != "id" && std::string(key) != "uid") *it = it->dump();
+        else card.erase(it);
+    }
+    if (card.contains("image")) card["image"] = safe_image(card["image"]);
+    if (card.contains("foil") && card["foil"] != json(true)) card.erase("foil");
+}
+
+// Cleans a stored card in place; false when it isn't one (no name, or not one of the games).
+bool clean_stored_card(json& card) {
+    if (!card.is_object()) return false;
+    clean_fields(card);
+    if (!card.contains("name") || card["name"] == json("") || !valid_game(card.value("game", json()))) return false;
+    if (card.contains("condition") && !(card["condition"].is_string() && valid_condition(card["condition"].get<std::string>())))
+        card["condition"] = kDefaultCondition;
+    if (!card.contains("quantity") || !card["quantity"].is_number()) card["quantity"] = 1;
+    if (card.contains("owned") && whole_copies(card["owned"]) <= 0) card.erase("owned");
+    if (card.contains("commander") && card["commander"] != json(true)) card.erase("commander");
+    if (card.contains("board") && card["board"] != json("side") && card["board"] != json("maybe")) card.erase("board");
+    if (card.contains("updated") && !card["updated"].is_number()) card.erase("updated");
+    return true;
+}
+
+json clean_cards(const json& cards) {
+    json out = json::array();
+    for (json card : cards)
+        if (clean_stored_card(card)) out.push_back(std::move(card));
+    return out;
+}
+
 json default_settings() {
     return {{"theme", "dark"}, {"fontSize", "medium"}, {"requestRate", "medium"}, {"minImageQuality", "medium"}, {"detectionMode", "card"}};
 }
@@ -165,6 +228,9 @@ json Store::load_locked() {
         throw std::runtime_error("db.json is not valid JSON: " + db_path_.string());
     if (!db.contains("collections") || !db["collections"].is_array()) db["collections"] = json::array();
     if (!db.contains("settings") || !db["settings"].is_object()) db["settings"] = default_settings();
+    // (also for what was saved before the fields were checked)
+    for (auto& c : db["collections"])
+        if (c.is_object() && c.contains("cards") && c["cards"].is_array()) c["cards"] = clean_cards(c["cards"]);
     return db;
 }
 
@@ -316,8 +382,10 @@ bool is_foil(const json& v) {
 
 // Adds one card (or `quantity` copies) to `collection`, stacking onto a matching row. Returns an error to send back,
 // or nothing when it was added. Doesn't load or save: add_card and add_cards do that around it.
-static std::optional<Result> add_one(json& collection, const json& body, long long now,
+static std::optional<Result> add_one(json& collection, const json& request, long long now,
                                      const std::function<std::string()>& make_id, bool check_limits = true) {
+    json body = request.is_object() ? request : json::object();
+    clean_fields(body);
     json name = field(body, "name");
     json game = field(body, "game");
     if (!truthy(name)) return error(400, "card name is required");
@@ -688,7 +756,7 @@ Result Store::sync_apply(const json& body) {
         if (!doc.contains("cards") || !doc["cards"].is_array() || !doc.contains("name") || !doc["name"].is_string())
             continue;
 
-        json merged = {{"id", id}, {"name", doc["name"]}, {"cards", doc["cards"]}, {"updated", stamp_of(doc)}};
+        json merged = {{"id", id}, {"name", doc["name"]}, {"cards", clean_cards(doc["cards"])}, {"updated", stamp_of(doc)}};
         if (doc.contains("tomb") && doc["tomb"].is_object()) merged["tomb"] = doc["tomb"];
         if (doc.contains("kind") && is_special_kind(doc["kind"])) merged["kind"] = doc["kind"];
         if (merged.value("kind", "") == "deck" && doc.contains("game") && doc.contains("format") &&

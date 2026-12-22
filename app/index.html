@@ -2,6 +2,9 @@
 <html lang="en" data-theme="dark" data-font-size="medium">
 <head>
 <meta charset="UTF-8">
+<!-- Only the app's own scripts run (no inline handlers), and only the card sites' pictures load. A change to the one inline
+     script below needs its new hash here; a new outside service needs adding (app/test/csp.test.mjs checks both). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+2wH23tiqCwgLlDejkf+CcuW9lqY17r5/iNxXfYRAOg='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://cards.scryfall.io https://errors.scryfall.com https://svgs.scryfall.io https://images.pokemontcg.io https://images.scrydex.com https://images.ygoprodeck.com; media-src 'self' blob:; connect-src 'self' https://binder.trentcridland.workers.dev https://api.scryfall.com https://api.pokemontcg.io https://db.ygoprodeck.com https://api.frankfurter.dev https://open.er-api.com https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>if (/^https?:$/.test(location.protocol)) document.write('<base href="/">');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Binder &mdash; Card Tracker</title>

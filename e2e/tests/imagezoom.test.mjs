@@ -6,11 +6,12 @@ let app;
 before(async () => { app = await startApp(); });
 after(async () => { await app.stop(); });
 
-// a 1x1 picture, so no network is needed
-const PIC = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+// a 1x1 picture, answered here so no network is needed (stored cards only keep pictures from the card sites)
+const PIC = 'https://cards.scryfall.io/pretty.gif';
+const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
 
 test('tapping the picture in a card sheet shows it large; Escape puts it away without closing the sheet', async () => {
-  const page = await openPage(app, { signedIn: false });
+  const page = await openPage(app, { signedIn: false, routes: { [PIC]: (r) => r.fulfill({ contentType: 'image/gif', body: GIF }) } });
   await page.evaluate(async (pic) => {
     const { api } = await import('/js/api.js');
     const c = await api.createCollection('Art', 'collection');

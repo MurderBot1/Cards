@@ -260,14 +260,14 @@ test('moving copies of a card to another list (same rules and messages as the na
   const b = create('B');
   const deck = create('Deck', 'deck');
   const list = (id) => store.handle('GET', `/collections/${id}`).body;
-  const bolt = store.handle('POST', `/collections/${a}/cards`, { name: 'Bolt', game: 'mtg', set: 'M11', rarity: 'Common', image: 'http://x/b.jpg', id: 'mtg-bolt', condition: 'Lightly Played', foil: true, language: 'Japanese', number: '146', quantity: 5 }).body.cards[0].id;
+  const bolt = store.handle('POST', `/collections/${a}/cards`, { name: 'Bolt', game: 'mtg', set: 'M11', rarity: 'Common', image: 'https://cards.scryfall.io/b.jpg', id: 'mtg-bolt', condition: 'Lightly Played', foil: true, language: 'Japanese', number: '146', quantity: 5 }).body.cards[0].id;
   const move = (from, id, body) => store.handle('POST', `/collections/${from}/cards/${id}/move`, body);
 
   const some = move(a, bolt, { to: b, quantity: 2 });
   assert.equal(some.status, 200);
   assert.deepEqual([some.body.source.cards[0].quantity, some.body.target.cards[0].quantity], [3, 2]);
   const moved = some.body.target.cards[0];
-  assert.deepEqual({ ...moved, id: '', updated: 0 }, { id: '', name: 'Bolt', game: 'mtg', set: 'M11', rarity: 'Common', image: 'http://x/b.jpg', condition: 'Lightly Played', quantity: 2, updated: 0, uid: 'mtg-bolt', foil: true, language: 'Japanese', number: '146' }, 'arrives with everything the card has');
+  assert.deepEqual({ ...moved, id: '', updated: 0 }, { id: '', name: 'Bolt', game: 'mtg', set: 'M11', rarity: 'Common', image: 'https://cards.scryfall.io/b.jpg', condition: 'Lightly Played', quantity: 2, updated: 0, uid: 'mtg-bolt', foil: true, language: 'Japanese', number: '146' }, 'arrives with everything the card has');
   assert.notEqual(moved.id, bolt, 'a row of its own');
   assert.equal(move(a, bolt, { to: b, quantity: 1 }).status, 200);
   assert.deepEqual([list(b).cards.length, list(b).cards[0].quantity], [1, 3], 'stacks onto the same card');

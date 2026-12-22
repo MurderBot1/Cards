@@ -9,6 +9,7 @@
  */
 import { limitsOf, tooManyCardsMessage, tooManyCopiesMessage, tooManyListsMessage } from './listKinds.js';
 import { ownedOf } from './deckOwnership.js';
+import { cleanFields, cleanStoredCard } from './cardFields.js';
 import { deckFormatProblem, isDeckFormat } from './deckFormats.js';
 
 const DB_KEY = 'binder_web_db_v1';
@@ -92,6 +93,8 @@ export class WebStore {
     try { db = JSON.parse(this.storage.getItem(DB_KEY) || 'null'); } catch (e) { db = null; }
     if (!isObject(db)) db = emptyDb();
     if (!Array.isArray(db.collections)) db.collections = [];
+    // (also for what was saved before the fields were checked)
+    for (const c of db.collections) if (isObject(c) && Array.isArray(c.cards)) c.cards = c.cards.map(cleanStoredCard).filter(Boolean);
     if (!isObject(db.settings)) db.settings = defaultSettings();
     return db;
   }
@@ -188,7 +191,7 @@ export class WebStore {
   // Adds one card (or `quantity` copies) to `collection`, stacking onto a matching row. Returns an error response, or
   // null when it was added. Doesn't load or save.
   addOne(collection, body, now, probe = false) {
-    body = isObject(body) ? body : {};
+    body = isObject(body) ? cleanFields(body) : {};
     const { name, game } = body;
     if (!truthy(name)) return error(400, 'card name is required');
     if (typeof game !== 'string' || !GAMES.includes(game)) return error(400, `game must be one of ${GAMES_REPR}`);
