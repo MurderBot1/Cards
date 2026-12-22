@@ -3,6 +3,7 @@
 #include <thread>
 
 #include "cardscan/model_source.hpp"
+#include "sha256.hpp"
 
 namespace fs = std::filesystem;
 
@@ -82,6 +83,30 @@ bool ModelDownloads::start_corner_model() {
         if (result.ok && installed) installed();
     }).detach();
     return true;
+}
+
+void ModelDownloads::update_corner_model(std::string release_url) {
+    if (!make_transport_) return;
+    std::thread([data_dir = data_dir_, make = make_transport_, installed = installed_, log = log_, base = base_url_, verify = verify_,
+                 release_url = std::move(release_url)] {
+        auto say = [&](const std::string& m) {
+            if (log) log("[corner model] " + m);
+        };
+        try {  // (anything thrown out of a thread ends the process)
+            carddownload::Options options;
+            options.base_url = base;
+            options.verify = verify;
+            options.release_url = release_url;
+            options.catalog_files = {cardscan::kCornerModelFile};
+            options.version_file = "corner-model-version.txt";
+            options.what = "corner model";
+            options.sha256 = sha256_file_hex;
+            auto transport = make();
+            if (carddownload::refresh_catalog(*transport, data_dir, options, say).updated && installed) installed();
+        } catch (const std::exception& e) {
+            say(std::string("update check failed: ") + e.what());
+        }
+    }).detach();
 }
 
 }  // namespace binder

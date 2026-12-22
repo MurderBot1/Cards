@@ -180,6 +180,20 @@ int main() {
         net.pages["http://x/Assets/b.bin"] = std::string(99, 'z');
         CHECK(carddownload::refresh_catalog(net, d, o).updated);
         CHECK_EQ(fs::file_size(d / "b.bin"), 99ull);
+
+        // no record, same size, but the release's digest differs: a new upload all the same
+        fs::remove(d / "catalog-version.txt");
+        net.pages["http://x/release"] = nlohmann::json{{"assets", {{{"name", "m.bin"}, {"id", 3}, {"size", 3}, {"digest", "sha256:new"}}}}}.dump();
+        net.pages["http://x/Assets/m.bin"] = "NEW";
+        std::ofstream(d / "m.bin", std::ios::binary) << "OLD";
+        auto one = o;
+        one.catalog_files = {"m.bin"};
+        one.version_file = "m-version.txt";
+        one.sha256 = [](const fs::path& f) { return slurp(f) == "NEW" ? std::string("new") : std::string("old"); };
+        CHECK(carddownload::refresh_catalog(net, d, one).updated);
+        CHECK_EQ(slurp(d / "m.bin"), std::string("NEW"));
+        CHECK(fs::exists(d / "m-version.txt") && !fs::exists(d / "catalog-version.txt"));
+        CHECK(!carddownload::refresh_catalog(net, d, one).updated);
     }
 
     return cardtest::finish("carddownload");

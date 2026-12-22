@@ -181,25 +181,26 @@ LoadedDetector* PipelineEngine::detector() {
     return detector_ && detector_->detector ? &*detector_ : nullptr;
 }
 
-LoadedCornerDetector* PipelineEngine::corner_detector() {
+std::shared_ptr<LoadedCornerDetector> PipelineEngine::corner_detector() {
     std::lock_guard<std::mutex> lock(mu_);
     if (!corner_tried_) {
         corner_tried_ = true;
         try {
-            corner_ = models_->load_corner_detector();
+            if (auto loaded = models_->load_corner_detector()) corner_ = std::make_shared<LoadedCornerDetector>(std::move(*loaded));
             if (!corner_) log_("corner model (" + std::string(kCornerModelFile) + ") not downloaded or not supported by this build, using card detection");
         } catch (const std::exception& e) {
             log_(std::string("could not load the corner model (") + e.what() + "); using card detection");
         }
     }
-    return corner_ && corner_->detector ? &*corner_ : nullptr;
+    return corner_ && corner_->detector ? corner_ : nullptr;
 }
 
 void PipelineEngine::set_detection_mode(const std::string& mode) { corner_mode_ = (mode == "corner"); }
 
 void PipelineEngine::reload_detection_model() {
     std::lock_guard<std::mutex> lock(mu_);
-    if (!corner_) corner_tried_ = false;
+    corner_.reset();  // the file may have been replaced: load it again on next use
+    corner_tried_ = false;
 }
 
 Ocr* PipelineEngine::ocr() {
@@ -485,7 +486,7 @@ static PipelineEngine::DetectResult detect_and_classify(LoadedDetector* det, con
 
 PipelineEngine::DetectResult PipelineEngine::detect_frame(const Image& frame) {
     if (corner_mode_) {
-        if (LoadedCornerDetector* cd = corner_detector()) {
+        if (auto cd = corner_detector()) {
             Stage stage("corners");
             auto found = cd->detector->detect(frame);
             const CornerDetection* best = nullptr;

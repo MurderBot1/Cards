@@ -28,6 +28,13 @@ struct Options {
     // pair that is replaced together when a newer one is published.
     std::string release_url = "https://api.github.com/repos/MurderBot1/Cards/releases/tags/Assets";
     std::vector<std::string> catalog_files = {"cards.sqlite3", "card-vectors.cvi"};
+    // Also for refresh_catalog(), which the corner model is updated with too: where the version of the copy on disk is
+    // kept, and what to call these files in messages.
+    std::string version_file = "catalog-version.txt";
+    std::string what = "card catalog";
+    // The SHA-256 (hex) of a file. When set, a copy with no version record is compared with the release's digest of
+    // the upload, which catches a new file of the same size (a retrained model).
+    std::function<std::string(const std::filesystem::path& file)> sha256;
     // Called once the new catalog files are fully downloaded, just before they replace the old ones, so the caller
     // can let go of the old files (Windows cannot replace a file that is open).
     std::function<void()> before_replace;

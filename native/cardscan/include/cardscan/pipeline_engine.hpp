@@ -83,7 +83,7 @@ private:
 
     // Lazily-loaded models, each attempted once (null if unavailable or the load failed).
     LoadedDetector* detector();
-    LoadedCornerDetector* corner_detector();
+    std::shared_ptr<LoadedCornerDetector> corner_detector();  // shared: an update may drop the engine's copy mid-scan
     Ocr* ocr();
     Embedder* embedder();
     // Shared, because reload_data() drops the engine's copy while scans may still be searching it: a request keeps what
@@ -112,7 +112,7 @@ private:
     bool detector_tried_ = false, corner_tried_ = false, ocr_tried_ = false, embedder_tried_ = false, index_tried_ = false;
     std::atomic<bool> corner_mode_{false};  // set_detection_mode("corner")
     std::optional<LoadedDetector> detector_;
-    std::optional<LoadedCornerDetector> corner_;
+    std::shared_ptr<LoadedCornerDetector> corner_;
     std::unique_ptr<Ocr> ocr_;
     std::unique_ptr<Embedder> embedder_;
     std::shared_ptr<VectorIndex> index_;

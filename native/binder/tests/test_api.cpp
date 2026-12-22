@@ -464,6 +464,25 @@ int main() {
         CHECK_EQ(attempts, 2);
         for (int i = 0; i < 200 && parse(cli.Get("/api/detection"))["corner_model"]["state"] != json("error"); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        // a newer upload on the release replaces the model that is there, and the engine is told to load it
+        const fs::path updating_dir = tmp.path() / "updating";
+        fs::create_directories(updating_dir);
+        std::ofstream(updating_dir / "corner_detector.onnx", std::ios::binary) << "OLD";
+        std::string asked3;
+        std::atomic<int> reloads{0};
+        binder::ModelDownloads updating(
+            updating_dir,
+            [&asked3] {
+                // one body for both requests: it parses as the release listing, and is then the "model" itself
+                return std::make_unique<RecordingTransport>(asked3, R"({"assets":[{"name":"corner_detector.onnx","id":2,"size":99}]})");
+            },
+            [&reloads] { ++reloads; }, {}, "https://example.test/assets/");
+        updating.update_corner_model("https://example.test/release");
+        for (int i = 0; i < 200 && reloads == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        CHECK_EQ(reloads.load(), 1);
+        CHECK_EQ(asked3, std::string("https://example.test/assets/corner_detector.onnx"));
+        CHECK(fs::file_size(updating_dir / "corner_detector.onnx") > 3);
+
         ctx.models = nullptr;
         cli.Put("/api/settings", "{\"detectionMode\":\"card\"}", kJson);
     }
