@@ -1,10 +1,14 @@
 #include "cardhttp/server.hpp"
 
+#include "cardhttp/guard.hpp"
+#include "cardhttp/paths.hpp"
+
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <thread>
 #include <fstream>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <vector>
@@ -121,6 +125,19 @@ Request convert(const httplib::Request& h, const std::vector<std::string>& names
 
 struct Server::Impl {
     httplib::Server svr;
+    std::optional<Guard> guard;
+
+    // false (with `res` filled in) when the guard answers the request itself. Called from the handlers rather than
+    // httplib's pre-routing hook, which runs before the body is read and would leave it to be parsed as another request.
+    bool admit(const httplib::Request& h, httplib::Response& res) const {
+        if (!guard) return true;
+        auto refusal = guard->check(convert(h, {}), h.local_port);
+        if (!refusal) return true;
+        res.status = refusal->status;
+        for (const auto& [name, value] : refusal->headers) res.set_header(name, value);
+        res.set_content(refusal->body, refusal->content_type);
+        return false;
+    }
     std::function<void(const AccessLogEntry&)> access_cb;
     // httplib only releases its listening socket when a listen loop that was running ends: a server that was
     // bound (bind/bind_any_port) but never listened on would keep the port until the process exits.
@@ -190,7 +207,9 @@ Server::~Server() {
 void Server::route(const std::string& method, const std::string& pattern, Handler handler) {
     std::vector<std::string> names;
     std::string re = compile_pattern(pattern, names);
-    auto wrapped = [handler = std::move(handler), names](const httplib::Request& hreq, httplib::Response& hres) {
+    Impl* impl = impl_.get();
+    auto wrapped = [impl, handler = std::move(handler), names](const httplib::Request& hreq, httplib::Response& hres) {
+        if (!impl->admit(hreq, hres)) return;
         Response r = handler(convert(hreq, names));
         hres.status = r.status;
         for (const auto& [name, value] : r.headers) hres.set_header(name, value);
@@ -206,7 +225,9 @@ void Server::route(const std::string& method, const std::string& pattern, Handle
 }
 
 void Server::serve_file(const std::string& url_path, const fs::path& file) {
-    impl_->svr.Get("^" + regex_escape(url_path) + "$", [file](const httplib::Request&, httplib::Response& res) {
+    Impl* impl = impl_.get();
+    impl_->svr.Get("^" + regex_escape(url_path) + "$", [impl, file](const httplib::Request& req, httplib::Response& res) {
+        if (!impl->admit(req, res)) return;
         std::string data;
         if (!read_file(file, data)) {
             res.status = 404;
@@ -220,8 +241,14 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
     std::error_code ec;
     fs::path root = fs::weakly_canonical(dir, ec);
     if (ec) root = dir;
-    impl_->svr.Get("^" + regex_escape(url_prefix) + "/(.+)$", [root](const httplib::Request& req, httplib::Response& res) {
+    Impl* impl = impl_.get();
+    impl_->svr.Get("^" + regex_escape(url_prefix) + "/(.+)$", [impl, root](const httplib::Request& req, httplib::Response& res) {
+        if (!impl->admit(req, res)) return;
         std::string rel = req.matches[1];
+        if (!is_safe_relative_path(rel)) {  // before any filesystem call: see is_safe_relative_path
+            res.status = 404;
+            return;
+        }
         std::error_code e;
         fs::path target = fs::weakly_canonical(root / fs::path(rel), e);
         // Reject anything that resolves outside the served directory (../, absolute paths, symlink escapes).
@@ -238,6 +265,8 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
         res.set_content(data, mime_for(target));
     });
 }
+
+void Server::set_guard(const Guard& guard) { impl_->guard = guard; }
 
 void Server::on_access(std::function<void(const AccessLogEntry&)> callback) { impl_->access_cb = std::move(callback); }
 

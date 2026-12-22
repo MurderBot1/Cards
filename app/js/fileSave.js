@@ -36,7 +36,7 @@ export async function saveTextFile(name, text, mime = 'text/csv') {
       return { ok: true, where: 'the share sheet' };
     }
     if (!IS_WEB) {
-      const res = await fetch('/api/save-file', { method: 'POST', body: JSON.stringify({ name, content: text }) });
+      const res = await fetch('/api/save-file', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, content: text }) });
       const data = await res.json().catch(() => ({}));
       if (res.ok) return { ok: true, where: data.path || 'your Downloads folder' };
       if (res.status !== 501 && res.status !== 404) return { ok: false, error: data.error || "Couldn't save the file" };

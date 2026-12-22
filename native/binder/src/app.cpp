@@ -48,6 +48,9 @@ struct App::Impl {
           api_log(options.paths.log_dir / "api.log"),
           ctx{store, *engine, options.auth, options.paths.frontend_dir, setup.get()} {
         ctx.save_dir = options.paths.downloads_dir;
+        ctx.api_token = options.api_token;
+        ctx.lan = options.lan;
+        ctx.allowed_hosts = options.allowed_hosts;
     }
 
     static void say(const AppOptions& o, const std::string& message) {
@@ -125,6 +128,7 @@ App::~App() = default;
 
 bool App::bind(const std::string& host, int port) { return impl_->server.bind(host, port); }
 int App::bind_any_port(const std::string& host) { return impl_->server.bind_any_port(host); }
+std::string App::sign_in_url(const std::string& base) const { return base + "/?token=" + impl_->ctx.api_token; }
 bool App::serve() { return impl_->server.listen_after_bind(); }
 void App::stop() { impl_->server.stop(); }
 bool App::is_running() const { return impl_->server.is_running(); }

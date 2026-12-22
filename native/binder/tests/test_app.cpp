@@ -61,6 +61,12 @@ int main() {
         for (int i = 0; i < 200 && !app.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         CHECK(app.is_running());
         httplib::Client cli("127.0.0.1", port);
+        CHECK_EQ(cli.Get("/api/collections")->status, 401);  // not without this launch's token
+        const std::string sign_in = app.sign_in_url("");
+        auto signed_in = cli.Get(sign_in);
+        CHECK(signed_in && signed_in->status == 303);
+        const std::string set = signed_in ? signed_in->get_header_value("Set-Cookie") : "";
+        cli.set_default_headers({{"Cookie", set.substr(0, set.find(';'))}});
 
         // the frontend and the API are both served
         auto page = cli.Get("/");
@@ -104,12 +110,14 @@ int main() {
     {
         binder::AppOptions options;
         options.paths = make_paths(user_data);
+        options.api_token = "a-token-chosen-by-hand";
         binder::App again(std::move(options));
+        CHECK_EQ(again.sign_in_url("http://h"), std::string("http://h/?token=a-token-chosen-by-hand"));
         int port = again.bind_any_port("127.0.0.1");
         std::thread serving([&] { again.serve(); });
         for (int i = 0; i < 200 && !again.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         httplib::Client cli("127.0.0.1", port);
-        auto listed = cli.Get("/api/collections");
+        auto listed = cli.Get("/api/collections", {{"Authorization", "Bearer a-token-chosen-by-hand"}});
         CHECK(listed && json::parse(listed->body).size() == 1);
         again.stop();
         serving.join();

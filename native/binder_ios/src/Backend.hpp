@@ -9,6 +9,10 @@ namespace binder_ios {
 // `download_now` false holds the first-launch catalog download back until start_download().
 int start_backend(bool download_now);
 
+// The address to load once start_backend has returned a port. It carries this launch's token, which the server answers
+// with a cookie; without it every API call is refused. Don't log it.
+std::string backend_url();
+
 // Starts the catalog download that start_backend(false) held back.
 void start_download();
 

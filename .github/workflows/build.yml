@@ -706,6 +706,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # The API only answers callers holding the launch's token; this pins it so the checks below can send it.
+      BINDER_TOKEN: ci-smoke-test-token-not-a-secret
     steps:
       - name: Work out which release this run published
         shell: bash
@@ -736,8 +738,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dl/Binder-linux-amd64.deb
           binder --headless --no-download --port 5055 > run.log 2>&1 &
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5055/api/setup && break; sleep 1; done
-          curl -fs http://127.0.0.1:5055/api/setup
+          for i in $(seq 1 30); do curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup && break; sleep 1; done
+          curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5055/api/setup)" = 401   # no token, no API
           curl -fs http://127.0.0.1:5055/ | grep -qi "<html"
           pidof binder
           cat run.log
@@ -758,7 +761,7 @@ jobs:
           $ok = $false
           for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
             Start-Sleep -Seconds 1
-            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5055/api/setup).StatusCode -eq 200 } catch {}
+            try { $ok = (Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $env:BINDER_TOKEN" } http://127.0.0.1:5055/api/setup).StatusCode -eq 200 } catch {}
           }
           Get-Content run.log, err.log -ErrorAction SilentlyContinue
           if (-not $ok) { throw 'the app did not answer' }
@@ -774,8 +777,9 @@ jobs:
           # the build is unsigned: drop the download quarantine flag the way a user would approve it
           xattr -cr /tmp/Binder.app
           /tmp/Binder.app/Contents/MacOS/binder --headless --no-download --port 5055 > run.log 2>&1 &
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5055/api/setup && break; sleep 1; done
-          curl -fs http://127.0.0.1:5055/api/setup
+          for i in $(seq 1 30); do curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup && break; sleep 1; done
+          curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5055/api/setup)" = 401   # no token, no API
           curl -fs http://127.0.0.1:5055/ | grep -qi "<html"
           cat run.log
 

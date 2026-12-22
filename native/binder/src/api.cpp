@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "cardhttp/guard.hpp"
+
 namespace binder {
 
 using cardhttp::Request;
@@ -52,6 +54,15 @@ void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     auto& store = ctx.store;
     auto& engine = ctx.engine;
     engine.set_detection_mode(store.detection_mode());  // how the scanner finds cards, as last chosen in Settings
+
+    if (ctx.api_token.empty()) ctx.api_token = cardhttp::random_token();
+    cardhttp::Guard guard;
+    guard.token = ctx.api_token;
+    guard.lan = ctx.lan;
+    guard.extra_hosts = ctx.allowed_hosts;
+    guard.multipart_paths = {"/api/detect", "/api/scan"};
+    guard.local_only = {"/api/open-url", "/api/save-file", "/api/update/"};
+    server.set_guard(guard);
 
     // ---- auth: bridge to the LoginServer ---------------------------------
     auto auth_route = [&ctx](const char* command, int ok_status, int rejected_status) {

@@ -5,6 +5,8 @@
 
 #include <httplib.h>
 
+#include "cardhttp/guard.hpp"
+#include "cardhttp/paths.hpp"
 #include "cardhttp/server.hpp"
 #include "cardtest.hpp"
 
@@ -133,6 +135,63 @@ int main() {
             CHECK(e->status != 200);
             CHECK(e->body.find("top secret") == std::string::npos);
         }
+    }
+
+    // Paths that mean something to the filesystem are refused before it is asked: on Windows a UNC path would be
+    // contacted (with the user's credentials) just by being resolved.
+    for (const char* rel : {"a.css", "sub/a.css", "a..b.css", ".hidden", "with space.js"})
+        CHECK(cardhttp::is_safe_relative_path(rel));
+    for (const std::string& rel : {std::string(R"(\\attacker\share\x)"), std::string("//attacker/share/x"), std::string("/etc/passwd"),
+                                   std::string("C:/Windows/win.ini"), std::string("C:x"), std::string(R"(sub\..\..\secret.txt)"),
+                                   std::string(".."), std::string("sub/../a.css"), std::string("a.css/.."), std::string("a\0b", 3),
+                                   std::string()})
+        CHECK(!cardhttp::is_safe_relative_path(rel));
+    for (const char* evil : {"/css/%5C%5Cattacker%5Cshare%5Cx", "/css/%2F%2Fattacker%2Fshare%2Fx", "/js/C%3A%5CWindows%5Cwin.ini",
+                             "/css/%5C..%5C..%5Csecret.txt", "/css/a.css%00"}) {
+        auto e = cli.Get(evil);
+        CHECK(e && e->status == 404);
+    }
+
+    // ---- the guard (who may call): the parts a loopback connection can't show
+    {
+        cardhttp::Guard guard;
+        guard.token = "secret-token-0123456789";
+        guard.lan = true;
+        guard.extra_hosts = {"Binder.Example.Net"};
+        guard.multipart_paths = {"/api/scan"};
+        guard.local_only = {"/api/open-url", "/api/update/"};
+        auto call = [&](const std::string& path, const std::string& remote, const std::string& host, const std::string& method = "GET") {
+            Request q;
+            q.method = method;
+            q.path = path;
+            q.remote_addr = remote;
+            q.headers = {{"host", host}, {"authorization", "Bearer " + guard.token}, {"content-type", "application/json; charset=utf-8"}};
+            auto refusal = guard.check(q, 5000);
+            return refusal ? refusal->status : 200;
+        };
+        for (const char* host : {"192.168.1.20:5000", "127.0.0.1:5000", "localhost:8080", "[fe80::1]:5000", "mypc:5000", "mypc.local:5000",
+                                 "binder.example.net"})
+            CHECK_EQ(call("/api/hello", "192.168.1.9", host), 200);
+        for (const char* host : {"attacker.example:5000", "127.0.0.1.attacker.example:5000", "", "a:b:c", "[::1"})
+            CHECK_EQ(call("/api/hello", "192.168.1.9", host), 403);
+        // acting on the computer Binder runs on: only from that computer
+        for (const char* path : {"/api/open-url", "/api/update/install"}) {
+            CHECK_EQ(call(path, "192.168.1.9", "192.168.1.20:5000", "POST"), 501);
+            CHECK_EQ(call(path, "127.0.0.1", "127.0.0.1:5000", "POST"), 200);
+        }
+        CHECK_EQ(call("/api/scan", "127.0.0.1", "127.0.0.1:5000", "POST"), 415);  // takes multipart only
+
+        guard.lan = false;
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "127.0.0.1:5000"), 200);
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "LocalHost:5000"), 200);
+        for (const char* host : {"127.0.0.1:5001", "127.0.0.1", "192.168.1.20:5000", "mypc:5000", "attacker.example:5000"})
+            CHECK_EQ(call("/api/hello", "127.0.0.1", host), 403);
+
+        guard.token.clear();  // no token configured lets nobody in
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "127.0.0.1:5000"), 401);
+
+        const std::string a = cardhttp::random_token(), b = cardhttp::random_token();
+        CHECK(a.size() == 64 && a != b && a.find_first_not_of("0123456789abcdef") == std::string::npos);
     }
 
     // ---- access log: method, path, query, status, caller, duration
