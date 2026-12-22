@@ -537,7 +537,8 @@ Things to keep in mind:
 - The card catalog and scanner models on the `Assets` release have a signed list of their own
   (`assets-manifest.txt`, same key). Apps with the public key install a download only if the list names it. The
   workflows keep it up to date (`scripts/assets-release.sh`), but **you must sign what is there once, after step 3 and
-  before cutting the first release with the key** (the release job checks this and fails otherwise). In an empty folder,
+  before merging the public key in step 4** (until then the daily catalog update and new builds refuse the files, and the
+  release job fails). In an empty folder,
   with `gh` logged in and the key file at hand:
 
   ```sh
