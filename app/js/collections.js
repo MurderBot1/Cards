@@ -106,7 +106,6 @@ let detailCard = null; // card currently shown in the lightbox
 const els = {
   grid: document.getElementById('collection-grid'),
   detailEmptyTitle: document.getElementById('collection-detail-empty-title'),
-  detailEmptyText: document.getElementById('collection-detail-empty-text'),
   newTitle: document.getElementById('new-collection-title'),
   newHint: document.getElementById('new-collection-hint'),
   listSubview: document.getElementById('subview-collection-list'),
@@ -404,7 +403,9 @@ let shopStock = {};            // catalog id -> { fromCents, count }
 const stockAsked = new Set();  // catalog ids the shop was already asked about
 function stockBadge(card) {
   const text = card.uid ? stockText(shopStock[card.uid], formatPrice) : '';
-  return text ? `<span class="stock-badge" title="Sold by a Binder seller">${escapeHtml(text)}</span>` : '';
+  if (!text) return '';
+  // a shop tag and the price; "In shop" stays for screen readers
+  return `<span class="stock-badge" title="Sold by a Binder seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/></svg><span class="sr-only">In shop </span>${escapeHtml(text.replace(/^In shop /, ''))}</span>`;
 }
 async function refreshStock() {
   if (!activeCollection || kindOf(activeCollection) !== 'wishlist') return;
@@ -542,7 +543,8 @@ function openNewCollectionModal() {
   els.newTitle.textContent = `New ${words.singular}`;
   els.newName.placeholder = words.placeholder;
   els.newHint.textContent = words.hint;
-  els.newHint.classList.remove('hidden');
+  els.newHint.classList.toggle('hidden', !words.hint);
+  document.getElementById('new-collection-games').classList.toggle('hidden', activeKind !== 'collection');
   els.newNameBlock.classList.remove('hidden');
   els.newCreateBtn.textContent = `Create ${words.singular}`;
   els.newName.value = '';
@@ -775,7 +777,8 @@ export async function openCollection(id) {
   els.fab.classList.remove('hidden');
   const words = kindWords(kindOf(activeCollection));
   els.detailEmptyTitle.textContent = words.listEmpty;
-  els.detailEmptyText.textContent = words.listEmptyText;
+  showEmptyActions(kindOf(activeCollection));
+  tipDeck = '';
   els.detailSearch.value = '';
   resetFilters();
   cardFilter.sort = loadListSorts(SORTS.map((x) => x.value))[activeCollection.id] || '';   // the order this list was left in
@@ -830,6 +833,7 @@ function renderCardList(filter) {
   document.getElementById('collection-rarities').textContent = rarityText;
   document.getElementById('collection-rarities').classList.toggle('hidden', !rarityText);
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  updateTickTip(isDeckList, total);
   showListNote();
   document.getElementById('own-all-btn').classList.toggle('hidden', !isDeckList);
   if (isDeckList) document.getElementById('own-all-label').textContent = ownedAllMap(activeCollection.cards).allOwned ? 'Clear owned marks' : 'Mark all as owned';
@@ -1053,6 +1057,11 @@ function updateCurve() {
   const stats = deckStats(mainDeck, info, pricesEnabled() ? collectionValue(mainDeck) : null);
   els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(mainDeck, info), { loading: infoLoading });
 }
+els.curvePanel.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-curve-retry]')) return;
+  infoAsked = '';
+  updateCurve();
+});
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
   infoAsked = '';
@@ -2057,6 +2066,40 @@ els.fab.addEventListener('click', () => {
   if (IS_WEB) openSearchModal();
   else els.choiceModal.classList.remove('hidden');
 });
+// an empty list offers its way in: Scan and Search for a binder (the website only searches), Add cards for the others
+function showEmptyActions(kind) {
+  const binder = kind === 'collection';
+  els.detailEmpty.classList.toggle('is-binder', binder);
+  document.getElementById('empty-scan-btn').classList.toggle('hidden', !binder);
+  document.getElementById('empty-search-btn').classList.toggle('hidden', !binder);
+  document.getElementById('empty-add-btn').classList.toggle('hidden', binder);
+  document.getElementById('empty-extras-btn').classList.toggle('hidden', kind !== 'tradelist');
+}
+document.getElementById('empty-scan-btn').addEventListener('click', () => openScanModal());
+document.getElementById('empty-search-btn').addEventListener('click', () => openSearchModal());
+document.getElementById('empty-add-btn').addEventListener('click', () => els.fab.click());
+document.getElementById('empty-extras-btn').addEventListener('click', () => openTradeExtras(collections, reloadCollections));
+
+// a one-time callout on the tick button, when a deck seen empty gets its first card
+const TICK_TIP_KEY = 'binder_tick_tip_seen';
+let emptyDeck = '';   // the deck last drawn with no cards
+let tipDeck = '';     // the deck the callout is showing on
+const tickTip = document.getElementById('own-check-tip');
+function updateTickTip(isDeck, total) {
+  const id = activeCollection.id;
+  if (isDeck && total === 0) emptyDeck = id;
+  else if (isDeck && emptyDeck === id) {
+    let seen = false;
+    try { seen = localStorage.getItem(TICK_TIP_KEY) === '1'; localStorage.setItem(TICK_TIP_KEY, '1'); } catch (e) { /* shown again another time */ }
+    if (!seen) tipDeck = id;
+    emptyDeck = '';
+  }
+  tickTip.classList.toggle('hidden', !(isDeck && total > 0 && tipDeck === id));
+}
+const dismissTickTip = () => { tipDeck = ''; tickTip.classList.add('hidden'); };
+tickTip.addEventListener('click', dismissTickTip);
+els.ownCheckBtn.addEventListener('click', dismissTickTip);
+
 els.choiceCancelBtn.addEventListener('click', () => els.choiceModal.classList.add('hidden'));
 els.choiceModal.addEventListener('click', (e) => { if (e.target === els.choiceModal) els.choiceModal.classList.add('hidden'); });
 

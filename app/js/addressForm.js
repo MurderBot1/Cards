@@ -27,7 +27,7 @@ export function addressFormHtml(a) {
   return `<div class="address-form">
     <label class="field-label">Name on the parcel</label>
     <div class="address-anchor"><input class="field-input" data-f="name" type="text" name="ship-name" autocomplete="shipping name" maxlength="100" value="${v('name')}"></div>
-    <label class="field-label">Address</label>
+    <label class="field-label">Address <span class="chip address-manual hidden" data-role="manual" role="status">Manual entry</span></label>
     <div class="address-anchor"><input class="field-input" data-f="line1" type="text" name="ship-line1" autocomplete="shipping address-line1" placeholder="Street address" maxlength="100" value="${v('line1')}"></div>
     <input class="field-input" data-f="line2" type="text" name="ship-line2" autocomplete="shipping address-line2" placeholder="Apartment, suite (optional)" maxlength="100" value="${v('line2')}">
     <div class="seller-row">
@@ -78,7 +78,8 @@ export function matchSuggestions(suggestions, field, typed) {
 export function suggestionRows(saved, found, { max = 6 } = {}) {
   const rows = [...(saved || []), ...((found && found.results) || [])].slice(0, max);
   if (rows.length || !found) return { rows, note: '' };
-  return { rows, note: found.unavailable ? "Address suggestions aren't available right now: type the address in." : 'No matching address found: type it in.' };
+  if (found.unavailable) return { rows, note: "Address suggestions aren't available right now: type the address in.", down: true };
+  return { rows, note: 'No matching address found: type it in.' };
 }
 
 let dropdownCount = 0;
@@ -156,10 +157,11 @@ function makeDropdown(input, onPick) {
 /**
  * Tidies the phone and ZIP as they are typed, and gives the name and street fields a dropdown: saved addresses that start with
  * what is typed, and (for the street, once a few characters are in and the typing pauses) the addresses `lookup(text)` finds.
- * `lookup` resolves { results, unavailable }. Picking a saved address fills every field; picking a found one fills the street,
+ * While the lookup is down the street field is tagged "Manual entry" and no words are listed (`explainDown` lists them instead:
+ * the saved address in Settings). `lookup` resolves { results, unavailable }. Picking a saved address fills every field; picking a found one fills the street,
  * city, state and ZIP. Call once after the fields are on the page. Returns { shown() } for tests: the rows now offered.
  */
-export function wireAddressForm(root, suggestions = [], lookup = null) {
+export function wireAddressForm(root, suggestions = [], lookup = null, { explainDown = false } = {}) {
   const field = (key) => root.querySelector(`[data-f="${key}"]`);
   const tidy = (key, format) => {
     const el = field(key);
@@ -202,7 +204,10 @@ export function wireAddressForm(root, suggestions = [], lookup = null) {
       if (ticket !== asked) return;   // the person kept typing: this answer is stale
       const view = suggestionRows(saved, found && Array.isArray(found.results) ? found : { results: [], unavailable: true });
       shown = view.rows;
-      menu.show(view.rows, view.note);
+      const down = !!(found && found.unavailable) || !found || !Array.isArray(found.results);
+      const manual = root.querySelector('[data-role="manual"]');
+      if (manual && !explainDown) manual.classList.toggle('hidden', !down);
+      menu.show(view.rows, down && !explainDown ? '' : view.note);
     }, 350);
   };
   for (const key of Object.keys(menus)) field(key).addEventListener('input', () => onType(key));

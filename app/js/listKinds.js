@@ -11,30 +11,30 @@ const WORDS = {
   collection: {
     tab: 'Collections', singular: 'collection', plural: 'collections',
     placeholder: 'e.g. Modern Staples',
-    hint: 'You can add Magic, Pokémon, and Yu-Gi-Oh! cards to any collection.',
+    hint: '',   // (the sheet shows the three games' icons instead)
     emptyTitle: 'No collections yet', emptyText: 'Start a binder for your cards.',
-    listEmpty: 'This binder is empty', listEmptyText: 'Tap + to add cards. Scan or search, and set the condition and copies as you go.',
+    listEmpty: 'This binder is empty',
   },
   deck: {
     tab: 'Decks', singular: 'deck', plural: 'decks',
     placeholder: 'e.g. Mono-Red Burn',
     hint: 'Pick a game, then a format.',
     emptyTitle: 'No decks yet', emptyText: 'Build one from any card.',
-    listEmpty: 'This deck is empty', listEmptyText: 'Tap + to add cards. Once it has some, the tick button marks which ones you already own.',
+    listEmpty: 'This deck is empty',
   },
   tradelist: {
     tab: 'Tradelist', singular: 'tradelist', plural: 'tradelists',
     placeholder: 'e.g. Spare Commander Cards',
     hint: 'The cards you would trade away.',
     emptyTitle: 'No tradelist yet', emptyText: 'List cards you would trade away.',
-    listEmpty: 'This tradelist is empty', listEmptyText: 'Tap + to add cards you would trade away. Prices help you keep trades fair.',
+    listEmpty: 'This tradelist is empty',
   },
   wishlist: {
     tab: 'Wishlist', singular: 'wishlist', plural: 'wishlists',
     placeholder: 'e.g. Cards I Want',
     hint: 'The cards you are looking for.',
     emptyTitle: 'No wishlist yet', emptyText: 'Keep track of what you want next.',
-    listEmpty: 'This wishlist is empty', listEmptyText: 'Tap + to add cards you are hunting for. Tap one later to see who sells it.',
+    listEmpty: 'This wishlist is empty',
   },
 };
 

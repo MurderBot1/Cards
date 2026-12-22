@@ -2159,3 +2159,51 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
   #print-page .print-set { color: #666; font-size: 10pt; }
 }
+
+/* ---- shown rather than written: empty lists, spare copies, account switch, mana curve offline ---- */
+#collection-detail-empty { padding: 40px 8px; }
+#collection-detail-empty.is-binder .empty-icon { display: none; }
+.empty-stage { display: grid; width: 100%; max-width: 420px; margin-top: 10px; }
+.empty-stage > * { grid-area: 1 / 1; }
+.ghost-grid { display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ghost-card { aspect-ratio: 5 / 7; border: 1.5px dashed var(--border-strong); border-radius: 8px; opacity: 0.6; }
+.is-binder .ghost-grid { display: grid; }
+.empty-actions { align-self: center; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.empty-actions .btn { flex: 0 0 auto; width: auto; }
+.empty-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 120px; min-height: 100px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 650; cursor: pointer; box-shadow: var(--shadow-card); }
+.empty-big:hover { background: var(--surface-3); }
+.empty-big svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.empty-big.hidden { display: none; }
+.deck-tools { position: relative; }
+.tick-tip { position: absolute; top: calc(100% + 8px); left: 0; z-index: 15; width: max-content; max-width: 240px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
+.tick-tip::before { content: ''; position: absolute; top: -5px; left: 16px; border: 5px solid transparent; border-top: 0; border-bottom-color: var(--accent); }
+.tick-tip.hidden { display: none; }
+.stock-badge svg { width: 0.95em; height: 0.95em; margin-right: 3px; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
+.game-icons { display: flex; justify-content: space-around; gap: 8px; margin-top: 12px; }
+.game-icons.hidden { display: none; }
+.game-icons-item { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-dim); }
+.game-icon { width: 34px; height: 34px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.game-icon--mtg { stroke: #E8B24D; }
+.game-icon--pokemon { stroke: #F2A33C; }
+.game-icon--yugioh { stroke: #7A5CFF; }
+.extras-key { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-dim); }
+.extras-row .extras-count { display: flex; align-items: center; gap: 8px; }
+.pips { display: inline-flex; align-items: center; gap: 3px; }
+.pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
+.merge-graphic { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 0; }
+.merge-account { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 6px; }
+.merge-account svg { width: 36px; height: 36px; }
+.merge-graphic svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.merge-name { max-width: 100%; font-weight: 600; font-size: var(--text-sm); overflow-wrap: anywhere; text-align: center; }
+.merge-move { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-dim); }
+.merge-move svg { width: 28px; height: 28px; }
+.curve-offline { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 8px; }
+.curve-ghost { display: flex; align-items: flex-end; gap: 8px; width: 100%; height: 70px; }
+.curve-ghost span { flex: 1; border-radius: 4px 4px 0 0; background: var(--surface-3); }
+.curve-offline-note { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); color: var(--text-dim); }
+.curve-offline-note svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.curve-offline .btn { width: auto; }
+.address-manual { margin-left: 6px; padding: 1px 8px; }
+.address-manual.hidden { display: none; }
+/* (a narrow phone: the badges go onto another line rather than under the quantity buttons) */
+.card-row--owned .card-meta { flex-wrap: wrap; }

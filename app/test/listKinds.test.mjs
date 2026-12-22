@@ -24,10 +24,11 @@ test('each kind shows only its own lists, in stored order', () => {
 test('every kind has all of its words', () => {
   for (const kind of KINDS) {
     const w = kindWords(kind);
-    for (const key of ['tab', 'singular', 'plural', 'placeholder', 'hint', 'emptyTitle', 'emptyText', 'listEmpty', 'listEmptyText']) {
+    for (const key of ['tab', 'singular', 'plural', 'placeholder', 'emptyTitle', 'emptyText', 'listEmpty']) {
       assert.ok(typeof w[key] === 'string' && w[key].length > 0, `${kind}.${key}`);
     }
   }
+  assert.equal(kindWords('collection').hint, '', 'a collection shows the game icons instead');
   assert.equal(kindWords('nonsense').singular, 'collection');
 });
 

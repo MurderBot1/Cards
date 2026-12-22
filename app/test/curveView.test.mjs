@@ -29,7 +29,10 @@ test('the curve is drawn as columns with a legend, a table and notes', () => {
 test('with nothing to draw it says why', () => {
   const nothing = manaCurve([card('mystery', 3)], () => null);
   assert.match(curveHtml(nothing, { loading: true }), /Looking up mana costs/);
-  assert.match(curveHtml(nothing), /could not be looked up yet/);
+  const down = curveHtml(nothing);
+  assert.match(down, /class="curve-ghost"/);
+  assert.match(down, /data-curve-retry[^>]*>Retry</);
+  assert.doesNotMatch(curveHtml(nothing, { loading: true }), /data-curve-retry/);
   assert.match(curveHtml(manaCurve([], () => null)), /No spells to show/);
   assert.match(curveHtml(manaCurve([card('island', 4)], (c) => INFO[c.id])), /4 lands \(lands are not on the curve\)/);
 });

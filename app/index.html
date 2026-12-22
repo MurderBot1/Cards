@@ -142,6 +142,7 @@
         </div>
         <div class="deck-tools">
           <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
+          <button class="tick-tip hidden" id="own-check-tip" type="button" aria-label="Tip: the tick button marks cards you own. Dismiss">Mark cards you own <span aria-hidden="true">&times;</span></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-hand-btn" type="button" aria-label="Sample hand" title="Sample hand"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="14" rx="1.5" transform="rotate(-10 8 13)"/><rect x="11" y="5" width="10" height="14" rx="1.5" transform="rotate(8 16 12)"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
@@ -225,7 +226,15 @@
             <svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>
           </div>
           <h2 id="collection-detail-empty-title">This binder is empty</h2>
-          <p id="collection-detail-empty-text">Tap + to add cards.</p>
+          <div class="empty-stage">
+            <div class="ghost-grid" aria-hidden="true"><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span></div>
+            <div class="empty-actions">
+              <button class="empty-big" type="button" id="empty-scan-btn" data-app-only><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 011-1h3M20 8V5a1 1 0 00-1-1h-3M4 16v3a1 1 0 001 1h3M20 16v3a1 1 0 01-1 1h-3"/><rect x="7" y="9" width="10" height="6" rx="1"/></svg><span>Scan</span></button>
+              <button class="empty-big" type="button" id="empty-search-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Search</span></button>
+              <button class="btn btn-primary" type="button" id="empty-add-btn">Add cards</button>
+              <button class="btn btn-secondary" type="button" id="empty-extras-btn">From my extras</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -527,7 +536,12 @@
       <label class="field-label" for="new-collection-name">Name</label>
       <input class="field-input" id="new-collection-name" type="text" placeholder="e.g. Modern Deck Staples" maxlength="40">
     </div>
-    <p class="field-hint" id="new-collection-hint">Magic, Pok&eacute;mon and Yu-Gi-Oh! cards all fit.</p>
+    <p class="field-hint hidden" id="new-collection-hint"></p>
+    <div class="game-icons hidden" id="new-collection-games" role="list" aria-label="Games a collection can hold">
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--mtg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M12 8l3.5 4-3.5 4-3.5-4z"/></svg><span>Magic</span></span>
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--pokemon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 12a3.5 3.5 0 107 0 3.5 3.5 0 10-7 0M8.5 12h7"/></svg><span>Pok&eacute;mon</span></span>
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--yugioh" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M12 8l4 7H8z"/></svg><span>Yu-Gi-Oh!</span></span>
+    </div>
     <div id="new-deck-fields" class="hidden">
       <p class="field-label" id="new-deck-game-label">Game</p>
       <div class="segmented segmented--game" id="new-deck-game" role="tablist" aria-labelledby="new-deck-game-label">
@@ -685,11 +699,11 @@
 <div class="overlay hidden" id="modal-sync-owner">
   <div class="sheet sheet--compact">
     <div class="sheet-handle"></div>
-    <h2 class="sheet-title">Add this device's collections?</h2>
-    <p class="field-hint" id="sync-owner-text"></p>
+    <h2 class="sheet-title">Add to this account?</h2>
+    <div class="merge-graphic" id="sync-owner-graphic" role="img"></div>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="sync-owner-cancel">Sign out</button>
-      <button class="btn btn-primary" id="sync-owner-merge">Add them</button>
+      <button class="btn btn-secondary" id="sync-owner-cancel">Cancel sign-in</button>
+      <button class="btn btn-primary" id="sync-owner-merge">Add to this account</button>
     </div>
   </div>
 </div>

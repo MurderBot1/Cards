@@ -15,6 +15,7 @@
  */
 import { AUTH_URL } from './config.js';
 import { accountRequest, api } from './api.js';
+import { escapeHtml } from './dom.js';
 import { clearSession, getSession } from './session.js';
 import { showToast } from './ui.js';
 
@@ -176,10 +177,18 @@ function schedule(ms) {
 
 const switchEls = {
   modal: document.getElementById('modal-sync-owner'),
-  text: document.getElementById('sync-owner-text'),
+  graphic: document.getElementById('sync-owner-graphic'),
   merge: document.getElementById('sync-owner-merge'),
   cancel: document.getElementById('sync-owner-cancel'),
 };
+
+// old account -> new account, with how many lists would move across (only removals are left when there are none)
+function drawSwitch(from, to, lists) {
+  const count = lists === null ? '' : lists === 0 ? 'Removed lists' : `${lists} list${lists === 1 ? '' : 's'}`;
+  const account = (name) => `<span class="merge-account"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21a8 8 0 10-16 0"/><circle cx="12" cy="8" r="5"/></svg><span class="merge-name">${escapeHtml(name)}</span></span>`;
+  switchEls.graphic.innerHTML = `${account(from)}<span class="merge-move">${count ? `<span class="chip">${count}</span>` : ''}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span>${account(to)}`;
+  switchEls.graphic.setAttribute('aria-label', `This device has ${lists === null || lists === 0 ? 'lists' : count} from ${from}. Add to ${to}'s account?`);
+}
 
 // Collections on this device belong to whoever synced them last. If someone else signs in, ask before their
 // account takes them in.
@@ -190,17 +199,17 @@ async function checkOwner(session) {
     return true;
   }
   let hasData = true;
+  let lists = null;   // how many lists this device holds, when that is known
   try {
     const local = await api.syncState();
     hasData = local.collections.length > 0 || local.deleted.length > 0;
+    lists = local.collections.length;
   } catch (e) { /* assume there is */ }
   if (!hasData) {
     setOwner(session.username);
     return true;
   }
-  switchEls.text.textContent =
-    `This device has collections from "${owner}". Add them to "${session.username}"'s account too? ` +
-    'If not, you will be signed out and nothing is changed.';
+  drawSwitch(owner, session.username, lists);
   switchEls.modal.classList.remove('hidden');
   return new Promise((resolve) => {
     const done = (merge) => {
