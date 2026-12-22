@@ -51,7 +51,7 @@ test('the scan screen shows the newest card, and the rest open by tapping the ha
   const second = await place(page, 1);
   assert.equal(second.visibility, 'hidden', 'the second card is not shown under the newest');
   assert.equal(second.inert, true, 'and can not be tabbed to');
-  assert.match(await page.textContent('#scan-session-title'), /Scanned cards appear here|scanned|Latest/);
+  assert.match(await page.textContent('#scan-session-title'), /No scans yet|scanned/);
 
   await page.click('#scan-session-handle');
   await page.waitForFunction(() => document.getElementById('scan-session-handle').getAttribute('aria-expanded') === 'true');
@@ -63,7 +63,7 @@ test('the scan screen shows the newest card, and the rest open by tapping the ha
   assert.equal(reached.inert, false, 'all the cards can be reached once it is open');
   assert.equal(reached.visibility, 'visible');
   assert.equal(await page.isVisible('#scan-session-backdrop'), true);
-  assert.equal(await page.textContent('#scan-session-more'), 'Pull down to close');
+  assert.equal(await page.textContent('#scan-session-more'), 'Hide');
 
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('scan-session-handle').getAttribute('aria-expanded') === 'false');

@@ -112,7 +112,7 @@ test('the scan screen has a chip instead of a paragraph, and a ring and tick', a
     ring.ringAround([{ x: 80, y: 60 }, { x: 240, y: 280 }]);
     ring.setRingProgress(2 / 3);
   });
-  assert.equal((await page.textContent('.scan-auto-note')).trim(), 'Auto-add');
+  assert.equal(await page.$('.scan-auto-note'), null);
   assert.equal(await page.isVisible('#scan-ring'), true);
   await shot(page, 'scan-ring');
   await page.evaluate(async () => (await import('/js/scanRing.js')).showTick());

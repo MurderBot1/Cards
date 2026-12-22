@@ -36,7 +36,7 @@ export function initScanSheet({ root, sheet, handle, list, backdrop, more }) {
   function apply() {
     sheet.classList.toggle('is-open', open);
     handle.setAttribute('aria-expanded', String(open));
-    more.textContent = open ? 'Pull down to close' : 'Pull up for all';
+    more.textContent = open ? 'Hide' : 'Show all';
     backdrop.classList.toggle('hidden', !open);
     // the cards behind the handle can't be tabbed to or read out while they are out of sight
     rows().forEach((row, i) => {
