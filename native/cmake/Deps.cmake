@@ -66,7 +66,7 @@ macro(binder_use_opencv)
             # The code is written against OpenCV 4: 5.x moved functions we use (arcLength, approxPolyDP, contourArea,
             # getPerspectiveTransform) out of imgproc. A system OpenCV 5 is therefore not usable; build the pinned 4.x.
             if(OpenCV_FOUND AND NOT OpenCV_VERSION VERSION_LESS 5)
-                message(STATUS "System OpenCV ${OpenCV_VERSION} is not supported (needs 4.x); building OpenCV 4.10 from source")
+                message(STATUS "System OpenCV ${OpenCV_VERSION} is not supported (needs 4.x); building OpenCV 4.12 from source")
                 set(OpenCV_FOUND FALSE)
             endif()
         endif()
@@ -103,7 +103,7 @@ macro(binder_use_opencv)
             set(BUILD_PROTOBUF OFF CACHE BOOL "" FORCE)
             FetchContent_Declare(opencv
                 GIT_REPOSITORY https://github.com/opencv/opencv.git
-                GIT_TAG 4.10.0
+                GIT_TAG 4.12.0  # not below this: CVE-2025-53644 (heap write decoding a crafted JPEG)
                 GIT_SHALLOW TRUE)
             FetchContent_MakeAvailable(opencv)
             add_library(binder_opencv INTERFACE)
