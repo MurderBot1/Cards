@@ -8,35 +8,68 @@ on:
     types: [opened, synchronize, reopened, closed]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: pr-screenshots-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+# Two jobs: the first runs the pull request's code and its npm dependencies, so it only gets to read and keeps no token
+# on disk. The second can write, and runs nothing from the pull request: it only handles the finished pictures.
 jobs:
-  screenshots:
-    name: Screenshots
+  capture:
+    name: Take the pictures
     runs-on: ubuntu-22.04
     # (a pull request from a fork gets no write access, so it is left alone)
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@v4
-        if: github.event.action != 'closed'
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
-        if: github.event.action != 'closed'
         with:
           node-version: 22
 
       - name: Take the pictures
-        if: github.event.action != 'closed'
         working-directory: e2e
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           node screens.mjs "$RUNNER_TEMP/screens"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Screenshots
+    needs: capture
+    runs-on: ubuntu-22.04
+    # also when a pull request closes, to remove its pictures (nothing was captured then)
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && (needs.capture.result == 'success' || github.event.action == 'closed') }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        if: github.event.action != 'closed'
+        with:
+          name: screens
+          path: ${{ runner.temp }}/incoming
+
+      # What arrives was made by the pull request's code: keep only plain files with the names screens.mjs gives.
+      - name: Check the pictures
+        if: github.event.action != 'closed'
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          find "$RUNNER_TEMP/incoming" -maxdepth 1 -type f -size -10M | while IFS= read -r file; do
+            name=$(basename "$file")
+            if [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*\.png$ ]]; then cp "$file" "$RUNNER_TEMP/screens/"; fi
+          done
 
       - name: Keep the pictures on the pr-screenshots branch
         env:
