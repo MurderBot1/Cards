@@ -206,6 +206,21 @@ int main() {
         CHECK_EQ(serial.cards, static_cast<size_t>(3));
     }
 
+    // something failing on the calling thread while the download workers are running (a catalog write, say) is an
+    // exception, not the end of the process
+    {
+        bool threw = false;
+        cardingest::Log failing = [](const std::string& m) {
+            if (m.find("skipped set") != std::string::npos) throw std::runtime_error("disk full");
+        };
+        try {
+            cardingest::ingest_pokemon(fetcher, writer, failing, 2);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
+
     // ============================ Yu-Gi-Oh! ============================
     {
         json data = {{"data", json::array({

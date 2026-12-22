@@ -15,6 +15,10 @@
 
 namespace binder {
 
+// The port the phone apps ask for first. The WebView keeps the page's localStorage (the sign-in, the settings) per
+// origin, so a different port on each launch would lose them. Below the ports the system hands out on its own.
+constexpr int kMobilePort = 28650;
+
 struct AppOptions {
     cardpaths::Paths paths;
     std::function<void(const std::string&)> log;  // status messages (also appended to startup.log); optional
@@ -43,6 +47,9 @@ public:
     // Bind before serving, so a window can be pointed at the port first. false / -1 if it couldn't be bound.
     bool bind(const std::string& host, int port);
     int bind_any_port(const std::string& host);
+    // `preferred` if it is free, else any port (something else has it; the page's stored data is then not visible for
+    // this launch). Returns the port bound, or -1.
+    int bind_preferred_port(const std::string& host, int preferred);
 
     // The address to open (a web view, or a browser) on the server at `base` ("http://127.0.0.1:<port>"): it carries
     // the launch's token, which signs that browser in. Keep it out of logs.

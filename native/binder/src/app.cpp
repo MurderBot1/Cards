@@ -128,6 +128,9 @@ App::~App() = default;
 
 bool App::bind(const std::string& host, int port) { return impl_->server.bind(host, port); }
 int App::bind_any_port(const std::string& host) { return impl_->server.bind_any_port(host); }
+int App::bind_preferred_port(const std::string& host, int preferred) {
+    return bind(host, preferred) ? preferred : bind_any_port(host);
+}
 std::string App::sign_in_url(const std::string& base) const { return base + "/?token=" + impl_->ctx.api_token; }
 bool App::serve() { return impl_->server.listen_after_bind(); }
 void App::stop() { impl_->server.stop(); }
@@ -160,6 +163,8 @@ void App::warm_up_in_background() {
         download.on_size = [setup](unsigned long long bytes) { setup->set_total(bytes); };
         setup->set_warming(true);
         std::thread([engine, options, setup, data_dir, download, needed, make_transport] {
+          // (anything thrown out of a thread ends the process)
+          try {
             if (needed) {
                 carddownload::Result result;
                 try {
@@ -191,13 +196,21 @@ void App::warm_up_in_background() {
             } catch (const std::exception& e) {
                 Impl::say(options, std::string("[catalog] update check failed: ") + e.what());
             }
+          } catch (const std::exception& e) {
+              setup->set_warming(false);
+              setup->fail(std::string("could not load the card data (") + e.what() + ")");
+          }
         }).detach();
         return;
     }
     auto setup = impl_->setup;
     setup->set_warming(true);
     std::thread([engine, setup] {
-        engine->warm_up();
+        try {
+            engine->warm_up();
+        } catch (const std::exception& e) {
+            setup->fail(std::string("could not load the card data (") + e.what() + ")");
+        }
         setup->set_warming(false);
     }).detach();
 }

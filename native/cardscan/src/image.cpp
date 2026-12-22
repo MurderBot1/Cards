@@ -73,7 +73,8 @@ double blur_score(const Image& image) {
     if (bgr.cols > kBlurResizeWidth) {
         double scale = static_cast<double>(kBlurResizeWidth) / bgr.cols;
         cv::Mat resized;
-        cv::resize(bgr, resized, cv::Size(kBlurResizeWidth, static_cast<int>(bgr.rows * scale)), 0, 0, cv::INTER_AREA);
+        // (at least one row: a very wide, flat picture would otherwise round to none, which OpenCV refuses)
+        cv::resize(bgr, resized, cv::Size(kBlurResizeWidth, std::max(1, static_cast<int>(bgr.rows * scale))), 0, 0, cv::INTER_AREA);
         bgr = resized;
     }
     cv::Mat gray, lap;

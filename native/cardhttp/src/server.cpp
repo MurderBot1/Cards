@@ -277,11 +277,13 @@ bool Server::listen(const std::string& host, int port) {
 bool Server::bind(const std::string& host, int port) {
     bool ok = impl_->svr.bind_to_port(host, port);
     if (ok) impl_->bound = true;
+    else impl_->svr.stop();  // httplib refuses every later bind after a failed one until stop() clears it
     return ok;
 }
 int Server::bind_any_port(const std::string& host) {
     int port = impl_->svr.bind_to_any_port(host);
     if (port > 0) impl_->bound = true;
+    else impl_->svr.stop();  // as in bind()
     return port;
 }
 bool Server::listen_after_bind() {

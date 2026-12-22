@@ -6,6 +6,7 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace cardingest {
 
@@ -42,6 +43,19 @@ const json* find_object(const json& j, const char* key) {
     auto it = j.find(key);
     return it != j.end() && it->is_object() ? &*it : nullptr;
 }
+
+// Stops the workers taking more jobs and joins them on every way out: destroying a running std::thread (when the
+// catalog write on the calling thread throws) ends the process.
+struct JoinWorkers {
+    std::vector<std::thread>& pool;
+    std::atomic<std::size_t>& next;
+    std::size_t end;
+    ~JoinWorkers() {
+        next = end;
+        for (auto& t : pool)
+            if (t.joinable()) t.join();
+    }
+};
 
 // Collects rows and writes them in batches.
 class Batcher {
@@ -164,10 +178,10 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
             std::size_t i = next.fetch_add(1);
             if (i >= set_list.size()) return;
             std::string id = str(set_list[i], "id");
-            std::string url = sources.pokemon_set;
-            url.replace(url.find("{id}"), 4, id);
             Result r{i, json(), ""};
             try {
+                std::string url = sources.pokemon_set;
+                url.replace(url.find("{id}"), 4, id);
                 r.cards = fetcher.get_json(url, "pokemon_set_" + id);
             } catch (const std::exception& e) {
                 r.error = e.what();
@@ -180,6 +194,7 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
         }
     };
     std::vector<std::thread> pool;
+    JoinWorkers join_workers{pool, next, set_list.size()};
     int n_threads = std::min<int>(max_workers, static_cast<int>(set_list.size()));
     for (int i = 0; i < n_threads; ++i) pool.emplace_back(worker);
 
@@ -218,7 +233,6 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
         }
         batch.flush();  // one transaction per set
     }
-    for (auto& t : pool) t.join();
     stats.cards = batch.total();
     log("[pokemon] done: " + std::to_string(stats.cards) + " cards.");
     return stats;

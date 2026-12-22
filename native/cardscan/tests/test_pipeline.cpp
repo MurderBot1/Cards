@@ -206,6 +206,25 @@ int main() {
         return PipelineEngine(db.empty() ? catalog : db, std::make_unique<FakeModels>(s), [&s](const std::string& m) { s.log.push_back(m); });
     };
 
+    // ===== a corrupt catalog: warm_up (a background thread in the app) logs it instead of throwing =====
+    {
+        const fs::path bad = tmp.path() / "corrupt" / "cards.sqlite3";
+        fs::create_directories(bad.parent_path());
+        std::ofstream(bad, std::ios::binary) << std::string(4096, 'x');
+        State s;
+        auto e = make(s, bad);
+        bool threw = false;
+        try {
+            e.warm_up();
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        CHECK(!threw);
+        bool logged = false;
+        for (const auto& line : s.log) logged = logged || line.find("warm up failed") != std::string::npos;
+        CHECK(logged);
+    }
+
     // ===== exact identifier OCR path =====
     {
         State s;

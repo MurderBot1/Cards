@@ -4,6 +4,7 @@
 
 #include "cardnet/ort_session.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -37,7 +38,7 @@ public:
 
 private:
     OrtSession session_;
-    std::int32_t embedding_dim_ = 0;
+    std::atomic<std::int32_t> embedding_dim_{0};  // set by embed(), which scan threads call concurrently
 };
 
 } // namespace cardnet
