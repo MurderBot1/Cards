@@ -73,19 +73,21 @@ export async function quoteShipping(env, { seller, to, cardCount }) {
 }
 
 /** Buys the label: { trackingNumber, trackingUrl, labelUrl, carrier, labelCostCents, service }. Throws a readable Error. */
-export async function buyLabel(env, { seller, to, cardCount, metadata }) {
+export async function buyLabel(env, { seller, to, cardCount, metadata, maxCents }) {
   if (!shippoConfigured(env)) throw new Error('Labels are not switched on: enter a tracking number instead');
   const tier = tierFor(cardCount);
   try {
     const made = await shipment(env, seller, to, tier);
     const rate = cheapestRate(made.rates);
     if (!rate) throw new Error('No shipping rate was available for this address');
+    if (cents(rate.amount) > maxCents) throw new Error('A label would cost much more than the shipping the buyer paid, so post it yourself and enter the tracking number');
     const bought = await shippoCall(env, 'POST', '/transactions', { rate: rate.object_id, label_file_type: 'PDF', async: false, metadata: String(metadata || '').slice(0, 100) });
     if (bought.status !== 'SUCCESS' || !bought.tracking_number) {
       const reason = Array.isArray(bought.messages) && bought.messages[0] && (bought.messages[0].text || bought.messages[0]);
       throw new Error(typeof reason === 'string' && reason ? reason : 'The label could not be bought');
     }
     return {
+      transactionId: bought.object_id || '',
       trackingNumber: bought.tracking_number,
       trackingUrl: bought.tracking_url_provider || '',
       labelUrl: bought.label_url || '',
@@ -95,6 +97,20 @@ export async function buyLabel(env, { seller, to, cardCount, metadata }) {
     };
   } catch (err) {
     throw new Error(err && err.message ? err.message : "Couldn't reach the label service, try again in a moment");
+  }
+}
+
+/**
+ * Asks Shippo for the money back on a label (it only pays for unused ones): 'void_requested', 'void_refused' when Shippo says
+ * no, or 'void_due' when it could not be asked and should be again.
+ */
+export async function voidLabel(env, transactionId) {
+  if (!shippoConfigured(env)) return 'void_due';
+  try {
+    const data = await shippoCall(env, 'POST', '/refunds/', { transaction: transactionId, async: false });
+    return data && data.status === 'ERROR' ? 'void_refused' : 'void_requested';
+  } catch (err) {
+    return err.status >= 400 && err.status < 500 && err.status !== 429 ? 'void_refused' : 'void_due';
   }
 }
 

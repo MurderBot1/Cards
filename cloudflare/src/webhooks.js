@@ -6,7 +6,7 @@
 // Everything is safe to receive twice: Stripe retries, and the buyer's return to the app may have got there first.
 import { json } from './lib.js';
 import { nowSeconds } from './money.js';
-import { applyTracking, checkOrder, providerForgot } from './orders.js';
+import { applyTracking, checkOrder, providerForgot, voidLabels } from './orders.js';
 
 const encoder = new TextEncoder();
 
@@ -80,6 +80,7 @@ export async function onStripeWebhook({ request, env }) {
         if (g.status === 'paying' || g.status === 'refunding') { busy = true; continue; }
         const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, updated_at = ? WHERE id = ? AND status = ?").bind(g.items_cents + g.shipping_cents, at, g.id, g.status).run();
         if (settled.meta.changes !== 1) { busy = true; continue; }
+        if (g.status === 'awaiting_shipment' || g.status === 'shipped') await voidLabels(env, g.id);
         if (g.status === 'awaiting_shipment') {
           const lines = (await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(g.id).all()).results;
           for (const l of lines) await env.DB.prepare('UPDATE listings SET quantity = quantity + ? WHERE id = ?').bind(l.qty, l.listing_id).run();

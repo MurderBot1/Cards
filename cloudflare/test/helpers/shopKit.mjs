@@ -122,6 +122,7 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
     }
     if (u.host === 'api.goshippo.com') {
       if (shippoDown) return reply(503, { detail: 'down' });
+      if (u.pathname === '/refunds/' && method === 'POST') return reply(200, { object_id: `rf_${++counter}`, status: 'QUEUED' });
       if (u.pathname === '/shipments/' && method === 'POST') return reply(200, { object_id: 'shp_1', status: 'SUCCESS', rates: shippoRates });
       if (u.pathname === '/transactions' && method === 'POST') {
         const n = ++counter;

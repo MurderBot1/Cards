@@ -23,11 +23,11 @@ import { addressOf, buyerRow, saveAddress } from './buyer.js';
 import { loadCart } from './cart.js';
 import { ADMIN_RELEASED, BUYER_CONFIRMED, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, HOLD_UNVERIFIED, fileOrderReport, isHeld } from './holds.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
-import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, newId, nowSeconds } from './money.js';
+import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, labelCapCents, newId, nowSeconds } from './money.js';
 import { capturePayPalOrder, createPayPalOrder, paypalConfig, paypalOrderState, payoutToSeller, refundPayPalCapture } from './paypal.js';
 import { sellerBlocked } from './reports.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
-import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking } from './shipping.js';
+import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking, voidLabel } from './shipping.js';
 import { cleanShipTo, cleanTracking } from './shopInput.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -150,6 +150,12 @@ export async function onCheckout({ request, env }) {
       env.DB
         .prepare("INSERT INTO order_groups (id, order_id, seller_id, status, items_cents, shipping_cents, fee_cents, card_count, ship_mode, ship_service, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(g.id, orderId, g.sellerId, g.itemsCents, g.shipping.cents, feeCents(g.itemsCents, percent), g.cardCount, g.shipping.mode, g.shipping.service, at, at)
+    );
+    // where the parcel was quoted from: a label is bought from the same place, whatever the seller changes later
+    statements.push(
+      env.DB
+        .prepare('INSERT INTO order_ship_from (group_id, legal_name, phone, addr_line1, addr_line2, city, region, postal, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(g.id, g.row.legal_name, g.row.phone, g.row.addr_line1, g.row.addr_line2, g.row.city, g.row.region, g.row.postal, g.row.country)
     );
     for (const l of g.lines) {
       statements.push(
@@ -519,6 +525,7 @@ async function finishRefund(env, order, group, from, reason) {
   const at = nowSeconds();
   const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ? AND status = 'refunding'").bind(cents, at, group.id).run();
   if (settled.meta.changes !== 1) return { ok: true };   // somebody else settled it (and restocked)
+  if (from === 'awaiting_shipment' || from === 'shipped') await voidLabels(env, group.id);
   if (from === 'awaiting_shipment') {
     await releaseLabelClaim(env.DB, group.id);
     const lines = await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(group.id).all();
@@ -558,6 +565,19 @@ export async function onSellerRefund({ request, env }) {
 
 // ---- shipping and delivery ----------------------------------------------------------------------------------------------
 
+async function askVoid(env, transactionId) {
+  const status = await voidLabel(env, transactionId);
+  if (status === 'void_refused') console.error(`Shippo would not refund label ${transactionId}`);
+  await env.DB.prepare('UPDATE shipping_labels SET status = ?, updated_at = ? WHERE transaction_id = ?').bind(status, nowSeconds(), transactionId).run();
+}
+
+/** A sale that will not be shipped: get the label money back. Whatever can't be asked now is repeated by the sweep. */
+export async function voidLabels(env, groupId) {
+  await env.DB.prepare("UPDATE shipping_labels SET status = 'void_due', updated_at = ? WHERE group_id = ? AND status = 'bought'").bind(nowSeconds(), groupId).run();
+  const rows = (await env.DB.prepare("SELECT transaction_id FROM shipping_labels WHERE group_id = ? AND status = 'void_due'").bind(groupId).all()).results;
+  for (const r of rows) await askVoid(env, r.transaction_id);
+}
+
 async function shippedGroup(env, groupId) {
   return env.DB.prepare(`SELECT g.*, o.ship_name, o.ship_phone, o.ship_line1, o.ship_line2, o.ship_city, o.ship_region, o.ship_postal, o.ship_country FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?`).bind(groupId).first();
 }
@@ -572,20 +592,24 @@ export async function onLabel({ request, env }) {
   if (claim.meta.changes !== 1) return fail('That order is not waiting to be shipped', 409);
   try {
     const full = await shippedGroup(env, group.id);
+    const from = await env.DB.prepare('SELECT * FROM order_ship_from WHERE group_id = ?').bind(group.id).first();
     const label = await buyLabel(env, {
-      seller: await sellerRow(env.DB, user.id),
+      seller: from || (await sellerRow(env.DB, user.id)),   // orders from before the snapshot use the profile
+      maxCents: labelCapCents(group.shipping_cents),
       to: { name: full.ship_name, phone: full.ship_phone, line1: full.ship_line1, line2: full.ship_line2, city: full.ship_city, region: full.ship_region, postal: full.ship_postal, country: full.ship_country },
       cardCount: group.card_count,
       metadata: group.id,
     });
     const at = nowSeconds();
+    if (label.transactionId) await env.DB.prepare("INSERT OR IGNORE INTO shipping_labels (transaction_id, group_id, status, updated_at) VALUES (?, ?, 'bought', ?)").bind(label.transactionId, group.id, at).run();
     const saved = await env.DB
       .prepare("UPDATE order_groups SET status = 'shipped', tracking_mode = 'shippo', carrier = ?, tracking_number = ?, tracking_url = ?, label_url = ?, label_cost_cents = ?, ship_service = ?, shipped_at = ?, tracking_status = 'PRE_TRANSIT', updated_at = ? WHERE id = ? AND status = 'awaiting_shipment' AND tracking_mode = 'buying'")
       .bind(label.carrier, label.trackingNumber, label.trackingUrl || trackingLink(label.carrier, label.trackingNumber), label.labelUrl, label.labelCostCents, label.service, at, at, group.id)
       .run();
     if (saved.meta.changes !== 1) {
-      // the sale was settled while Shippo was working: don't bring it back. The label was paid for, so leave a trace to void it by.
+      // the sale was settled while Shippo was working: don't bring it back, and ask for the label money back
       console.error(`Unused shipping label for group ${group.id}: ${label.carrier} ${label.trackingNumber}`);
+      await voidLabels(env, group.id);
       await env.DB.prepare("UPDATE order_groups SET tracking_mode = '' WHERE id = ? AND tracking_mode = 'buying'").bind(group.id).run();
       return fail('That order is no longer waiting to be shipped, so do not use the label', 409);
     }
@@ -779,6 +803,8 @@ export async function runMaintenance(env) {
     }
     if ((await markDelivered(env, g, 'timeout')).changed) report.autoReleased++;
   }
+  const voids = (await env.DB.prepare("SELECT transaction_id FROM shipping_labels WHERE status = 'void_due' ORDER BY updated_at LIMIT 10").all()).results;
+  for (const v of voids) await askVoid(env, v.transaction_id);
   const followed = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND tracking_number != '' AND last_polled < ? ORDER BY last_polled LIMIT 20").bind(at - 3 * 3600).all()).results;
   for (const g of followed) {
     await env.DB.prepare('UPDATE order_groups SET last_polled = ? WHERE id = ?').bind(at, g.id).run();
