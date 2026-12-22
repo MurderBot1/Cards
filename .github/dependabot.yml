@@ -1,0 +1,17 @@
+# Keeps the commit-pinned actions in the workflows, and the Worker's and browser tests' npm packages, up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directories: ["/cloudflare", "/e2e"]
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
