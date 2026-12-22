@@ -303,15 +303,17 @@ int main() {
     auto s = store.update_settings({{"theme", "light"}, {"minImageQuality", "high"}, {"custom", 1}});
     CHECK_EQ(s.body["theme"], json("light"));
     CHECK_EQ(s.body["fontSize"], json("medium"));  // untouched default survives
-    CHECK_EQ(s.body["custom"], json(1));
+    CHECK(!s.body.contains("custom"));             // unknown keys are not stored
     CHECK_EQ(store.min_image_quality(), std::string("high"));
     CHECK_EQ(store.update_settings(json::array()).status, 400);
     store.update_settings({{"detectionMode", "corner"}});
     CHECK_EQ(store.detection_mode(), std::string("corner"));
-    store.update_settings({{"detectionMode", "sideways"}});              // anything but "corner" is card detection
-    CHECK_EQ(store.detection_mode(), std::string("card"));
-    store.update_settings({{"detectionMode", 5}});
-    CHECK_EQ(store.detection_mode(), std::string("card"));
+    // a value a setting can't have refuses the whole request
+    CHECK_EQ(store.update_settings({{"detectionMode", "sideways"}}).status, 400);
+    CHECK_EQ(store.update_settings({{"theme", "dark"}, {"minImageQuality", 5}}).status, 400);
+    CHECK_EQ(store.get_settings().body["theme"], json("light"));
+    CHECK_EQ(store.detection_mode(), std::string("corner"));
+    CHECK_EQ(store.min_image_quality(), std::string("high"));
     store.update_settings({{"detectionMode", "card"}});
 
     // ---- delete
@@ -711,6 +713,38 @@ int main() {
         CHECK_EQ(cards[0]["image"], json(""));
         CHECK_EQ(cards[0]["condition"], json("Near Mint"));
         CHECK_EQ(cards[0]["quantity"], json(1));
+    }
+
+    // ---- outside JSON may only nest so deep (brackets inside strings don't count)
+    {
+        const auto nested = [](int n) { return std::string(n, '[') + std::string(n, ']'); };
+        CHECK(!cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth + 1)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(20000)).is_discarded());
+        CHECK_EQ(cardstore::parse_untrusted("{\"a\":\"\\\"" + std::string(100, '[') + "\"}")["a"], json("\"" + std::string(100, '[')));
+    }
+
+    // ---- bad values, already saved or arriving through sync, never stop later requests
+    {
+        const fs::path path = tmp.path() / "broken.json";
+        std::ofstream(path) << R"({"collections":[1,{"id":5},{"id":"a","name":7,"cards":[1,{"id":"c","name":"X","game":"mtg","quantity":1e300,"owned":1e300,"updated":1e300,"extra":[[1]]}],"tomb":{"z":"x","y":2}},{"id":"b","cards":"no"}],"deleted":{"d":"x"},"settings":{"minImageQuality":5,"theme":["x"],"junk":{}}})";
+        cardstore::Store st(path);
+        CHECK_EQ(st.min_image_quality(), std::string("medium"));
+        CHECK_EQ(st.get_settings().body["theme"], json("dark"));
+        CHECK(!st.get_settings().body.contains("junk"));
+        auto state = st.sync_state();
+        CHECK_EQ(state.status, 200);
+        CHECK_EQ(state.body["collections"].size(), static_cast<size_t>(2));
+        CHECK_EQ(state.body["deleted"], json::array());
+        auto a = state.body["collections"][0];
+        CHECK_EQ(a["name"], json(""));
+        CHECK_EQ(a["tomb"], json({{"y", 2}}));
+        CHECK_EQ(a["cards"].size(), static_cast<size_t>(1));
+        CHECK_EQ(a["cards"][0]["quantity"], json(1));
+        CHECK(!a["cards"][0].contains("extra") && !a["cards"][0].contains("owned"));
+        st.sync_apply({{"collections", json::array({{{"id", "n"}, {"name", "N"}, {"cards", json::array({1})}, {"tomb", {{"k", json::array()}}}}})}});
+        CHECK_EQ(st.sync_state().status, 200);
+        CHECK_EQ(st.get_collection("n").body["cards"], json::array());
     }
 
     return cardtest::finish("cardstore");

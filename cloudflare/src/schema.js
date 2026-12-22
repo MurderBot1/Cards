@@ -41,6 +41,12 @@ export const STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(user_id, action, at)',
   'CREATE TABLE IF NOT EXISTS login_known (username_lower TEXT NOT NULL, ip TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (username_lower, ip))',
   'CREATE TABLE IF NOT EXISTS review_meta (group_id TEXT PRIMARY KEY REFERENCES reviews(group_id) ON DELETE CASCADE, public_id TEXT NOT NULL UNIQUE, hidden INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS order_ship_from (group_id TEXT PRIMARY KEY REFERENCES order_groups(id) ON DELETE CASCADE, legal_name TEXT NOT NULL, phone TEXT NOT NULL, addr_line1 TEXT NOT NULL, addr_line2 TEXT NOT NULL DEFAULT \'\', city TEXT NOT NULL, region TEXT NOT NULL, postal TEXT NOT NULL, country TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS shipping_labels (transaction_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, status TEXT NOT NULL, updated_at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS shipping_labels_group ON shipping_labels(group_id)',
+  'CREATE TABLE IF NOT EXISTS ip_hits (ip TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS ip_hits_lookup ON ip_hits(ip, action, at)',
+  'CREATE INDEX IF NOT EXISTS ip_hits_age ON ip_hits(at)',
 ];
 
 let applied = null;

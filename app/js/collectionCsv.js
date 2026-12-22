@@ -9,7 +9,7 @@
  *
  * Everything here is pure; matching rows to real cards (Scryfall) is in importMatch.js.
  */
-import { parseCsv, toCsv } from './csv.js';
+import { parseCsv, toCsv, unguard } from './csv.js';
 import { ownedOf } from './deckOwnership.js';
 
 export const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
@@ -155,7 +155,7 @@ export function parseCollectionCsv(text) {
     return { ok: false, error: "Couldn't find a card name column. The first row should name its columns (Name, Count, Set, Condition…)." };
   }
   const body = table.slice(1);
-  const cell = (row, field) => (columns[field] === -1 ? '' : String(row[columns[field]] == null ? '' : row[columns[field]]).trim());
+  const cell = (row, field) => (columns[field] === -1 ? '' : unguard(String(row[columns[field]] == null ? '' : row[columns[field]])).trim());
 
   // a plain "Set" / "Edition" column is a code or a name, depending on what is in it
   let setIsCode = false;

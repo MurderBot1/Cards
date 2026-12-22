@@ -74,10 +74,14 @@ const ROUTES = {
 };
 const PATHS = new Set(Object.keys(ROUTES).map((key) => key.split(' ')[1]));
 
+// Branch previews are built without a database (see wrangler.jsonc).
+const noDatabase = () => fail('This preview has no account service', 503);
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (request.method === 'GET' && pathname.startsWith('/s/')) {
+      if (!env.DB) return noDatabase();
       try {
         await ensureSchema(env.DB);
         return await onSharePage({ env, token: pathname.slice(3) });
@@ -88,6 +92,7 @@ export default {
     }
     const publicPage = request.method === 'GET' ? publicPathOf(pathname) : null;
     if (publicPage) {  // /<username>/wishlist and /<username>/tradelist
+      if (!env.DB) return noDatabase();
       try {
         await ensureSchema(env.DB);
         return await onPublicPage({ env, ...publicPage });
@@ -102,6 +107,7 @@ export default {
     }
     if (!pathname.startsWith('/api/')) return fail('Not found', 404);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (!env.DB) return withCors(noDatabase());
 
     const handler = ROUTES[`${request.method} ${pathname}`];
     if (!handler) return withCors(PATHS.has(pathname) ? fail('Method not allowed', 405) : fail('Not found', 404));
@@ -117,6 +123,7 @@ export default {
   // The hourly sweep (see "triggers" in wrangler.jsonc): expires unpaid orders, refunds parcels never shipped, pays sellers on
   // hand-tracked orders after 14 days, follows tracking, and retries payouts that failed.
   async scheduled(event, env, ctx) {
+    if (!env.DB) return;
     ctx.waitUntil(
       ensureSchema(env.DB)
         .then(() => runMaintenance(env))

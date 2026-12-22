@@ -76,19 +76,21 @@ export async function quoteShipping(env, { seller, to, cardCount }) {
 }
 
 /** Buys the label: { trackingNumber, trackingUrl, labelUrl, carrier, labelCostCents, service }. Throws a readable Error. */
-export async function buyLabel(env, { seller, to, cardCount, metadata }) {
+export async function buyLabel(env, { seller, to, cardCount, metadata, maxCents }) {
   if (!shippoConfigured(env)) throw new Error('Labels are not switched on: enter a tracking number instead');
   const tier = tierFor(cardCount);
   try {
     const made = await shipment(env, seller, to, tier);
     const rate = cheapestRate(made.rates);
     if (!rate) throw new Error('No shipping rate was available for this address');
+    if (cents(rate.amount) > maxCents) throw new Error('A label would cost much more than the shipping the buyer paid, so post it yourself and enter the tracking number');
     const bought = await shippoCall(env, 'POST', '/transactions', { rate: rate.object_id, label_file_type: 'PDF', async: false, metadata: String(metadata || '').slice(0, 100) });
     if (bought.status !== 'SUCCESS' || !bought.tracking_number) {
       console.error(`Shippo would not sell a label: ${JSON.stringify(bought.messages || [])}`);
       throw new Error('The label could not be bought: check both addresses, or enter a tracking number instead');
     }
     return {
+      transactionId: bought.object_id || '',
       trackingNumber: bought.tracking_number,
       trackingUrl: bought.tracking_url_provider || '',
       labelUrl: bought.label_url || '',
@@ -102,7 +104,34 @@ export async function buyLabel(env, { seller, to, cardCount, metadata }) {
   }
 }
 
+/**
+ * Asks Shippo for the money back on a label (it only pays for unused ones): 'void_requested', 'void_refused' when Shippo says
+ * no, or 'void_due' when it could not be asked and should be again.
+ */
+export async function voidLabel(env, transactionId) {
+  if (!shippoConfigured(env)) return 'void_due';
+  try {
+    const data = await shippoCall(env, 'POST', '/refunds/', { transaction: transactionId, async: false });
+    return data && data.status === 'ERROR' ? 'void_refused' : 'void_requested';
+  } catch (err) {
+    return err.status >= 400 && err.status < 500 && err.status !== 429 ? 'void_refused' : 'void_due';
+  }
+}
+
 const getTrack = (env, carrier, trackingNumber) => shippoCall(env, 'GET', `/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingNumber)}`);
+
+const scanned = (track) =>
+  [...((track && track.tracking_history) || []), track && track.tracking_status].filter((s) => s && s.status && s.status !== 'PRE_TRANSIT' && s.status !== 'UNKNOWN');
+
+/** True only when Shippo answers and shows that the carrier has never had the parcel. */
+export async function neverScanned(env, carrier, trackingNumber) {
+  if (!shippoConfigured(env)) return false;
+  try {
+    return scanned(await getTrack(env, carrier, trackingNumber)).length === 0;
+  } catch {
+    return false;
+  }
+}
 
 /** The carrier's latest status for a parcel: PRE_TRANSIT, TRANSIT, DELIVERED, RETURNED, FAILURE or UNKNOWN; null when unknown. */
 export async function trackingStatus(env, carrier, trackingNumber) {
@@ -125,8 +154,7 @@ const postalKey = (postal, country) => {
  * scanned it after the buyer paid), 'wrong_destination', 'too_old', or 'unverified' when the carrier does not say enough.
  */
 export function checkTrack(track, { postal, country, paidAt }) {
-  const scans = [...((track && track.tracking_history) || []), track && track.tracking_status]
-    .filter((s) => s && s.status && s.status !== 'PRE_TRANSIT' && s.status !== 'UNKNOWN')
+  const scans = scanned(track)
     .map((s) => Date.parse(s.status_date) / 1000)
     .filter(Number.isFinite);
   const to = postalKey(track && track.address_to && track.address_to.zip, country);

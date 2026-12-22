@@ -209,6 +209,9 @@ int main() {
     CHECK_EQ(sync_before["collections"][0]["id"], json(cid));
     CHECK(sync_before["collections"][0]["updated"].is_number());
     CHECK_EQ(cli.Post("/api/sync/apply", "[1]", kJson)->status, 400);
+    // nesting deep enough to overflow the stack is refused before it is parsed
+    const std::string deep = "{\"collections\":[{\"id\":\"d\",\"name\":\"d\",\"cards\":" + std::string(20000, '[') + std::string(20000, ']') + "}]}";
+    CHECK_EQ(cli.Post("/api/sync/apply", deep, kJson)->status, 400);
     json remote = {{"id", "remote1"}, {"name", "From another device"}, {"updated", 99}, {"cards", json::array()}};
     auto applied = parse(cli.Post("/api/sync/apply", json{{"collections", json::array({remote})}, {"expect", json::object()}}.dump(), kJson));
     CHECK_EQ(applied["applied"], json::array({"remote1"}));
@@ -387,9 +390,8 @@ int main() {
         cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
         CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(parse(cli.Get("/api/detection"))["mode"], json("corner"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson);  // not a mode: card detection
-        CHECK_EQ(engine.detection_mode, std::string("card"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
+        CHECK_EQ(cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson)->status, 400);  // not a mode: refused
+        CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(store.detection_mode(), std::string("corner"));
 
         // a build with nothing to download with: the status says so and the download route answers 501

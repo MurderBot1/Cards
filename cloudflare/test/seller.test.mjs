@@ -91,6 +91,7 @@ function fakeDb(passwordHash) {
   const state = { sellers: new Map() };
   const run = (sql, a) => {
     if (sql.startsWith('CREATE') || sql.startsWith('DROP')) return [];
+    if (sql.includes('rate_hits')) return [];   // rate limits: abuse.test.mjs
     if (sql.includes('FROM sessions JOIN users')) return a[0] === 'julie-hash' ? [{ id: 1, username: 'julie', expires_at: 9e12 }] : a[0] === 'bob-hash' ? [{ id: 2, username: 'bob', expires_at: 9e12 }] : [];
     if (sql.startsWith('SELECT password_hash FROM users')) return [{ password_hash: passwordHash }];
     if (sql.includes('login_failures')) return [];

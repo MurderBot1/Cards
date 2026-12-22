@@ -4,6 +4,7 @@ import {
 import { isReservedName } from '../roles.js';
 
 const UNAVAILABLE = "That username or email can't be used: try another, or sign in";
+import { limitedByIp } from '../rateLimit.js';
 
 // POST { username, email, password } -> 201 { username, token, expires_at }
 export async function onRequestPost({ request, env }) {
@@ -16,6 +17,9 @@ export async function onRequestPost({ request, env }) {
   if (problem) return fail(problem, 400);
 
   const usernameLower = username.toLowerCase();
+  // counted before the look-up and the slow password hash: limits scripted sign-ups and asking which names are taken
+  const slow = await limitedByIp(env.DB, clientIp(request), 'register');
+  if (slow) return slow;
   // One answer for a taken name, a taken email and a name kept for the owner (roles.js), so it doesn't say which it was
   const taken = await env.DB.prepare('SELECT 1 AS x FROM users WHERE username_lower = ? OR email = ?').bind(usernameLower, email).first();
   if (taken || isReservedName(env, usernameLower)) return fail(UNAVAILABLE, 409);

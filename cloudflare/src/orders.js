@@ -16,19 +16,21 @@
 // The money: the buyer pays Binder (one Stripe payment for the whole cart; the card is typed on Stripe's page, with its own
 // "save my payment info" box). Binder holds it, and when a seller's parcel is DELIVERED (the carrier says so, or the buyer taps
 // "received", or 14 days pass on a hand-tracked order) it pays that seller the item price minus Binder's fee (and, when the seller
-// posted it themselves, the shipping the buyer paid). A parcel that is never shipped is refunded after 10 days.
+// posted it themselves, the shipping the buyer paid). A parcel that is never shipped is refunded after 10 days, as is one
+// with a Binder label that the carrier has not scanned 10 days after it was bought (the label is voided).
 // A hand-typed tracking number only counts when the carrier shows it going to the buyer's postal code and first scanned after
 // the payment (with Shippo on); new sellers wait a few days after delivery; holds.js lists what stops a payout.
 import { addressOf, buyerRow, saveAddress } from './buyer.js';
 import { loadCart } from './cart.js';
 import { ADMIN_RELEASED, BUYER_CONFIRMED, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, HOLD_UNVERIFIED, fileOrderReport, isHeld } from './holds.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
-import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, newId, nowSeconds } from './money.js';
-import { capturePayPalOrder, createPayPalOrder, paypalConfig, payoutToSeller, refundPayPalCapture } from './paypal.js';
+import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, UNSCANNED_LABEL_SECONDS, feeCents, feePercent, labelCapCents, newId, nowSeconds } from './money.js';
+import { capturePayPalOrder, createPayPalOrder, paypalConfig, paypalOrderState, payoutToSeller, refundPayPalCapture } from './paypal.js';
+import { limited, takeHit } from './rateLimit.js';
 import { sellerBlocked } from './reports.js';
 import { canBeReviewed } from './reviews.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
-import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking } from './shipping.js';
+import { buyLabel, neverScanned, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking, voidLabel } from './shipping.js';
 import { cardImage, cleanShipTo, cleanTracking } from './shopInput.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -94,6 +96,8 @@ const quoteOut = (priced) => ({
 export async function onQuote({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Sign in to check out', 401);
+  const slow = await limited(env.DB, user.id, 'checkout:quote');
+  if (slow) return slow;
   const priced = await priceCart(env, user, (await readJson(request)) || {});
   if (priced.error) return fail(priced.error, priced.status);
   return json({ ...quoteOut(priced), payments: paymentsOut(env) });
@@ -122,6 +126,8 @@ const lineName = (l) => `${l.name}${l.set || l.set_code ? ` (${l.set || l.set_co
 export async function onCheckout({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Sign in to check out', 401);
+  const slow = await limited(env.DB, user.id, 'checkout:create');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const provider = body.provider === 'paypal' ? 'paypal' : 'stripe';
   if (provider === 'stripe' && !stripeConfig(env).configured) return fail(`Payments aren't available yet: ${stripeConfig(env).problem}`, 503);
@@ -151,6 +157,12 @@ export async function onCheckout({ request, env }) {
       env.DB
         .prepare("INSERT INTO order_groups (id, order_id, seller_id, status, items_cents, shipping_cents, fee_cents, card_count, ship_mode, ship_service, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(g.id, orderId, g.sellerId, g.itemsCents, g.shipping.cents, feeCents(g.itemsCents, percent), g.cardCount, g.shipping.mode, g.shipping.service, at, at)
+    );
+    // where the parcel was quoted from: a label is bought from the same place, whatever the seller changes later
+    statements.push(
+      env.DB
+        .prepare('INSERT INTO order_ship_from (group_id, legal_name, phone, addr_line1, addr_line2, city, region, postal, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(g.id, g.row.legal_name, g.row.phone, g.row.addr_line1, g.row.addr_line2, g.row.city, g.row.region, g.row.postal, g.row.country)
     );
     for (const l of g.lines) {
       statements.push(
@@ -182,6 +194,8 @@ export async function onCheckout({ request, env }) {
           mode: 'payment',
           customer,
           line_items: items,
+          // cards (with Apple Pay / Google Pay) only: no delayed methods, whose money arrives days after the checkout closes
+          payment_method_types: ['card'],
           // Stripe's own "save my payment info" box, so a buyer chooses on the payment page whether to keep the card
           saved_payment_method_options: { payment_method_save: 'enabled' },
           client_reference_id: orderId,
@@ -230,9 +244,9 @@ export async function finalizePaid(env, order, { paymentRef, chargeRef }) {
       const took = await env.DB.prepare("UPDATE listings SET quantity = quantity - ?, status = CASE WHEN quantity - ? <= 0 THEN 'sold' ELSE status END, updated_at = ? WHERE id = ? AND status = 'active' AND quantity >= ?").bind(l.qty, l.qty, at, l.listing_id, l.qty).run();
       if (took.meta.changes !== 1) {
         for (const t of taken) await env.DB.prepare("UPDATE listings SET quantity = quantity + ?, status = CASE WHEN status = 'sold' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?").bind(t.qty, at, t.listing_id).run();
-        await env.DB.prepare("UPDATE orders SET status = 'cancelled', flag = 'sold_out_refunded', payment_ref = ?, charge_ref = ?, updated_at = ? WHERE id = ?").bind(paymentRef || '', chargeRef || '', at, order.id).run();
+        await env.DB.prepare("UPDATE orders SET status = 'cancelled', flag = 'refund_due_sold_out', payment_ref = ?, charge_ref = ?, updated_at = ? WHERE id = ?").bind(paymentRef || '', chargeRef || '', at, order.id).run();
         await env.DB.prepare("UPDATE order_groups SET status = 'cancelled', updated_at = ? WHERE order_id = ?").bind(at, order.id).run();
-        try { await refundMoney(env, { ...order, payment_ref: paymentRef || '', charge_ref: chargeRef || '' }, order.total_cents, `binder-soldout-${order.id}`, order.id); } catch { /* shows up as a flagged order */ }
+        await refundCancelled(env, order.id);
         return 'refunded_sold_out';
       }
       taken.push(l);
@@ -244,31 +258,90 @@ export async function finalizePaid(env, order, { paymentRef, chargeRef }) {
   const now = await orderRow(env.DB, order.id);
   if (now.status === 'cancelled') {
     // the buyer paid after the order was cancelled (the page was left open): give the money back
-    await env.DB.prepare("UPDATE orders SET payment_ref = ?, charge_ref = ?, flag = 'late_payment_refunded' WHERE id = ?").bind(paymentRef || '', chargeRef || '', order.id).run();
-    try { await refundMoney(env, { ...now, payment_ref: paymentRef || '', charge_ref: chargeRef || '' }, now.total_cents, `binder-late-${order.id}`, order.id); } catch { /* shows up as a flagged order */ }
+    await env.DB.prepare("UPDATE orders SET payment_ref = ?, charge_ref = ?, flag = 'refund_due_late', updated_at = ? WHERE id = ? AND status = 'cancelled' AND payment_ref = ''").bind(paymentRef || '', chargeRef || '', at, order.id).run();
+    await refundCancelled(env, order.id);
     return 'refunded_late';
   }
   return 'already';
 }
 
-/** Looks at the payment provider and moves a pending order along. Returns the fresh order row. */
-export async function syncOrder(env, order, { paypalApproved = false } = {}) {
-  if (order.status !== 'pending' || !order.provider_ref) return order;
+// A cancelled order that holds money is flagged 'refund_due_*' until the provider confirms the refund; the sweep repeats it.
+const REFUNDS_DUE = {
+  refund_due_sold_out: { done: 'sold_out_refunded', key: 'binder-soldout' },
+  refund_due_late: { done: 'late_payment_refunded', key: 'binder-late' },
+};
+
+const alreadyRefunded = (err) => err.stripeCode === 'charge_already_refunded' || err.providerIssue === 'CAPTURE_FULLY_REFUNDED';
+
+async function refundCancelled(env, orderId) {
+  const order = await orderRow(env.DB, orderId);
+  const due = order && order.status === 'cancelled' && REFUNDS_DUE[order.flag];
+  if (!due) return false;
   try {
-    if (order.provider === 'stripe') {
-      const session = await stripeCall(env, 'GET', `/v1/checkout/sessions/${encodeURIComponent(order.provider_ref)}?expand[0]=payment_intent`);
-      if (session.payment_status === 'paid' || session.payment_status === 'no_payment_required') {
-        const pi = session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : { id: session.payment_intent };
-        await finalizePaid(env, order, { paymentRef: pi.id, chargeRef: typeof pi.latest_charge === 'string' ? pi.latest_charge : (pi.latest_charge && pi.latest_charge.id) || '' });
-      } else if (session.status === 'expired') {
-        await cancelOrder(env, order.id, 'expired');
-      }
-    } else if (order.provider === 'paypal' && paypalApproved) {
-      const captured = await capturePayPalOrder(env, order.provider_ref, order.id);
-      if (captured.completed) await finalizePaid(env, order, { paymentRef: captured.captureId, chargeRef: captured.captureId });
+    await refundMoney(env, order, order.total_cents, `${due.key}-${order.id}`, order.id);
+  } catch (err) {
+    if (!alreadyRefunded(err)) {
+      console.error(`refund of cancelled order ${order.id} is still due: ${err.message}`);
+      await env.DB.prepare('UPDATE orders SET updated_at = ? WHERE id = ?').bind(nowSeconds(), order.id).run();
+      return false;
     }
+  }
+  await env.DB.prepare('UPDATE orders SET flag = ?, updated_at = ? WHERE id = ? AND flag = ?').bind(due.done, nowSeconds(), order.id, order.flag).run();
+  return true;
+}
+
+/** The provider no longer knows the payment at all, so there is nothing to wait for. */
+export const providerForgot = (err) => (err.stripeStatus || err.providerStatus) === 404;
+
+/**
+ * Asks the payment provider about an order and acts on the answer. Throws when the provider could not be asked, so a caller
+ * that wants to give up on the order knows it must not. Returns 'open' (the buyer can still pay), 'processing' (checkout is
+ * finished but the money is not confirmed either way: never cancel) or 'done' (nothing left to wait for).
+ * A cancelled order with no payment recorded is looked at too, so that money that arrived after all goes back.
+ */
+export async function checkOrder(env, order, { paypalApproved = false } = {}) {
+  const late = order.status === 'cancelled' && !order.payment_ref;
+  if (!order.provider_ref || (order.status !== 'pending' && !late)) return 'done';
+  if (order.provider === 'stripe') {
+    const session = await stripeCall(env, 'GET', `/v1/checkout/sessions/${encodeURIComponent(order.provider_ref)}?expand[0]=payment_intent`);
+    const pi = session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : { id: session.payment_intent };
+    if (session.payment_status === 'paid' || session.payment_status === 'no_payment_required') {
+      await finalizePaid(env, order, { paymentRef: pi.id, chargeRef: typeof pi.latest_charge === 'string' ? pi.latest_charge : (pi.latest_charge && pi.latest_charge.id) || '' });
+      return 'done';
+    }
+    if (session.status === 'expired') { await cancelOrder(env, order.id, 'expired'); return 'done'; }
+    if (session.status !== 'complete') return 'open';
+    if (pi.status !== 'canceled' && pi.status !== 'requires_payment_method') return 'processing';
+    await cancelOrder(env, order.id, 'payment_failed');
+    return 'done';
+  }
+  // PayPal takes money only when we capture, which only happens while the order is pending
+  if (order.provider !== 'paypal' || late) return 'done';
+  let result;
+  if (paypalApproved) result = await capturePayPalOrder(env, order.provider_ref, order.id);
+  else result = await paypalOrderState(env, order.provider_ref);   // was a capture made whose answer we lost?
+  if (result.completed) { await finalizePaid(env, order, { paymentRef: result.captureId, chargeRef: result.captureId }); return 'done'; }
+  return result.pending ? 'processing' : 'open';
+}
+
+/** checkOrder for a person waiting on the answer: trouble leaves the order as it was. Returns the fresh order row. */
+export async function syncOrder(env, order, options) {
+  try {
+    await checkOrder(env, order, options);
   } catch { /* the provider could not be asked just now: the order stays as it was and is looked at again later */ }
   return orderRow(env.DB, order.id);
+}
+
+/** Gives up on a pending order, but only once the provider confirms that no money is on its way. True when this call cancelled it. */
+async function giveUp(env, order, flag) {
+  try {
+    const state = await checkOrder(env, order);
+    if (state === 'processing') return false;
+    if (state === 'open' && order.provider === 'stripe') await stripeCall(env, 'POST', `/v1/checkout/sessions/${encodeURIComponent(order.provider_ref)}/expire`, {});
+  } catch (err) {
+    if (!providerForgot(err)) return false;
+  }
+  return cancelOrder(env, order.id, flag);
 }
 
 async function ownOrder(env, user, orderId) {
@@ -279,6 +352,8 @@ async function ownOrder(env, user, orderId) {
 export async function onSync({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'order:sync');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const order = await ownOrder(env, user, body.orderId);
   if (!order) return fail('That order was not found', 404);
@@ -289,16 +364,12 @@ export async function onSync({ request, env }) {
 export async function onAbandon({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'order:sync');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const order = await ownOrder(env, user, body.orderId);
   if (!order) return fail('That order was not found', 404);
-  const fresh = await syncOrder(env, order);       // maybe it was paid after all
-  if (fresh.status === 'pending') {
-    if (fresh.provider === 'stripe' && fresh.provider_ref) {
-      try { await stripeCall(env, 'POST', `/v1/checkout/sessions/${encodeURIComponent(fresh.provider_ref)}/expire`, {}); } catch { /* already over */ }
-    }
-    await cancelOrder(env, fresh.id, 'abandoned');
-  }
+  if (order.status === 'pending') await giveUp(env, order, 'abandoned');   // unless it was paid after all
   return json({ ok: true, order: (await ordersOut(env, [await orderRow(env.DB, order.id)]))[0] });
 }
 
@@ -355,7 +426,8 @@ export async function onOrders({ request, env }) {
   // checkouts, so a payment that went through shows up now. Unpaid orders themselves are never shown.
   const at = nowSeconds();
   const open = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 3").bind(user.id, at).all()).results;
-  for (const o of open) await syncOrder(env, o);
+  // past the limit the list is still shown; the providers just aren't asked again
+  if (open.length && !(await takeHit(env.DB, user.id, 'order:sync'))) for (const o of open) await syncOrder(env, o);
   const rows = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status NOT IN ('cancelled', 'pending') ORDER BY created_at DESC LIMIT 50").bind(user.id).all()).results;
   const orders = await ordersOut(env, rows);
   return json({ orders });
@@ -465,6 +537,7 @@ async function finishRefund(env, order, group, from, reason) {
   const at = nowSeconds();
   const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ? AND status = 'refunding'").bind(cents, at, group.id).run();
   if (settled.meta.changes !== 1) return { ok: true };   // somebody else settled it (and restocked)
+  if (from === 'awaiting_shipment' || from === 'shipped') await voidLabels(env, group.id);
   if (from === 'awaiting_shipment') {
     await releaseLabelClaim(env.DB, group.id);
     const lines = await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(group.id).all();
@@ -504,6 +577,19 @@ export async function onSellerRefund({ request, env }) {
 
 // ---- shipping and delivery ----------------------------------------------------------------------------------------------
 
+async function askVoid(env, transactionId) {
+  const status = await voidLabel(env, transactionId);
+  if (status === 'void_refused') console.error(`Shippo would not refund label ${transactionId}`);
+  await env.DB.prepare('UPDATE shipping_labels SET status = ?, updated_at = ? WHERE transaction_id = ?').bind(status, nowSeconds(), transactionId).run();
+}
+
+/** A sale that will not be shipped: get the label money back. Whatever can't be asked now is repeated by the sweep. */
+export async function voidLabels(env, groupId) {
+  await env.DB.prepare("UPDATE shipping_labels SET status = 'void_due', updated_at = ? WHERE group_id = ? AND status = 'bought'").bind(nowSeconds(), groupId).run();
+  const rows = (await env.DB.prepare("SELECT transaction_id FROM shipping_labels WHERE group_id = ? AND status = 'void_due'").bind(groupId).all()).results;
+  for (const r of rows) await askVoid(env, r.transaction_id);
+}
+
 async function shippedGroup(env, groupId) {
   return env.DB.prepare(`SELECT g.*, o.ship_name, o.ship_phone, o.ship_line1, o.ship_line2, o.ship_city, o.ship_region, o.ship_postal, o.ship_country FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?`).bind(groupId).first();
 }
@@ -518,20 +604,24 @@ export async function onLabel({ request, env }) {
   if (claim.meta.changes !== 1) return fail('That order is not waiting to be shipped', 409);
   try {
     const full = await shippedGroup(env, group.id);
+    const from = await env.DB.prepare('SELECT * FROM order_ship_from WHERE group_id = ?').bind(group.id).first();
     const label = await buyLabel(env, {
-      seller: await sellerRow(env.DB, user.id),
+      seller: from || (await sellerRow(env.DB, user.id)),   // orders from before the snapshot use the profile
+      maxCents: labelCapCents(group.shipping_cents),
       to: { name: full.ship_name, phone: full.ship_phone, line1: full.ship_line1, line2: full.ship_line2, city: full.ship_city, region: full.ship_region, postal: full.ship_postal, country: full.ship_country },
       cardCount: group.card_count,
       metadata: group.id,
     });
     const at = nowSeconds();
+    if (label.transactionId) await env.DB.prepare("INSERT OR IGNORE INTO shipping_labels (transaction_id, group_id, status, updated_at) VALUES (?, ?, 'bought', ?)").bind(label.transactionId, group.id, at).run();
     const saved = await env.DB
       .prepare("UPDATE order_groups SET status = 'shipped', tracking_mode = 'shippo', carrier = ?, tracking_number = ?, tracking_url = ?, label_url = ?, label_cost_cents = ?, ship_service = ?, shipped_at = ?, tracking_status = 'PRE_TRANSIT', updated_at = ? WHERE id = ? AND status = 'awaiting_shipment' AND tracking_mode = 'buying'")
       .bind(label.carrier, label.trackingNumber, label.trackingUrl || trackingLink(label.carrier, label.trackingNumber), label.labelUrl, label.labelCostCents, label.service, at, at, group.id)
       .run();
     if (saved.meta.changes !== 1) {
-      // the sale was settled while Shippo was working: don't bring it back. The label was paid for, so leave a trace to void it by.
+      // the sale was settled while Shippo was working: don't bring it back, and ask for the label money back
       console.error(`Unused shipping label for group ${group.id}: ${label.carrier} ${label.trackingNumber}`);
+      await voidLabels(env, group.id);
       await env.DB.prepare("UPDATE order_groups SET tracking_mode = '' WHERE id = ? AND tracking_mode = 'buying'").bind(group.id).run();
       return fail('That order is no longer waiting to be shipped, so do not use the label', 409);
     }
@@ -725,14 +815,20 @@ export async function runMaintenance(env) {
   await resumeClaims(env, at);
   const stale = (await env.DB.prepare("SELECT * FROM orders WHERE status = 'pending' AND expires_at < ? LIMIT 50").bind(at).all()).results;
   for (const order of stale) {
-    const fresh = await syncOrder(env, order);
-    if (fresh.status === 'pending') {
-      if (fresh.provider === 'stripe' && fresh.provider_ref) { try { await stripeCall(env, 'POST', `/v1/checkout/sessions/${encodeURIComponent(fresh.provider_ref)}/expire`, {}); } catch { /* already over */ } }
-      if (await cancelOrder(env, fresh.id, 'expired')) report.expired++;
-    }
+    if (await giveUp(env, order, 'expired')) report.expired++;
+    // still pending: the payment is on its way, or the provider could not be asked. Look again in an hour.
+    else await env.DB.prepare("UPDATE orders SET expires_at = ? WHERE id = ? AND status = 'pending'").bind(at + 3600, order.id).run();
   }
+  const due = (await env.DB.prepare("SELECT id FROM orders WHERE status = 'cancelled' AND flag IN ('refund_due_sold_out', 'refund_due_late') ORDER BY updated_at LIMIT 10").all()).results;
+  for (const o of due) if (await refundCancelled(env, o.id)) report.retried++;
   const unshipped = (await env.DB.prepare("SELECT g.* FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.status = 'awaiting_shipment' AND o.paid_at < ? LIMIT 25").bind(at - UNSHIPPED_REFUND_SECONDS).all()).results;
   for (const g of unshipped) if ((await refundGroup(env, g, { reason: 'seller_never_shipped' })).ok) report.autoRefunded++;
+  // a label was bought (the sale reads 'shipped') but the parcel never reached the carrier: the buyer is not left waiting for ever
+  const unused = (await env.DB.prepare("SELECT g.* FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.status = 'shipped' AND g.tracking_mode = 'shippo' AND g.tracking_status IN ('', 'PRE_TRANSIT', 'UNKNOWN') AND g.shipped_at < ? AND o.flag != 'disputed' ORDER BY g.last_polled, g.shipped_at LIMIT 25").bind(at - UNSCANNED_LABEL_SECONDS).all()).results;
+  for (const g of unused) {
+    if (!(await neverScanned(env, g.carrier, g.tracking_number))) continue;
+    if ((await refundGroup(env, g, { reason: 'label_never_used' })).ok) report.autoRefunded++;
+  }
   const overdue = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND release_at IS NOT NULL AND release_at < ? AND (hold & 15) = 0 LIMIT 25").bind(at).all()).results;
   for (const g of overdue) {
     if (shippoConfigured(env)) {   // the carriers can be asked: time alone does not pay for a number that shows nothing
@@ -742,6 +838,8 @@ export async function runMaintenance(env) {
     }
     if ((await markDelivered(env, g, 'timeout')).changed) report.autoReleased++;
   }
+  const voids = (await env.DB.prepare("SELECT transaction_id FROM shipping_labels WHERE status = 'void_due' ORDER BY updated_at LIMIT 10").all()).results;
+  for (const v of voids) await askVoid(env, v.transaction_id);
   const followed = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND tracking_number != '' AND last_polled < ? ORDER BY last_polled LIMIT 20").bind(at - 3 * 3600).all()).results;
   for (const g of followed) {
     await env.DB.prepare('UPDATE order_groups SET last_polled = ? WHERE id = ?').bind(at, g.id).run();

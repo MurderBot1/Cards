@@ -11,6 +11,7 @@
 import { confirmPassword, fail, json, readJson, sessionUser } from './lib.js';
 import { cleanSeller } from './sellerInput.js';
 import { paypalConfig } from './paypal.js';
+import { limited } from './rateLimit.js';
 import { sellerBlocked } from './reports.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -106,6 +107,8 @@ export async function onSellerGet({ request, env }) {
 export async function onSellerSave({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:save');
+  if (slow) return slow;
   const body = await readJson(request);
   const { seller, error } = cleanSeller(body);
   if (error) return fail(error, 400);
@@ -134,6 +137,8 @@ export async function onSellerSave({ request, env }) {
 export async function onSellerStripe({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:stripe');
+  if (slow) return slow;
   const row = await sellerRow(env.DB, user.id);
   if (!row) return fail('Register as a seller first', 404);
   // Stripe's pages are where the bank or debit card is entered and changed, so the link to them takes the password too
@@ -173,6 +178,8 @@ export async function onSellerStripe({ request, env }) {
 export async function onSellerDelete({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:delete');
+  if (slow) return slow;
   const refused = await confirmPassword(env.DB, request, user, ((await readJson(request)) || {}).password);
   if (refused) return refused;
   const row = await sellerRow(env.DB, user.id);

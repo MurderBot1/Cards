@@ -7,7 +7,7 @@
 import { json } from './lib.js';
 import { nowSeconds } from './money.js';
 import { fileOrderReport } from './holds.js';
-import { applyTracking, reversePayout, syncOrder } from './orders.js';
+import { applyTracking, checkOrder, providerForgot, reversePayout, voidLabels } from './orders.js';
 import { shippoCarrierToken, trackingStatus } from './shipping.js';
 
 const encoder = new TextEncoder();
@@ -60,7 +60,17 @@ export async function onStripeWebhook({ request, env }) {
   if (event.type.startsWith('checkout.session.')) {
     const orderId = (obj.metadata && obj.metadata.order_id) || obj.client_reference_id;
     const order = orderId ? await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first() : null;
-    if (order) await syncOrder(env, order);   // asks Stripe itself, so a forged or stale body can change nothing
+    if (order) {
+      try {
+        await checkOrder(env, order);   // asks Stripe itself, so a forged or stale body can change nothing
+      } catch (err) {
+        // not remembered, and an error answer: Stripe sends the event again
+        if (!providerForgot(err)) {
+          console.error(`webhook ${event.type} for ${order.id}: ${err.message}`);
+          return json({ error: 'Could not check the payment, send it again' }, 503);
+        }
+      }
+    }
   } else if (event.type === 'charge.refunded') {
     const order = await orderForPayment(env.DB, obj.payment_intent);
     if (order && obj.refunded === true && order.status === 'paid') {
@@ -79,6 +89,7 @@ export async function onStripeWebhook({ request, env }) {
         if (settled.meta.changes !== 1) { busy = true; continue; }
         // the seller still has money for a sale the buyer got back: put it in front of the admins
         if (reversal && reversal.flag) await fileOrderReport(env.DB, g.id, 'reversal_failed', 'Refunded in Stripe after the seller was paid, and the payment to the seller could not be taken back.');
+        if (g.status === 'awaiting_shipment' || g.status === 'shipped') await voidLabels(env, g.id);
         if (g.status === 'awaiting_shipment') {
           const lines = (await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(g.id).all()).results;
           for (const l of lines) await env.DB.prepare('UPDATE listings SET quantity = quantity + ? WHERE id = ?').bind(l.qty, l.listing_id).run();

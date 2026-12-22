@@ -27,7 +27,7 @@ Response error(int status, const std::string& message) { return Response::json(s
 
 // Request body as a JSON object, or a 400 explaining why not.
 bool parse_object(const Request& req, json& out, Response& failure) {
-    out = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+    out = cardstore::parse_untrusted(req.body);
     if (out.is_discarded() || !out.is_object()) {
         failure = error(400, "request body must be a JSON object");
         return false;

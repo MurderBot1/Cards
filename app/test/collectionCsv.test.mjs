@@ -166,3 +166,14 @@ test('file names for exports', () => {
   assert.equal(exportFileName('   '), 'Binder collection.csv');
   assert.equal(exportFileName(null), 'Binder collection.csv');
 });
+
+test('text a spreadsheet would run as a formula is exported as text, and reads back unchanged', () => {
+  const names = ['=HYPERLINK("http://x","y")', '+2 Mace', '-1/-1', '@SUM(A1)', 'a;=cmd'];
+  const csv = exportCollectionCsv({ name: '=list', cards: names.map((name) => ({ name, game: 'mtg', quantity: 1 })) });
+  const rows = parseCsv(csv, ',').slice(1);
+  assert.deepEqual(rows.map((r) => r[1]), [`'${names[0]}`, "'+2 Mace", "'-1/-1", "'@SUM(A1)", 'a;=cmd']);
+  assert.ok(rows.every((r) => r[0] === '1' && r[12] === "'=list"));
+  assert.ok(csv.includes('"a;=cmd"'));
+  assert.deepEqual(parseCollectionCsv(csv).rows.map((r) => r.name), names);
+  assert.equal(toCsv([[-5]]), '-5\r\n');
+});

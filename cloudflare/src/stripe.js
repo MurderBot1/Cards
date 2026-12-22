@@ -74,6 +74,7 @@ export async function stripeCall(env, method, path, params = null, { idempotency
     err.status = res.status >= 500 ? 502 : 400;
     err.stripeStatus = res.status;
     err.stripeType = data && data.error && data.error.type;
+    err.stripeCode = data && data.error && data.error.code;
     throw err;
   }
   return data;

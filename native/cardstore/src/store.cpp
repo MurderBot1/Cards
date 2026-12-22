@@ -77,13 +77,12 @@ std::string kind_word(const json& kind) { return valid_kind(kind) ? kind.get<std
 bool is_deck(const json& list) { return list.contains("kind") && list["kind"] == "deck"; }
 // A whole number of copies from 0 (as a JSON number), or -1 when it is not one.
 long long whole_copies(const json& v) {
-    if (v.is_number_integer()) return v.get<long long>() >= 0 ? v.get<long long>() : -1;
-    if (v.is_number_float()) {
-        double d = v.get<double>();
-        return d >= 0 && d == static_cast<double>(static_cast<long long>(d)) ? static_cast<long long>(d) : -1;
-    }
-    return -1;
+    if (!v.is_number()) return -1;
+    const double d = v.get<double>();  // checked as a double first: converting an enormous one is undefined
+    return d >= 0 && d <= 1e15 && d == static_cast<double>(static_cast<long long>(d)) ? static_cast<long long>(d) : -1;
 }
+// A number that can safely be read as a time or a count.
+bool sane_number(const json& v) { return v.is_number() && v.get<double>() >= -1e15 && v.get<double>() <= 1e15; }
 // Writes how many copies of a card the person has: only when there is something to say, and never more than needed.
 constexpr int kMaxCommanders = 2;  // a commander and a partner
 
@@ -147,14 +146,16 @@ void clean_fields(json& card) {
 bool clean_stored_card(json& card) {
     if (!card.is_object()) return false;
     clean_fields(card);
+    // no card field holds a list or an object
+    for (auto it = card.begin(); it != card.end();) it = it->is_structured() ? card.erase(it) : std::next(it);
     if (!card.contains("name") || card["name"] == json("") || !valid_game(card.value("game", json()))) return false;
     if (card.contains("condition") && !(card["condition"].is_string() && valid_condition(card["condition"].get<std::string>())))
         card["condition"] = kDefaultCondition;
-    if (!card.contains("quantity") || !card["quantity"].is_number()) card["quantity"] = 1;
+    if (!card.contains("quantity") || !sane_number(card["quantity"])) card["quantity"] = 1;
     if (card.contains("owned") && whole_copies(card["owned"]) <= 0) card.erase("owned");
     if (card.contains("commander") && card["commander"] != json(true)) card.erase("commander");
     if (card.contains("board") && card["board"] != json("side") && card["board"] != json("maybe")) card.erase("board");
-    if (card.contains("updated") && !card["updated"].is_number()) card.erase("updated");
+    if (card.contains("updated") && !sane_number(card["updated"])) card.erase("updated");
     return true;
 }
 
@@ -169,6 +170,26 @@ json default_settings() {
     return {{"theme", "dark"}, {"fontSize", "medium"}, {"requestRate", "medium"}, {"minImageQuality", "medium"}, {"detectionMode", "card"}};
 }
 json empty_db() { return {{"collections", json::array()}, {"settings", default_settings()}}; }
+
+// The settings there are and the values each may have (app/index.html offers the same).
+bool known_setting(const std::string& key) { return default_settings().contains(key); }
+bool valid_setting(const std::string& key, const json& value) {
+    if (!value.is_string()) return false;
+    const std::string v = value.get<std::string>();
+    if (key == "theme") return v == "light" || v == "dark" || v == "system" || v == "contrast";
+    if (key == "fontSize") return v == "small" || v == "medium" || v == "large";
+    if (key == "requestRate" || key == "minImageQuality") return v == "low" || v == "medium" || v == "high";
+    return key == "detectionMode" && (v == "card" || v == "corner");
+}
+
+// Removal times (a list's `tomb`, the db's `deleted`): numbers only.
+json clean_times(const json& times) {
+    json out = json::object();
+    if (times.is_object())
+        for (auto it = times.begin(); it != times.end(); ++it)
+            if (sane_number(it.value())) out[it.key()] = it.value();
+    return out;
+}
 
 Result error(int status, const std::string& message) { return {status, json{{"error", message}}}; }
 
@@ -200,7 +221,7 @@ long long system_now_ms() {
 // `updated` of a stored collection/card; 1 for data written before stamps existed (older than any real edit).
 long long stamp_of(const json& v) {
     auto it = v.find("updated");
-    return it != v.end() && it->is_number() ? it->get<long long>() : 1;
+    return it != v.end() && sane_number(*it) ? it->get<long long>() : 1;
 }
 
 std::string random_id() {
@@ -215,6 +236,25 @@ std::string random_id() {
 
 }  // namespace
 
+json parse_untrusted(const std::string& text) {
+    int depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char ch = text[i];
+        if (quoted) {
+            if (ch == '\\') ++i;
+            else if (ch == '"') quoted = false;
+        } else if (ch == '"') {
+            quoted = true;
+        } else if (ch == '[' || ch == '{') {
+            if (++depth > kMaxJsonDepth) return json(json::value_t::discarded);
+        } else if (ch == ']' || ch == '}') {
+            --depth;
+        }
+    }
+    return json::parse(text, nullptr, /*allow_exceptions=*/false);
+}
+
 Store::Store(fs::path db_path, std::function<std::string()> make_id, std::function<long long()> now_ms)
     : db_path_(std::move(db_path)),
       make_id_(make_id ? std::move(make_id) : random_id),
@@ -228,9 +268,24 @@ json Store::load_locked() {
         throw std::runtime_error("db.json is not valid JSON: " + db_path_.string());
     if (!db.contains("collections") || !db["collections"].is_array()) db["collections"] = json::array();
     if (!db.contains("settings") || !db["settings"].is_object()) db["settings"] = default_settings();
-    // (also for what was saved before the fields were checked)
-    for (auto& c : db["collections"])
-        if (c.is_object() && c.contains("cards") && c["cards"].is_array()) c["cards"] = clean_cards(c["cards"]);
+    // (also for what was saved before the fields were checked: one bad value must not stop everything that reads the file)
+    json collections = json::array();
+    for (auto& c : db["collections"]) {
+        if (!c.is_object() || !c.contains("id") || !c["id"].is_string()) continue;
+        if (!c.contains("name") || !c["name"].is_string()) c["name"] = "";
+        c["cards"] = c.contains("cards") && c["cards"].is_array() ? clean_cards(c["cards"]) : json::array();
+        if (c.contains("tomb")) c["tomb"] = clean_times(c["tomb"]);
+        if (c.contains("updated") && !sane_number(c["updated"])) c.erase("updated");
+        collections.push_back(std::move(c));
+    }
+    db["collections"] = std::move(collections);
+    if (db.contains("deleted")) db["deleted"] = clean_times(db["deleted"]);
+    json& settings = db["settings"];
+    for (auto it = settings.begin(); it != settings.end();) {
+        if (!known_setting(it.key())) { it = settings.erase(it); continue; }
+        if (!valid_setting(it.key(), it.value())) it.value() = default_settings()[it.key()];
+        ++it;
+    }
     return db;
 }
 
@@ -742,7 +797,7 @@ Result Store::sync_apply(const json& body) {
         }
 
         if (doc.contains("deleted")) {
-            if (!doc["deleted"].is_number()) continue;
+            if (!sane_number(doc["deleted"])) continue;
             if (local) {
                 json kept = json::array();
                 for (auto& c : db["collections"])
@@ -764,7 +819,7 @@ Result Store::sync_apply(const json& body) {
         }
 
         json merged = {{"id", id}, {"name", doc["name"]}, {"cards", clean_cards(doc["cards"])}, {"updated", stamp_of(doc)}};
-        if (doc.contains("tomb") && doc["tomb"].is_object()) merged["tomb"] = doc["tomb"];
+        if (doc.contains("tomb") && doc["tomb"].is_object()) merged["tomb"] = clean_times(doc["tomb"]);
         if (doc.contains("kind") && is_special_kind(doc["kind"])) merged["kind"] = doc["kind"];
         if (merged.value("kind", "") == "deck" && doc.contains("game") && doc.contains("format") &&
             valid_deck_format(doc["game"], doc["format"])) {
@@ -792,7 +847,11 @@ Result Store::update_settings(const json& body) {
     if (!body.is_object()) return error(400, "settings must be a JSON object");
     std::lock_guard<std::mutex> lock(mu_);
     json db = load_locked();
-    for (auto it = body.begin(); it != body.end(); ++it) db["settings"][it.key()] = it.value();
+    // unknown keys are ignored; a value a setting can't have refuses the whole request
+    for (auto it = body.begin(); it != body.end(); ++it)
+        if (known_setting(it.key()) && !valid_setting(it.key(), it.value())) return error(400, "that is not a value " + it.key() + " can have");
+    for (auto it = body.begin(); it != body.end(); ++it)
+        if (known_setting(it.key())) db["settings"][it.key()] = it.value();
     save_locked(db);
     return {200, db["settings"]};
 }

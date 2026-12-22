@@ -21,6 +21,7 @@ import { showToast } from './ui.js';
 const META_PREFIX = 'binder_sync_meta:';
 const OWNER_KEY = 'binder_sync_owner'; // whose collections are on this device
 const BATCH = 40; // collections per request (the service accepts up to 90)
+const BATCH_BYTES = 4 * 1024 * 1024; // and about this much in one request (the service refuses over 12 MB)
 const AFTER_CHANGE_MS = 4000;
 const PERIODIC_MS = 5 * 60 * 1000;
 
@@ -59,9 +60,21 @@ function setOwner(username) {
   try { localStorage.setItem(OWNER_KEY, username); } catch (e) { /* ignore */ }
 }
 
-const chunk = (list, size) => {
+// Splits into requests of at most `count` collections and roughly `bytes` (a larger one goes alone).
+export const chunk = (list, count, bytes) => {
   const out = [];
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  let size = 0;
+  for (const item of list) {
+    const length = new TextEncoder().encode(JSON.stringify(item)).length;
+    const last = out[out.length - 1];
+    if (last && last.length < count && size + length <= bytes) {
+      last.push(item);
+      size += length;
+    } else {
+      out.push([item]);
+      size = length;
+    }
+  }
   return out;
 };
 
@@ -100,7 +113,7 @@ async function runSync(session) {
   };
 
   let cursor = meta.cursor;
-  const batches = chunk(dirty, BATCH);
+  const batches = chunk(dirty, BATCH, BATCH_BYTES);
   if (batches.length === 0) batches.push([]);
   for (let i = 0; i < batches.length; i++) {
     let response = await accountRequest('/sync', {
