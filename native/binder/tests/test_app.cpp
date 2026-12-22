@@ -47,8 +47,6 @@ int main() {
         binder::AppOptions options;
         options.paths = make_paths(user_data);
         options.log = [&](const std::string& m) { messages.push_back(m); };
-        options.auth.port = 1;  // nothing there
-        options.auth.timeout_ms = 300;
         binder::App app(std::move(options));
 
         // constructing the app creates what the user would otherwise have to
@@ -90,7 +88,7 @@ int main() {
         auto scan = cli.Post("/api/scan", junk);
         CHECK(scan && scan->status == 400);
         CHECK(scan && json::parse(scan->body)["error"] == "Could not read that image");
-        CHECK(cli.Post("/api/auth/login", "{\"username\":\"a\",\"password\":\"b\"}", "application/json")->status == 502);
+        CHECK(cli.Post("/api/auth/login", "{\"username\":\"a\",\"password\":\"b\"}", "application/json")->status == 404);
 
         // warming up in the background is harmless (and safe to drop the app right after)
         app.warm_up_in_background();

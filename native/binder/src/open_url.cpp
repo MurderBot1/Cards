@@ -47,10 +47,25 @@ bool plain_url_chars(const std::string& url) {
     }
     return true;
 }
+// A browser resolves "." and ".." segments (also written %2e) after the prefix check, which would lead anywhere on GitHub.
+bool has_dot_segments(const std::string& url) {
+    std::string path = url.substr(0, url.find_first_of("?#"));
+    for (char& c : path) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (path.find("%2f") != std::string::npos || path.find("%5c") != std::string::npos) return true;
+    for (size_t at; (at = path.find("%2e")) != std::string::npos;) path.replace(at, 3, ".");
+    for (size_t start = 0; start <= path.size();) {
+        size_t end = path.find('/', start);
+        if (end == std::string::npos) end = path.size();
+        const std::string segment = path.substr(start, end - start);
+        if (segment == "." || segment == "..") return true;
+        start = end + 1;
+    }
+    return false;
+}
 }  // namespace
 
 bool is_release_url(const std::string& url) {
-    return url.size() <= kMaxUrl && url.rfind(kReleasePrefix, 0) == 0 && plain_url_chars(url);
+    return url.size() <= kMaxUrl && url.rfind(kReleasePrefix, 0) == 0 && plain_url_chars(url) && !has_dot_segments(url);
 }
 
 bool is_openable_url(const std::string& url) {

@@ -94,9 +94,7 @@ int main() {
     store.ensure_exists();
     FakeEngine engine;
     binder::SetupStatus setup;
-    binder::ApiContext ctx{store, engine, {}, fs::path(BINDER_REPO_APP_DIR), &setup};
-    ctx.auth.port = 1;  // nothing listens here -> "login server unavailable"
-    ctx.auth.timeout_ms = 500;
+    binder::ApiContext ctx{store, engine, fs::path(BINDER_REPO_APP_DIR), &setup};
 
     cardhttp::Server server;
     binder::register_routes(server, ctx);
@@ -252,6 +250,12 @@ int main() {
     CHECK_EQ(cli.Post("/api/open-url", json{{"url", "https://connect.stripe.com/x y"}}.dump(), kJson)->status, 400);
     CHECK(!binder::is_release_url(std::string("https://github.com/MurderBot1/Cards/releases/a\0b", 48)));  // an embedded NUL
     CHECK(!binder::is_release_url("https://github.com/MurderBot1/Cards/releases/a'b"));
+    for (const char* out : {"https://github.com/MurderBot1/Cards/releases/../../../other/repo", "https://github.com/MurderBot1/Cards/releases/%2e%2E/x",
+                            "https://github.com/MurderBot1/Cards/releases/./x", "https://github.com/MurderBot1/Cards/releases/..%2f..%2fx",
+                            "https://github.com/MurderBot1/Cards/releases/x/.."}) {
+        CHECK(!binder::is_openable_url(out));
+    }
+    CHECK(binder::is_release_url("https://github.com/MurderBot1/Cards/releases/download/v1.2.3/a..b.deb?x=../y"));
     CHECK_EQ(cli.Post("/api/open-url", "{}", kJson)->status, 400);
     CHECK_EQ(cli.Post("/api/open-url", json{{"url", 5}}.dump(), kJson)->status, 400);
     CHECK_EQ(opened.size(), static_cast<size_t>(1));  // none of the bad ones got through
@@ -499,13 +503,9 @@ int main() {
     CHECK_EQ(binder::min_blur_score_for("medium"), 40.0);
     CHECK_EQ(binder::min_blur_score_for("nonsense"), 40.0);
 
-    // ---- auth: validation before the socket, "unavailable" -> 502
-    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":\"\",\"password\":\"x\"}", kJson)->status, 400);
-    CHECK_EQ(cli.Post("/api/auth/register", "{\"username\":\"a b\",\"password\":\"x\"}", kJson)->status, 400);
-    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":123,\"password\":\"x\"}", kJson)->status, 400);
-    auto down = cli.Post("/api/auth/login", "{\"username\":\"alice\",\"password\":\"pw\"}", kJson);
-    CHECK_EQ(down->status, 502);
-    CHECK(parse(down)["error"].get<std::string>().rfind("Login server unavailable", 0) == 0);
+    // the old LoginServer bridge is gone
+    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":\"alice\",\"password\":\"pw\"}", kJson)->status, 404);
+
 
     // ---- delete
     auto del = cli.Delete("/api/collections/" + cid);

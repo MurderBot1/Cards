@@ -28,6 +28,19 @@ namespace fs = std::filesystem;
 
 namespace binder {
 
+namespace {
+// The request line as it goes into the log: the path arrives decoded, so a %0A in it would otherwise start a new line.
+std::string printable(const std::string& text) {
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : text) {
+        if (c < 0x20 || c == 0x7f) out += std::string("\\x") + hex[c >> 4] + hex[c & 15];
+        else out += static_cast<char>(c);
+    }
+    return out;
+}
+}  // namespace
+
 struct App::Impl {
     AppOptions options;
     cardstore::Store store;
@@ -46,7 +59,7 @@ struct App::Impl {
           store(options.paths.db_path),
           engine(make_engine(options)),
           api_log(options.paths.log_dir / "api.log"),
-          ctx{store, *engine, options.auth, options.paths.frontend_dir, setup.get()} {
+          ctx{store, *engine, options.paths.frontend_dir, setup.get()} {
         ctx.save_dir = options.paths.downloads_dir;
         ctx.api_token = options.api_token;
         ctx.lan = options.lan;
@@ -118,7 +131,7 @@ App::App(AppOptions options) {
         if (e.path.rfind("/api/", 0) != 0) return;  // only API traffic, not the static frontend
         char duration[32];
         std::snprintf(duration, sizeof(duration), "%.1f", e.duration_ms);
-        impl_->api_log.write(e.method + " " + e.path + (e.query_string.empty() ? "" : "?" + e.query_string) + " -> " +
+        impl_->api_log.write(printable(e.method + " " + e.path + (e.query_string.empty() ? "" : "?" + e.query_string)) + " -> " +
                              std::to_string(e.status) + " (" + duration + "ms) from " + e.remote_addr);
     });
     register_routes(impl_->server, impl_->ctx);
