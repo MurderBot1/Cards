@@ -2,6 +2,9 @@
   "name": "binder-accounts",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "db:local": "wrangler d1 execute binder-accounts --local --file=schema.sql",
     "dev": "npm run db:local && wrangler dev",
@@ -9,6 +12,6 @@
   },
   "devDependencies": {
     "sql.js": "^1.17.0",
-    "wrangler": "^3.114.0"
+    "wrangler": "^4.176.2"
   }
 }

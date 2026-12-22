@@ -28,6 +28,23 @@ std::string safe_filename(const std::string& uid) {
     return out;
 }
 
+namespace {
+
+// Stops the workers taking more jobs and joins them on every way out: destroying a running std::thread (when the
+// catalog write on the calling thread throws) ends the process.
+struct JoinWorkers {
+    std::vector<std::thread>& pool;
+    std::atomic<std::size_t>& next;
+    std::size_t end;
+    ~JoinWorkers() {
+        next = end;
+        for (auto& t : pool)
+            if (t.joinable()) t.join();
+    }
+};
+
+}  // namespace
+
 // ============================================================================
 // images
 // ============================================================================
@@ -96,6 +113,7 @@ ImageStats download_images(cardcatalog::Writer& writer, cardfetch::Fetcher& fetc
         }
     };
     std::vector<std::thread> pool;
+    JoinWorkers join_workers{pool, next, jobs.size()};
     int n_threads = std::max(1, std::min<int>(workers, static_cast<int>(jobs.size())));
     for (int i = 0; i < n_threads; ++i) pool.emplace_back(worker);
 

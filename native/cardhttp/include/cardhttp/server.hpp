@@ -42,6 +42,8 @@ struct Response {
 
 using Handler = std::function<Response(const Request&)>;
 
+struct Guard;  // cardhttp/guard.hpp
+
 struct AccessLogEntry {
     std::string method, path, query_string, remote_addr;
     int status = 0;
@@ -64,6 +66,17 @@ public:
     void serve_directory(const std::string& url_prefix, const std::filesystem::path& dir);
     // GET <url_path> -> one file.
     void serve_file(const std::string& url_path, const std::filesystem::path& file);
+
+    // Headers added to every response that doesn't set them itself. Set them before serving.
+    void set_default_headers(const std::map<std::string, std::string>& headers);
+
+    // Refuses requests the guard doesn't let through, on every route and served file, and answers its sign-in
+    // address. Set it before serving.
+    void set_guard(const Guard& guard);
+
+    // The largest request body accepted (413 beyond it); 96 MiB unless changed. Set it before serving. Bodies must
+    // say their size up front: chunked ones, and POST/PUT/PATCH without Content-Length, are answered 411.
+    void set_max_body(size_t bytes);
 
     // Called after every response (any thread).
     void on_access(std::function<void(const AccessLogEntry&)> callback);

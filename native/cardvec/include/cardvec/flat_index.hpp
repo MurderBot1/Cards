@@ -59,6 +59,8 @@ public:
     // rebuilt (see build_scanner_models.py) after switching to cardvec.
     void save(const std::string& path) const;
     static FlatIndexIP load(const std::string& path);
+    // Throws, as load() does, unless the file's header is sound and matches its size; reads only the header.
+    static void check_file(const std::string& path);
 
     // True if every row is already unit length (within `tolerance`; all-zero rows don't count, as normalize_L2
     // leaves them alone). One pass over the rows.

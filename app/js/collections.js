@@ -14,7 +14,7 @@ import { syncNow } from './sync.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
-import { artHtml, gameName } from './dom.js';
+import { artHtml, escapeHtml, gameName } from './dom.js';
 import { openSheet } from './sheet.js';
 import { rarityLine } from './rarityCounts.js';
 import { alsoIn, alsoInText } from './alsoIn.js';
@@ -248,12 +248,6 @@ function cardThumb(card) {
     return `<img src="${escapeHtml(card.image)}" alt="" loading="lazy">`;
   }
   return cardIcon();
-}
-
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
 }
 
 function setGamePicker(container, value) {
@@ -869,9 +863,9 @@ function renderCardList(filter) {
       <div class="card-info" data-action="open-detail">
         <p class="card-name">${escapeHtml(card.name)}</p>
         <p class="card-meta">
-          <span class="game-dot game-dot--${card.game}" title="${GAME_LABELS[card.game] || ''}"></span>
+          <span class="game-dot game-dot--${escapeHtml(card.game)}" title="${escapeHtml(GAME_LABELS[card.game] || '')}"></span>
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
-          <span class="condition-badge" title="${escapeHtml(condition)}">${CONDITION_ABBR[condition] || condition}</span>
+          <span class="condition-badge" title="${escapeHtml(condition)}">${escapeHtml(CONDITION_ABBR[condition] || condition)}</span>
           ${card.foil === true ? '<span class="foil-badge" title="Foil">FOIL</span>' : ''}
           ${card.language && card.language !== 'English' ? `<span class="lang-badge" title="${escapeHtml(card.language)}">${escapeHtml(card.language)}</span>` : ''}
           ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
@@ -883,7 +877,7 @@ function renderCardList(filter) {
       </div>
       <div class="card-qty">
         <button class="qty-btn" data-action="dec" aria-label="Decrease quantity"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-        <span>${card.quantity}</span>
+        <span>${escapeHtml(card.quantity)}</span>
         <button class="qty-btn" data-action="inc" aria-label="Increase quantity"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
     `;
@@ -2190,7 +2184,7 @@ function appendSearchResults(results) {
       <div class="card-info">
         <p class="card-name">${escapeHtml(card.name)}</p>
         <p class="card-meta">
-          <span class="game-dot game-dot--${card.game}"></span>
+          <span class="game-dot game-dot--${escapeHtml(card.game)}"></span>
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
         </p>
       </div>

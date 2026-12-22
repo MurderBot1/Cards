@@ -52,6 +52,7 @@ function orderHtml(o) {
       ${trackingHtml(g)}
       <div class="order-actions">
         ${g.canConfirm ? '<button class="btn btn-secondary btn-small" type="button" data-act="received">I received it</button>' : ''}
+        ${g.canDispute ? '<button class="btn btn-secondary btn-small" type="button" data-act="dispute">I didn\u2019t get it</button>' : ''}
         ${g.canCancel ? '<button class="btn btn-secondary btn-small" type="button" data-act="cancel">Cancel &amp; refund</button>' : ''}
         ${g.canReview ? '<button class="btn btn-secondary btn-small" type="button" data-act="review">Review the seller</button>' : ''}
         ${g.review ? `<span class="setting-hint">Your review: <span aria-label="${g.review.rating} out of 5">${starsText(g.review.rating)}</span></span>` : ''}
@@ -169,7 +170,7 @@ async function onClick(e) {
   }
   if (act === 'track' || act === 'label') { openLink(button.dataset.url); return; }
   if (act === 'add-tracking') { openTrackingSheet(groupId); return; }
-  const confirm = { cancel: 'Tap again to cancel & refund', refund: 'Tap again to refund the buyer' }[act];
+  const confirm = { cancel: 'Tap again to cancel & refund', refund: 'Tap again to refund the buyer', dispute: 'Tap again to report it missing' }[act];
   if (confirm && armed.get(groupId + act) !== true) {
     armed.set(groupId + act, true);
     const label = button.innerHTML;
@@ -181,13 +182,15 @@ async function onClick(e) {
   button.disabled = true;
   try {
     if (act === 'received') await shopApi.received(groupId);
+    if (act === 'dispute') await shopApi.notReceived(groupId);
     if (act === 'cancel') await shopApi.cancelGroup(groupId);
     if (act === 'refund') await shopApi.refund(groupId);
     if (act === 'buy-label') {
       await shopApi.buyLabel(groupId);
       showToast('Label bought: print it and send the parcel', 3500);
     }
-    if (act === 'received') showToast('Thanks! The seller has been paid', 3000);
+    if (act === 'received') showToast('Thanks for confirming', 3000);
+    if (act === 'dispute') showToast('Reported: the seller\u2019s payment is held while Binder looks into it', 4500);
     if (act === 'cancel') showToast('Order cancelled: the money is on its way back', 3500);
     if (act === 'refund') showToast('Refunded', 3000);
   } catch (err) {

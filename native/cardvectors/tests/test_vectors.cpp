@@ -228,6 +228,29 @@ int main() {
         CHECK(!cardcatalog::Reader(db).by_uid("mtg-wide")->vector_idx.has_value());
     }
 
+    // something failing on the calling thread while the download workers are running is an exception, not the end of
+    // the process
+    {
+        cardtest::TempDir t3;
+        cardcatalog::Writer w3(t3.path() / "cards.sqlite3");
+        FakeTransport net3;  // no pages: every download fails, and is logged
+        cardfetch::Fetcher f3(net3, t3.path() / "cache");
+        for (int i = 0; i < 6; ++i) {
+            std::string uid = "mtg-" + std::to_string(i);
+            w3.upsert_cards({{uid, "mtg", "Card", "AAA", "A", std::to_string(i), "common", "", "http://img/" + uid}});
+        }
+        cardvectors::Log failing = [](const std::string& m) {
+            if (m.find("failed") != std::string::npos) throw std::runtime_error("disk full");
+        };
+        bool threw = false;
+        try {
+            cardvectors::download_images(w3, f3, t3.path() / "images", "", 3, 0, failing);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
+
     // ===================== crash safety =====================
     {
         cardtest::TempDir t2;

@@ -5,6 +5,7 @@
 // Prices are always the listing's price right now; a line whose listing was sold out or removed is flagged, not dropped.
 import { limited } from './rateLimit.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
+import { hasRole } from './roles.js';
 import { nowSeconds } from './money.js';
 import { listingOut } from './listings.js';
 import { MAX_CART_LINES } from './shopInput.js';
@@ -56,13 +57,9 @@ export async function onCartGet({ request, env }) {
   return respond(env, user.id);
 }
 
-// Test accounts named in SELF_PURCHASE_USERS (comma separated usernames, default none) may buy their own listings, so a whole
-// sale can be tried with one account in Stripe's test mode. Everyone else still can't. Usernames are unique (users.username_lower),
-// so each name matches exactly one account: the whole username, never a part of it, and each name counts once.
-function canBuyOwn(env, user) {
-  const names = new Set(String((env && env.SELF_PURCHASE_USERS) || '').split(',').map((n) => n.trim().toLowerCase()).filter(Boolean));
-  return names.has(String(user.username || '').toLowerCase());
-}
+// Test accounts listed in SELF_PURCHASE_USER_IDS or SELF_PURCHASE_USERS (see roles.js; default none) may buy their own listings,
+// so a whole sale can be tried with one account in Stripe's test mode. Everyone else still can't.
+const canBuyOwn = (env, user) => hasRole(env, user, 'SELF_PURCHASE');
 
 export async function onCartSet({ request, env }) {
   const user = await sessionUser(env.DB, request);

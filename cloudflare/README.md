@@ -9,6 +9,15 @@ by a [D1](https://developers.cloudflare.com/d1/) database. Both are on Cloudflar
 | `POST /api/auth/login` | `{username, password}` | `200 {username, token, expires_at}` |
 | `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 {username, expires_at}` or `401` |
 | `POST /api/auth/logout` | `Authorization: Bearer <token>` | `200 {ok: true}` |
+| `POST /api/auth/logout-all` | Bearer | `200 {ok: true}`: every session ends |
+| `POST /api/auth/password` | Bearer, `{password, newPassword}` | `200 {username, token, expires_at}`; every other session ends |
+| `POST /api/auth/delete` | Bearer, `{password}` | `200 {ok: true}`, or `409` while orders are in progress |
+
+There is no "forgot my password" route: the service sends no email. `POST /api/seller` needs `password` when it changes where the money goes,
+as do `/api/seller/stripe` and `/api/seller/delete` (`403 {needsPassword: true}` without it).
+
+**Admins.** `ADMIN_USERS` (usernames) or `ADMIN_USER_IDS` (`users.id`), comma separated; `SELF_PURCHASE_USERS` / `SELF_PURCHASE_USER_IDS`
+work the same way. A listed username can't be registered, so register an account first and then list it.
 | `POST /api/sync` | `{cursor, collections: [doc], deleted: [{id, at}]}` + token | `200 {cursor, more, collections: [doc]}` |
 | `GET /api/share` | token | `200 {shares: [{id, token, url}]}` (the lists this account shares) |
 | `POST /api/share` | `{id, renew?}` + token | `200 {id, token, url}`; `404` until the list has been synced |
@@ -40,9 +49,12 @@ by a [D1](https://developers.cloudflare.com/d1/) database. Both are on Cloudflar
 - The email is required to create an account and stored lowercased (unique). **Nothing uses it yet:** no verification, no
   mail is sent. It is there so password reset and similar can be added later.
 - Passwords are stored as salted PBKDF2-SHA256 (100,000 iterations, the most Workers allows). A session token is random;
-  only its SHA-256 is stored, and sessions last 30 days.
-- Sign-in is rate limited: 8 failures per username or 30 per address in 15 minutes locks that name/address out for the rest
-  of the window (HTTP 429).
+  only its SHA-256 is stored. A session ends after 14 days without use and after 30 days at the latest.
+  `POST /api/auth/logout-all` ends all of an account's sessions (Settings > Account > Sign out everywhere).
+- Sign-in is rate limited (HTTP 429), counted before the password is checked so parallel guesses can't slip through: in 15
+  minutes, 8 wrong passwords for one username from one address, 30 from one address, or 100 for one username from all
+  addresses together. The last does not apply to an address the account has signed in from in the past 90 days, so
+  somebody else's guessing does not lock the owner out.
 - Requests authenticate with a header, never a cookie, so the API allows any origin (the app calls it from
   `http://127.0.0.1:<port>`).
 

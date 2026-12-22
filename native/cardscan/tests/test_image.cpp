@@ -93,6 +93,30 @@ int main() {
         CHECK(!decode_image("").has_value());
         CHECK(!decode_image("definitely not an image").has_value());
         CHECK(!decode_image(std::string(1000, '\x7f')).has_value());
+        CHECK(!decode_image(encode(m, ".bmp")).has_value());  // only JPEG and PNG reach a decoder
+
+        // a header declaring far more pixels than the limit is refused before anything is allocated for them
+        auto put16 = [](std::string& s, size_t at, unsigned v) {
+            s[at] = static_cast<char>(v >> 8);
+            s[at + 1] = static_cast<char>(v & 0xFF);
+        };
+        std::string huge_png = encode(m, ".png");
+        put16(huge_png, 18, 32768);  // IHDR width and height (big-endian, low halves)
+        put16(huge_png, 22, 32768);
+        CHECK(!decode_image(huge_png).has_value());
+        std::string huge_jpg = encode(m, ".jpg");
+        const size_t sof = huge_jpg.find("\xFF\xC0");
+        CHECK(sof != std::string::npos);
+        if (sof != std::string::npos) {
+            put16(huge_jpg, sof + 5, 32768);
+            put16(huge_jpg, sof + 7, 32768);
+            CHECK(!decode_image(huge_jpg).has_value());
+        }
+        std::string junk_jpg = encode(m, ".jpg");
+        junk_jpg.insert(2, "junk");  // bytes between markers: refused rather than guessed at
+        CHECK(!decode_image(junk_jpg).has_value());
+        std::string padded = encode(m, ".jpg") + std::string(kMaxImageBytes, '\0');
+        CHECK(!decode_image(padded).has_value());
     }
 
     // ---- blur_score: sharp > blurred, roughly resolution-independent, flat == 0
@@ -132,9 +156,9 @@ int main() {
         // a frame with nothing card-like in it -> no quad
         CHECK(!find_card_quad(to_image(cv::Mat(300, 400, CV_8UC3, cv::Scalar(90, 90, 90)))).has_value());
         // a small rectangle (< 15% of the frame) is not a card
-        cv::Mat small(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
-        cv::rectangle(small, cv::Point(100, 100), cv::Point(200, 220), cv::Scalar(230, 230, 230), cv::FILLED);
-        CHECK(!find_card_quad(to_image(small)).has_value());
+        cv::Mat tiny(600, 800, CV_8UC3, cv::Scalar(30, 30, 30));
+        cv::rectangle(tiny, cv::Point(100, 100), cv::Point(200, 220), cv::Scalar(230, 230, 230), cv::FILLED);
+        CHECK(!find_card_quad(to_image(tiny)).has_value());
         CHECK(!find_card_quad(Image{}).has_value());
     }
 
@@ -173,6 +197,12 @@ int main() {
         CHECK_EQ(clamped.height, 50);
         CHECK(crop(im, {50, 50, 50, 80}).empty());   // zero width
         CHECK(crop(im, {300, 0, 400, 50}).empty());  // entirely outside
+    }
+
+    // ---- blur score of a very wide, flat picture (scaled down, its height rounds to nothing)
+    {
+        Image strip = to_image(cv::Mat(2, 5000, CV_8UC3, cv::Scalar(90, 90, 90)));
+        CHECK_EQ(blur_score(strip), 0.0);
     }
 
     return cardtest::finish("cardscan image");

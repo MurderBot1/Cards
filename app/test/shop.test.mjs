@@ -17,14 +17,14 @@ test('the app and the Worker share one copy of the shop rules (only the import l
   assert.equal(body(strip(app)), body(strip(worker)));
 });
 
-const LISTING = { game: 'MTG', cardId: 'mtg-abc', name: '  Lightning   Bolt ', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: ' light  wear ' };
+const LISTING = { game: 'MTG', cardId: 'mtg-abc', name: '  Lightning   Bolt ', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: ' light  wear ' };
 const ADDRESS = { name: 'Julie Buyer', phone: '(555) 123-0000', line1: '9 Buyer Lane', line2: '', city: 'Austin', region: 'TX', postal: '78701', country: 'us' };
 
 for (const [label, input] of [['app', appInput], ['worker', workerInput]]) {
   test(`${label}: a listing is cleaned, and what cannot be sold is refused`, () => {
     const ok = input.cleanListing(LISTING);
     assert.equal(ok.error, undefined);
-    assert.deepEqual(ok.listing, { game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: 'light wear' });
+    assert.deepEqual(ok.listing, { game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg', condition: 'Near Mint', foil: true, language: 'English', priceCents: 1250, quantity: 4, note: 'light wear' });
     const bad = (change, pattern) => assert.match(input.cleanListing({ ...LISTING, ...change }).error || '', pattern);
     bad({ name: '' }, /card name/);
     bad({ cardId: '' }, /Pick the card/);
@@ -38,6 +38,7 @@ for (const [label, input] of [['app', appInput], ['worker', workerInput]]) {
     bad({ quantity: 1.5 }, /how many/);
     bad({ note: 'x'.repeat(201) }, /note/);
     assert.equal(input.cleanListing({ ...LISTING, image: 'http://insecure.example/a.jpg' }).listing.image, '', 'only https pictures are kept');
+    assert.equal(input.cleanListing({ ...LISTING, image: 'https://tracker.example/a.jpg' }).listing.image, '', 'only the catalog\'s own hosts');
     assert.equal(input.cleanListing({ ...LISTING, foil: 'yes' }).listing.foil, false, 'foil must be a real true');
     assert.equal(input.cleanListing({ ...LISTING, quantity: undefined }).listing.quantity, 1);
     assert.equal(input.cleanListing(null).error, 'Fill in the listing');
@@ -143,6 +144,20 @@ test('a reserved tab is sent to the page, or the fallback is used when there is 
   abandonTab({ closed: false, close: () => { closed++; } });
   abandonTab(null);
   assert.equal(closed, 1);
+});
+
+test('only https addresses are opened', async () => {
+  const { isSafeUrl, showInTab, goToPayment } = await import('../js/links.js');
+  assert.equal(isSafeUrl('https://checkout.stripe.com/c/pay'), true);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'http://example.com', '//example.com', '/relative', '', undefined]) {
+    assert.equal(isSafeUrl(bad), false, String(bad));
+  }
+  let closed = 0;
+  const fell = [];
+  const tab = { closed: false, location: { href: 'about:blank' }, close: () => { closed++; } };
+  assert.equal(showInTab(tab, 'javascript:alert(1)', (u) => fell.push(u)), false);
+  assert.deepEqual([tab.location.href, closed, fell], ['about:blank', 1, []]);
+  assert.throws(() => goToPayment('javascript:alert(1)'), /secure link/);
 });
 
 test('statusTone picks the pill colour and progressSteps links filled steps', () => {

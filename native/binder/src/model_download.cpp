@@ -16,12 +16,13 @@ struct ModelDownloads::State {
 };
 
 ModelDownloads::ModelDownloads(fs::path data_dir, MakeTransport make_transport, std::function<void()> installed,
-                               std::function<void(const std::string&)> log, std::string base_url)
+                               std::function<void(const std::string&)> log, std::string base_url, carddownload::Verify verify)
     : data_dir_(std::move(data_dir)),
       make_transport_(std::move(make_transport)),
       installed_(std::move(installed)),
       log_(std::move(log)),
       base_url_(std::move(base_url)),
+      verify_(std::move(verify)),
       state_(std::make_shared<State>()) {}
 
 ModelDownloads::Status ModelDownloads::corner_model() const {
@@ -53,12 +54,13 @@ bool ModelDownloads::start_corner_model() {
         state_->total = 0;
         state_->error.clear();
     }
-    std::thread([state = state_, data_dir = data_dir_, make = make_transport_, installed = installed_, log = log_, base = base_url_] {
+    std::thread([state = state_, data_dir = data_dir_, make = make_transport_, installed = installed_, log = log_, base = base_url_, verify = verify_] {
         auto say = [&](const std::string& m) {
             if (log) log("[corner model] " + m);
         };
         carddownload::Options options;
         options.base_url = base;
+        options.verify = verify;
         options.files = {cardscan::kCornerModelFile};
         options.on_size = [state](unsigned long long bytes) {
             std::lock_guard<std::mutex> l(state->mu);

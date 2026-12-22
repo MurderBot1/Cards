@@ -9,6 +9,7 @@
  */
 import { newCondition } from './newCondition.js';
 import { priceCurrency } from './currency.js';
+import { escapeHtml } from './dom.js';
 import { isAdminUser } from './reportsView.js';
 import { getSession } from './session.js';
 import { getSettings } from './settings.js';
@@ -53,7 +54,7 @@ function drawRows() {
   home.innerHTML = PAGES.filter((p) => !p.adminOnly || isAdminUser()).map((p) => `
     <button class="settings-row" type="button" data-section="${p.name}"${p.appOnly ? ' data-app-only' : ''}>
       <span class="settings-row-icon">${p.icon}</span>
-      <span class="settings-row-text"><span class="settings-row-title">${p.title}</span><span class="settings-row-sub">${p.sub()}</span></span>
+      <span class="settings-row-text"><span class="settings-row-title">${p.title}</span><span class="settings-row-sub">${escapeHtml(p.sub())}</span></span>
       ${CHEVRON}
     </button>`).join('');
   markCurrent();

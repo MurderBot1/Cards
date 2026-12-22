@@ -33,13 +33,14 @@ export function encodeForm(params, prefix = '', out = []) {
 
 /**
  * Calls Stripe. Throws an Error with `.status` (Stripe's HTTP status, or 503 when payments are off) and a message that is safe
- * to show a person; the secret key and the request body are never put in it.
+ * to show a person (what Stripe itself said is only logged, and kept in `.providerMessage`).
  */
 export async function stripeCall(env, method, path, params = null, { idempotencyKey } = {}) {
   const config = stripeConfig(env);
   if (!config.configured) {
     const err = new Error(`Payments aren't available yet: ${config.problem}`);
     err.status = 503;
+    err.notSent = true;
     throw err;
   }
   const headers = { Authorization: `Bearer ${env.STRIPE_SECRET_KEY.trim()}` };
@@ -66,9 +67,14 @@ export async function stripeCall(env, method, path, params = null, { idempotency
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const err = new Error((data && data.error && data.error.message) || `Stripe answered ${res.status}`);
+    // Stripe's own words can name accounts and settings: they go to the log, not to the person
+    console.error(`Stripe ${method} ${path} answered ${res.status}: ${(data && data.error && data.error.message) || ''}`);
+    const err = new Error(res.status >= 500 ? 'Stripe is having trouble, try again in a moment' : "Stripe couldn't complete that");
+    err.providerMessage = (data && data.error && data.error.message) || '';
     err.status = res.status >= 500 ? 502 : 400;
     err.stripeStatus = res.status;
+    err.stripeType = data && data.error && data.error.type;
+    err.stripeCode = data && data.error && data.error.code;
     throw err;
   }
   return data;

@@ -19,7 +19,8 @@ test('checkout: address, then the quote with shipping, then off to the payment p
       '**/api/shop/cart': cart,
       '**/api/shop/buyer': { address, methods: [], payments: { stripe: true, paypal: false } },
       '**/api/shop/checkout/quote': { groups: [{ seller: 'bob', lines: [{ qty: 2, name: 'Lightning Bolt', priceCents: 1250 }], shippingCents: 400, shippingService: 'USPS Ground', shippingMode: 'shippo' }], totalCents: 2900, problems: [] },
-      '**/api/shop/checkout': (r) => { checkoutBody = r.request().postDataJSON(); return r.fulfill({ json: { url: `${app.base}/paid-stub.html` } }); },
+      '**/api/shop/checkout': (r) => { checkoutBody = r.request().postDataJSON(); return r.fulfill({ json: { url: 'https://pay.example.test/paid-stub' } }); },
+      'https://pay.example.test/**': (r) => r.fulfill({ contentType: 'text/html', body: 'paid' }),
     },
   });
   await page.waitForFunction(() => document.getElementById('header-cart-count')?.textContent === '2');
@@ -31,7 +32,7 @@ test('checkout: address, then the quote with shipping, then off to the payment p
   assert.match(await page.textContent('[data-pay="stripe"]'), /Pay \$29\.00/);
   assert.match(await page.textContent('.sheet--shop'), /USPS Ground/);
   await page.click('[data-pay="stripe"]');
-  await page.waitForURL('**/paid-stub.html').catch(() => {});
+  await page.waitForURL('**/paid-stub');
   assert.ok(checkoutBody, 'the checkout was asked for');
   assert.equal(checkoutBody.provider || 'stripe', 'stripe');
   assert.deepEqual(page.errors, []);

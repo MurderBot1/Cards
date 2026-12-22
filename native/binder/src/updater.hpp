@@ -1,5 +1,6 @@
 // In-app updates for the desktop builds: downloads the installer of a newer release into a scratch directory, checks it
-// against the SHA-256 digest GitHub publishes for the asset, and then hands it to the platform's installer, which
+// against the SHA-256 digest GitHub publishes for the asset and, in a build that has an update key, against the
+// release's signed manifest (update_signature.hpp), and then hands it to the platform's installer, which
 // replaces the running copy and starts the new one. The frontend (js/updates.js) drives it through /api/update/*.
 //
 // Android installs updates from Kotlin (Updater.kt, same status shape) and iOS can't install anything itself, so
@@ -11,8 +12,10 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "cardfetch/fetch.hpp"
+#include "update_signature.hpp"
 
 namespace binder {
 
@@ -27,6 +30,12 @@ inline constexpr const char* kUpdateFileNames[] = {"Binder-windows-setup.exe", "
 // `hex` is a SHA-256 digest: exactly 64 hex digits (any case).
 bool is_sha256_hex(const std::string& hex);
 
+// Whether release tag `a` ("vX.Y.Z") is a later version than `b`; false when either isn't such a tag.
+bool is_newer_version(const std::string& a, const std::string& b);
+
+// The release this build was made from (app/js/version.js at configure time): "vX.Y.Z", or "dev".
+std::string built_version();
+
 class Updater {
 public:
     struct Hooks {
@@ -36,6 +45,12 @@ public:
         std::function<bool(const std::filesystem::path& file, std::string& error)> launch;
         // Asked to close the app once the installer has been started.
         std::function<void()> quit;
+        // With any key here, an installer is only accepted if the release's manifest is signed by one of them and lists
+        // it for that version.
+        std::vector<std::string> public_keys = pinned_update_keys();
+        // Only a release newer than this one is downloaded, so nothing can put an older (vulnerable) installer back.
+        // A build that isn't a release ("dev") never updates itself, as the page never asks it to.
+        std::string current_version = built_version();
     };
 
     struct Status {
@@ -65,7 +80,8 @@ private:
 };
 
 // Starts the installer the way this platform does it: Windows runs the setup silently; macOS mounts the disk image
-// and swaps the app bundle; Linux installs the .deb through polkit/apt. Always fails on Android and iOS.
-bool default_launch(const std::filesystem::path& file, std::string& error);
+// and swaps the app bundle; Linux installs the .deb through polkit/apt, as root checking a copy of it against `sha256`.
+// Always fails on Android and iOS.
+bool default_launch(const std::filesystem::path& file, const std::string& sha256, std::string& error);
 
 }  // namespace binder

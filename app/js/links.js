@@ -7,15 +7,21 @@
 import { IS_WEB } from './env.js';
 import { openExternal } from './updates.js';
 
+/** Only https addresses are ever opened: these come from the service or a carrier, so a "javascript:" or "data:" one is never right. */
+export function isSafeUrl(url) {
+  try { return new URL(url).protocol === 'https:'; } catch (e) { return false; }
+}
+
 /** Where a payment ends up opening: the same tab on the website, the system browser in the apps. */
 export function goToPayment(url) {
+  if (!isSafeUrl(url)) throw new Error("The payment page's address isn't a secure link");
   if (IS_WEB) window.location.assign(url);
   else openExternal(url);
 }
 
 /** A label or tracking page: a new tab on the website, the system browser in the apps. */
 export function openLink(url) {
-  if (!url) return;
+  if (!isSafeUrl(url)) return;
   if (IS_WEB) window.open(url, '_blank', 'noopener');
   else openExternal(url);
 }
@@ -32,6 +38,10 @@ export function reserveTab() {
 
 /** Sends a reserved tab to `url`; with no usable tab (blocked, or closed by the person) `fallback(url)` is used instead. */
 export function showInTab(tab, url, fallback) {
+  if (!isSafeUrl(url)) {
+    abandonTab(tab);
+    return false;
+  }
   if (tab && !tab.closed) {
     try { tab.opener = null; } catch (e) { /* not allowed to detach: it still opens */ }
     tab.location.href = url;

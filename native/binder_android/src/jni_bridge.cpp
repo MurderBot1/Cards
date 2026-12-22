@@ -80,6 +80,7 @@ std::mutex g_mu;
 std::unique_ptr<binder::App> g_app;
 std::thread g_server;
 int g_port = -1;
+std::string g_url;  // the address the WebView opens; it carries the launch's token
 
 void log_info(const std::string& message) { __android_log_print(ANDROID_LOG_INFO, kTag, "%s", message.c_str()); }
 void log_error(const std::string& message) { __android_log_print(ANDROID_LOG_ERROR, kTag, "%s", message.c_str()); }
@@ -88,7 +89,8 @@ void log_error(const std::string& message) { __android_log_print(ANDROID_LOG_ERR
 
 extern "C" {
 
-// Starts the backend (once; later calls return the port it's already on). `port` <= 0 picks a free one.
+// Starts the backend (once; later calls return the port it's already on). `port` <= 0 asks for binder::kMobilePort, so
+// the page keeps its origin (and so its localStorage) from one launch to the next, and takes any free one if that's taken.
 // Returns the port it's serving on, or -1 on failure (the reason is in logcat under the tag "Binder").
 // `download_now` false holds the catalog download back (the setup screen says it's waiting for Wi-Fi) until
 // NativeBackend.startDownload() is called.
@@ -124,13 +126,15 @@ JNIEXPORT jint JNICALL Java_com_bindercardtracker_binder_NativeBackend_start(JNI
         }
         auto app = std::make_unique<binder::App>(std::move(app_options));
 
-        int bound = port > 0 ? (app->bind("127.0.0.1", port) ? port : -1) : app->bind_any_port("127.0.0.1");
+        int bound = port > 0 ? (app->bind("127.0.0.1", port) ? port : -1)
+                             : app->bind_preferred_port("127.0.0.1", binder::kMobilePort);
         if (bound <= 0) {
             log_error("could not listen on 127.0.0.1:" + std::to_string(port));
             return -1;
         }
         g_app = std::move(app);
         g_port = bound;
+        g_url = g_app->sign_in_url("http://127.0.0.1:" + std::to_string(bound));
         g_server = std::thread([] { g_app->serve(); });
         if (download_now != JNI_TRUE) g_app->announce_pending_download("Waiting for Wi-Fi to download assets");
         g_app->warm_up_in_background();
@@ -141,6 +145,12 @@ JNIEXPORT jint JNICALL Java_com_bindercardtracker_binder_NativeBackend_start(JNI
         g_app.reset();
         return -1;
     }
+}
+
+// The address to load in the WebView once start() has returned a port ("" before that).
+JNIEXPORT jstring JNICALL Java_com_bindercardtracker_binder_NativeBackend_url(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return env->NewStringUTF(g_url.c_str());
 }
 
 // Downloader.kt calls this once the response headers give the body's size (see JvmTransport above).
@@ -161,6 +171,7 @@ JNIEXPORT void JNICALL Java_com_bindercardtracker_binder_NativeBackend_stop(JNIE
     if (g_server.joinable()) g_server.join();
     g_app.reset();
     g_port = -1;
+    g_url.clear();
 }
 
 }  // extern "C"

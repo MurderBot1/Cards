@@ -86,7 +86,9 @@ private:
     LoadedCornerDetector* corner_detector();
     Ocr* ocr();
     Embedder* embedder();
-    VectorIndex* index();
+    // Shared, because reload_data() drops the engine's copy while scans may still be searching it: a request keeps what
+    // this returned until it is done.
+    std::shared_ptr<VectorIndex> index();
 
     std::shared_ptr<const NameTable> names_for(const std::string& game);
 
@@ -113,8 +115,9 @@ private:
     std::optional<LoadedCornerDetector> corner_;
     std::unique_ptr<Ocr> ocr_;
     std::unique_ptr<Embedder> embedder_;
-    std::unique_ptr<VectorIndex> index_;
+    std::shared_ptr<VectorIndex> index_;
     std::map<std::string, std::shared_ptr<const NameTable>> name_cache_;
+    unsigned data_generation_ = 0;  // bumped by reload_data(), so a name table built from the old data isn't cached
     std::mutex pool_mu_;
     std::vector<std::unique_ptr<cardcatalog::Reader>> reader_pool_;
     unsigned pool_generation_ = 0;

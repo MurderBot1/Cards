@@ -1,5 +1,6 @@
 // Shared set-up for the shop tests: a real SQLite database with the Worker's schema, three people with sessions
 // (julie the buyer, bob and carol sellers), and helpers to call the Worker and to stand in for Stripe and Shippo.
+import { hashPassword } from '../../src/lib.js';
 import { forgetSchema } from '../../src/schema.js';
 import worker from '../../src/worker.js';
 import { createD1 } from './d1.mjs';
@@ -10,6 +11,8 @@ export const TOKENS = {
   carol: 'carol-token-carol-token-carol-tok',
 };
 export const IDS = { julie: 1, bob: 2, carol: 3 };
+export const PASSWORD = 'password123';
+const PASSWORD_HASH = hashPassword(PASSWORD);
 
 async function sha256Hex(text) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -29,7 +32,7 @@ export async function createShop(extraEnv = {}) {
   await worker.fetch(new Request('https://binder.example/api/auth/me'), env);
   const farFuture = Math.floor(Date.now() / 1000) + 86400;
   for (const [name, id] of Object.entries(IDS)) {
-    DB.sql('INSERT INTO users (id, username, username_lower, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, name, name, `${name}@example.com`, 'x', 1);
+    DB.sql('INSERT INTO users (id, username, username_lower, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, name, name, `${name}@example.com`, await PASSWORD_HASH, 1);
     DB.sql('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256Hex(TOKENS[name]), id, 1, farFuture);
   }
   const call = async (method, path, body, who = 'julie', headers = {}) => {
@@ -58,7 +61,7 @@ export async function createShop(extraEnv = {}) {
 }
 
 export const LISTING = {
-  game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.example/bolt.jpg',
+  game: 'mtg', cardId: 'mtg-abc', name: 'Lightning Bolt', set: 'LEA', number: '161', image: 'https://cards.scryfall.io/bolt.jpg',
   condition: 'Near Mint', foil: false, language: 'English', priceCents: 1250, quantity: 4, note: '',
 };
 
@@ -104,8 +107,8 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
         if (!session) return reply(404, { error: { message: 'No such session' } });
         if (sm[2] && method === 'POST') { session.status = 'expired'; return reply(200, { id: session.id, status: 'expired' }); }
         if (method === 'GET') {
-          const paid = session.status === 'complete';
-          return reply(200, { id: session.id, status: paid ? 'complete' : session.status, payment_status: paid ? 'paid' : 'unpaid', metadata: session.metadata, payment_intent: paid ? { id: `pi_${session.id}`, latest_charge: `ch_${session.id}` } : null });
+          const paid = session.status === 'complete' && !session.delayed;
+          return reply(200, { id: session.id, status: paid ? 'complete' : session.status, payment_status: paid ? 'paid' : 'unpaid', metadata: session.metadata, payment_intent: paid ? { id: `pi_${session.id}`, latest_charge: `ch_${session.id}` } : session.delayed ? { id: `pi_${session.id}`, status: session.delayed } : null });
         }
       }
       if (/^\/v1\/customers\/[^/]+\/payment_methods$/.test(p) && method === 'GET') return reply(200, { data: state.methods });
@@ -122,18 +125,30 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
     }
     if (u.host === 'api.goshippo.com') {
       if (shippoDown) return reply(503, { detail: 'down' });
+      if (u.pathname === '/refunds/' && method === 'POST') return reply(200, { object_id: `rf_${++counter}`, status: 'QUEUED' });
       if (u.pathname === '/shipments/' && method === 'POST') return reply(200, { object_id: 'shp_1', status: 'SUCCESS', rates: shippoRates });
       if (u.pathname === '/transactions' && method === 'POST') {
         const n = ++counter;
         return reply(200, { object_id: `txn_${n}`, status: 'SUCCESS', tracking_number: `9400${n}`, tracking_url_provider: `https://track.example/9400${n}`, label_url: `https://shippo-delivery-east.s3.amazonaws.com/label_${n}.pdf`, rate: json && json.rate });
       }
       const tm = /^\/tracks\/([^/]+)\/([^/]+)$/.exec(u.pathname);
-      if (tm && method === 'GET') return reply(200, { tracking_number: tm[2], carrier: tm[1], tracking_status: { status: state.tracks.get(tm[2]) || 'TRANSIT' } });
+      // state.tracks: number -> a status, or a whole record ({ tracking_status, tracking_history, address_to }) as Shippo gives it
+      if (tm && method === 'GET') {
+        const known = state.tracks.get(tm[2]);
+        return reply(200, { tracking_number: tm[2], carrier: tm[1], ...(known && typeof known === 'object' ? known : { tracking_status: { status: known || 'TRANSIT' } }) });
+      }
     }
     if (u.host === 'api-m.sandbox.paypal.com') {
       const p = u.pathname;
       if (p === '/v1/oauth2/token') return reply(200, { access_token: 'pp_token' });
       if (p === '/v2/checkout/orders' && method === 'POST') { const id = uid('PPORDER'); state.paypalOrders.set(id, { json }); return reply(200, { id, links: [{ rel: 'payer-action', href: `https://www.sandbox.paypal.com/checkoutnow?token=${id}` }] }); }
+      const gm = /^\/v2\/checkout\/orders\/([^/]+)$/.exec(p);
+      if (gm && method === 'GET') {
+        const order = state.paypalOrders.get(gm[1]);
+        if (!order) return reply(404, { message: 'No such order' });
+        const captures = order.capture ? [{ id: `CAP_${gm[1]}`, status: order.capture }] : [];
+        return reply(200, { id: gm[1], status: order.capture ? 'COMPLETED' : order.approved ? 'APPROVED' : 'PAYER_ACTION_REQUIRED', purchase_units: [{ payments: { captures } }] });
+      }
       const cm = /^\/v2\/checkout\/orders\/([^/]+)\/capture$/.exec(p);
       if (cm) { const order = state.paypalOrders.get(cm[1]); if (!order || !order.approved) return reply(422, { message: 'Not approved' }); return reply(200, { status: 'COMPLETED', purchase_units: [{ payments: { captures: [{ id: `CAP_${cm[1]}`, status: 'COMPLETED' }] } }] }); }
       if (/^\/v2\/payments\/captures\/[^/]+\/refund$/.test(p)) { state.paypalRefunds.push(json); return reply(200, { id: uid('PPREFUND') }); }

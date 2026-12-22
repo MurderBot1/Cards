@@ -94,9 +94,7 @@ int main() {
     store.ensure_exists();
     FakeEngine engine;
     binder::SetupStatus setup;
-    binder::ApiContext ctx{store, engine, {}, fs::path(BINDER_REPO_APP_DIR), &setup};
-    ctx.auth.port = 1;  // nothing listens here -> "login server unavailable"
-    ctx.auth.timeout_ms = 500;
+    binder::ApiContext ctx{store, engine, fs::path(BINDER_REPO_APP_DIR), &setup};
 
     cardhttp::Server server;
     binder::register_routes(server, ctx);
@@ -106,6 +104,42 @@ int main() {
     std::thread t([&] { server.listen_after_bind(); });
     for (int i = 0; i < 200 && !server.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     httplib::Client cli("127.0.0.1", port);
+    CHECK_EQ(ctx.api_token.size(), static_cast<size_t>(64));  // none was given: one was made up
+    cli.set_default_headers({{"Authorization", "Bearer " + ctx.api_token}});
+
+    // ---- only this app may call the API: not other apps (no token), not web pages (CSRF, DNS rebinding)
+    {
+        httplib::Client other("127.0.0.1", port);
+        const std::string host = "127.0.0.1:" + std::to_string(port);
+        const std::string auth = "Bearer " + ctx.api_token;
+        const std::string body = "{\"name\":\"planted\"}";
+        for (const char* path : {"/api/collections", "/api/setup", "/api/sync/state", "/api/settings"}) {
+            auto r = other.Get(path);
+            CHECK(r && r->status == 401);
+        }
+        CHECK_EQ(other.Post("/api/collections", body, "application/json")->status, 401);
+        CHECK_EQ(other.Delete("/api/collections/x")->status, 401);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Authorization", "Bearer " + std::string(64, '0')}})->status, 401);
+        // a web page's cross-origin "simple request", a rebinding name, and a body no preflight guards
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}, {"Origin", "https://evil.example"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}, {"Origin", "null"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Authorization", auth}, {"Host", "attacker.example:" + std::to_string(port)}})->status, 403);
+        CHECK_EQ(other.Get("/", httplib::Headers{{"Host", "attacker.example"}})->status, 403);
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}}, body, "text/plain")->status, 415);
+        CHECK_EQ(other.Post("/api/open-url", httplib::Headers{{"Authorization", auth}}, "{}", "text/plain;charset=UTF-8")->status, 415);
+        CHECK(store.list_collections().body.empty());
+
+        // opening the sign-in link sets the cookie the page then calls the API with
+        CHECK(other.Get("/?token=wrong")->get_header_value("Set-Cookie").empty());
+        auto signed_in = other.Get("/?token=" + ctx.api_token);
+        CHECK(signed_in && signed_in->status == 303 && signed_in->get_header_value("Location") == "/");
+        const std::string set = signed_in ? signed_in->get_header_value("Set-Cookie") : "";
+        CHECK(set.find("HttpOnly") != std::string::npos && set.find("SameSite=Strict") != std::string::npos);
+        const std::string cookie = "theme=dark; " + set.substr(0, set.find(';'));
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}, {"Origin", "http://" + host}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}, {"Origin", "http://127.0.0.1:1"}})->status, 403);
+    }
     const char* kJson = "application/json";
 
     // ---- the frontend is served from the repo's real app/ directory
@@ -175,6 +209,9 @@ int main() {
     CHECK_EQ(sync_before["collections"][0]["id"], json(cid));
     CHECK(sync_before["collections"][0]["updated"].is_number());
     CHECK_EQ(cli.Post("/api/sync/apply", "[1]", kJson)->status, 400);
+    // nesting deep enough to overflow the stack is refused before it is parsed
+    const std::string deep = "{\"collections\":[{\"id\":\"d\",\"name\":\"d\",\"cards\":" + std::string(20000, '[') + std::string(20000, ']') + "}]}";
+    CHECK_EQ(cli.Post("/api/sync/apply", deep, kJson)->status, 400);
     json remote = {{"id", "remote1"}, {"name", "From another device"}, {"updated", 99}, {"cards", json::array()}};
     auto applied = parse(cli.Post("/api/sync/apply", json{{"collections", json::array({remote})}, {"expect", json::object()}}.dump(), kJson));
     CHECK_EQ(applied["applied"], json::array({"remote1"}));
@@ -216,6 +253,12 @@ int main() {
     CHECK_EQ(cli.Post("/api/open-url", json{{"url", "https://connect.stripe.com/x y"}}.dump(), kJson)->status, 400);
     CHECK(!binder::is_release_url(std::string("https://github.com/MurderBot1/Cards/releases/a\0b", 48)));  // an embedded NUL
     CHECK(!binder::is_release_url("https://github.com/MurderBot1/Cards/releases/a'b"));
+    for (const char* out : {"https://github.com/MurderBot1/Cards/releases/../../../other/repo", "https://github.com/MurderBot1/Cards/releases/%2e%2E/x",
+                            "https://github.com/MurderBot1/Cards/releases/./x", "https://github.com/MurderBot1/Cards/releases/..%2f..%2fx",
+                            "https://github.com/MurderBot1/Cards/releases/x/.."}) {
+        CHECK(!binder::is_openable_url(out));
+    }
+    CHECK(binder::is_release_url("https://github.com/MurderBot1/Cards/releases/download/v1.2.3/a..b.deb?x=../y"));
     CHECK_EQ(cli.Post("/api/open-url", "{}", kJson)->status, 400);
     CHECK_EQ(cli.Post("/api/open-url", json{{"url", 5}}.dump(), kJson)->status, 400);
     CHECK_EQ(opened.size(), static_cast<size_t>(1));  // none of the bad ones got through
@@ -246,9 +289,28 @@ int main() {
     const std::string installer_url = release + "Binder-linux-amd64.deb";
     CHECK_EQ(cli.Get("/api/update/status")->status, 501);  // no updater in this context yet
     CHECK_EQ(cli.Post("/api/update/install", "{}", kJson)->status, 501);
+    CHECK(binder::is_newer_version("v1.0.10", "v1.0.9"));
+    CHECK(binder::is_newer_version("v2.0.0", "v1.99.99"));
+    CHECK(!binder::is_newer_version("v1.0.8", "v1.0.8"));
+    CHECK(!binder::is_newer_version("v1.0.07", "v1.0.7"));
+    CHECK(!binder::is_newer_version("v1.0.7", "v1.0.8"));
+    CHECK(!binder::is_newer_version("v1.0.9", "dev"));
+    // a forged request can't put an older (or the same) release back, and a development build installs nothing
+    for (const char* current : {"v1.0.8", "v1.0.9", "dev"}) {
+        binder::Updater::Hooks old_hooks;
+        old_hooks.current_version = current;
+        old_hooks.make_transport = [&] { return std::make_unique<FakeTransport>(installer); };
+        binder::Updater refuses(tmp.path() / "refused", old_hooks);
+        std::string why;
+        CHECK(!refuses.start_download(installer_url, binder::sha256_hex(installer), why));
+        CHECK(why.find("newer") != std::string::npos);
+        CHECK(!refuses.install(why));
+    }
     int launched = 0, quit_calls = 0;
     fs::path launched_file;
     binder::Updater::Hooks update_hooks;
+    update_hooks.public_keys = {};  // the unsigned flow, whatever key this build was given (signing: test_update_signature)
+    update_hooks.current_version = "v0.0.1";
     update_hooks.make_transport = [&] { return std::make_unique<FakeTransport>(installer); };
     update_hooks.launch = [&](const fs::path& file, std::string&) {
         ++launched;
@@ -328,9 +390,8 @@ int main() {
         cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
         CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(parse(cli.Get("/api/detection"))["mode"], json("corner"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson);  // not a mode: card detection
-        CHECK_EQ(engine.detection_mode, std::string("card"));
-        cli.Put("/api/settings", "{\"detectionMode\":\"corner\"}", kJson);
+        CHECK_EQ(cli.Put("/api/settings", "{\"detectionMode\":\"sideways\"}", kJson)->status, 400);  // not a mode: refused
+        CHECK_EQ(engine.detection_mode, std::string("corner"));
         CHECK_EQ(store.detection_mode(), std::string("corner"));
 
         // a build with nothing to download with: the status says so and the download route answers 501
@@ -432,24 +493,24 @@ int main() {
     CHECK_EQ(parse(cli.Get("/api/card-back"))["image"], json(""));
 
     // ---- detect / scan: multipart upload plumbing
-    httplib::MultipartFormDataItems no_image = {{"game", "mtg", "", ""}};
+    httplib::UploadFormDataItems no_image = {{"game", "mtg", "", ""}};
     CHECK_EQ(cli.Post("/api/detect", no_image)->status, 400);
     CHECK_EQ(cli.Post("/api/scan", no_image)->status, 400);
 
-    httplib::MultipartFormDataItems frame = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}};
+    httplib::UploadFormDataItems frame = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}};
     auto det = cli.Post("/api/detect", frame);
     CHECK_EQ(det->status, 200);
     CHECK_EQ(engine.last_image, std::string("JPEGBYTES"));
     CHECK_EQ(parse(det)["bbox"].size(), static_cast<size_t>(4));
 
-    httplib::MultipartFormDataItems scan = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}, {"game", "pokemon", "", ""}};
+    httplib::UploadFormDataItems scan = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}, {"game", "pokemon", "", ""}};
     auto scanned = cli.Post("/api/scan", scan);
     CHECK_EQ(scanned->status, 200);
     CHECK_EQ(parse(scanned)["name"], json("Lightning Bolt"));
     CHECK_EQ(engine.last_scan_game, std::string("pokemon"));
     CHECK_EQ(engine.last_min_blur, 90.0);  // minImageQuality was just set to "high"
 
-    httplib::MultipartFormDataItems bad_game = {{"image", "x", "f.jpg", "image/jpeg"}, {"game", "digimon", "", ""}};
+    httplib::UploadFormDataItems bad_game = {{"image", "x", "f.jpg", "image/jpeg"}, {"game", "digimon", "", ""}};
     cli.Post("/api/scan", bad_game);
     CHECK_EQ(engine.last_scan_game, std::string(""));  // unknown game isn't passed as a hint
 
@@ -457,18 +518,14 @@ int main() {
     cli.Post("/api/scan", scan);
     CHECK_EQ(engine.last_min_blur, 15.0);
 
-    httplib::MultipartFormDataItems blurry = {{"image", "blurry", "f.jpg", "image/jpeg"}};
+    httplib::UploadFormDataItems blurry = {{"image", "blurry", "f.jpg", "image/jpeg"}};
     CHECK_EQ(cli.Post("/api/scan", blurry)->status, 400);  // engine's status flows through unchanged
     CHECK_EQ(binder::min_blur_score_for("medium"), 40.0);
     CHECK_EQ(binder::min_blur_score_for("nonsense"), 40.0);
 
-    // ---- auth: validation before the socket, "unavailable" -> 502
-    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":\"\",\"password\":\"x\"}", kJson)->status, 400);
-    CHECK_EQ(cli.Post("/api/auth/register", "{\"username\":\"a b\",\"password\":\"x\"}", kJson)->status, 400);
-    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":123,\"password\":\"x\"}", kJson)->status, 400);
-    auto down = cli.Post("/api/auth/login", "{\"username\":\"alice\",\"password\":\"pw\"}", kJson);
-    CHECK_EQ(down->status, 502);
-    CHECK(parse(down)["error"].get<std::string>().rfind("Login server unavailable", 0) == 0);
+    // the old LoginServer bridge is gone
+    CHECK_EQ(cli.Post("/api/auth/login", "{\"username\":\"alice\",\"password\":\"pw\"}", kJson)->status, 404);
+
 
     // ---- delete
     auto del = cli.Delete("/api/collections/" + cid);

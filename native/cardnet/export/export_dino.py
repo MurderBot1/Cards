@@ -21,9 +21,27 @@ exports reliably, and produces numerically identical output (xFormers is
 a fused-kernel *speed* optimization, not a different computation).
 """
 import argparse
+import hashlib
 from pathlib import Path
 
 import torch
+
+# Both halves of the model are pinned, because what this produces is shipped to every install: the code torch.hub runs
+# (a commit, not the repository's default branch) and the weights (by SHA-256).
+DINO_REPO = "facebookresearch/dinov2:7764ea0f912e53c92e82eb78a2a1631e92725fc8"
+WEIGHTS_URL = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth"
+WEIGHTS_SHA256 = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9"
+
+
+def fetch_weights():
+    """Puts the checked weights where torch.hub looks for them, so it loads these instead of downloading."""
+    path = Path(torch.hub.get_dir()) / "checkpoints" / WEIGHTS_URL.rsplit("/", 1)[1]
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.hub.download_url_to_file(WEIGHTS_URL, str(path))
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != WEIGHTS_SHA256:
+        raise SystemExit(f"{path}: SHA-256 {digest}, expected {WEIGHTS_SHA256}")
 
 
 def main():
@@ -33,7 +51,9 @@ def main():
     args = parser.parse_args()
 
     print("Loading dinov2_vits14 via torch.hub...")
-    model = torch.hub.load("facebookresearch/dinov2", "dinov2_vits14")
+    fetch_weights()
+    # skip_validation: torch.hub's check only recognizes branch and tag heads, not an arbitrary commit
+    model = torch.hub.load(DINO_REPO, "dinov2_vits14", trust_repo=True, skip_validation=True)
     model.eval()
 
     # DINOv2's forward takes an optional `masks` argument (None at inference). Tracing the bare model exports it as a

@@ -234,7 +234,7 @@ test('checkout refuses what cannot be bought, and gives cards back when payment 
   globalThis.fetch = async (url, init) => (String(url).includes('/v1/checkout/sessions') ? { ok: false, status: 400, json: async () => ({ error: { message: 'Stripe said no' } }) } : prior(url, init));
   const failed = await shop.call('POST', '/api/shop/checkout', { address: ADDRESS });
   assert.equal(failed.status, 400);
-  assert.equal(failed.data.error, 'Stripe said no');
+  assert.equal(failed.data.error, "Stripe couldn't complete that");
   assert.equal(shop.DB.sql('SELECT quantity FROM listings WHERE id = ?', shop.bolt.id)[0].quantity, 4);
   assert.equal(shop.DB.sql("SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled'")[0].n, 1);
   const off = await createShop({ STRIPE_SECRET_KEY: '' });
@@ -289,11 +289,18 @@ test('a label is bought through Shippo: tracking appears, the buyer sees it, del
   assert.equal(mine.groups[0].trackingNumber, sale.trackingNumber);
   assert.equal(mine.groups[0].labelUrl, '', "the label is the seller's");
   assert.equal(mine.groups[0].canConfirm, true);
-  const hook = (token, status) => shop.call('POST', `/api/shippo/webhook?token=${token}`, { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status } } }, null);
+  // the body only says which parcel: the status is what Shippo itself answers
+  const hook = (token, status) => {
+    shop.world.state.tracks.set(sale.trackingNumber, status);
+    return shop.call('POST', `/api/shippo/webhook?token=${token}`, { event: 'track_updated', data: { tracking_number: sale.trackingNumber } }, null);
+  };
   assert.equal((await hook('wrong', 'DELIVERED')).status, 403);
   assert.equal((await hook('hook-secret', 'TRANSIT')).status, 200);
   assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
   assert.equal((await hook('hook-secret', 'DELIVERED')).status, 200);
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'a new seller waits a few days');
+  shop.DB.sql('UPDATE order_groups SET delivered_at = 1');
+  await (await import('../src/orders.js')).runMaintenance(shop.env);
   const row = shop.DB.sql('SELECT * FROM order_groups')[0];
   assert.equal(row.status, 'paid_out');
   assert.equal(row.payout_cents, 2250, 'items minus the 10% fee; the buyer-paid shipping stays with Binder, which bought the label');
@@ -328,6 +335,9 @@ test('without Shippo the seller types the tracking: the shipping money is theirs
   assert.equal((await runMaintenance(timed.env)).autoReleased, 0, 'not yet');
   timed.DB.sql('UPDATE order_groups SET release_at = 1');
   assert.equal((await runMaintenance(timed.env)).autoReleased, 1);
+  assert.equal(timed.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'a new seller waits a few days');
+  timed.DB.sql('UPDATE order_groups SET delivered_at = 1');
+  assert.equal((await runMaintenance(timed.env)).retried, 1);
   assert.equal(timed.DB.sql('SELECT status FROM order_groups')[0].status, 'paid_out');
 });
 
@@ -389,11 +399,105 @@ test('Shippo says the parcel came back: the seller is not paid', async () => {
   const shop = await shopWithListings({ SHIPPO_API_KEY: 'k', SHIPPO_WEBHOOK_TOKEN: 't' });
   const { group } = await paidOrder(shop, 1);
   const sale = (await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).data.sale;
-  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status: 'RETURNED' } } }, null);
+  // a body that claims a delivery Shippo does not report changes nothing
+  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber, tracking_status: { status: 'DELIVERED' } } }, null);
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
+  shop.world.state.tracks.set(sale.trackingNumber, 'RETURNED');
+  await shop.call('POST', '/api/shippo/webhook?token=t', { event: 'track_updated', data: { tracking_number: sale.trackingNumber } }, null);
   assert.equal(shop.DB.sql('SELECT hold FROM order_groups')[0].hold, 1);
   await shop.call('POST', '/api/shop/orders/received', { groupId: group.id });
   assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'delivered', 'on hold, not paid');
   assert.equal(shop.world.state.transfers.length, 0);
+});
+
+// ---- cancelling or refunding while a label is being bought ------------------------------------------------------------------------
+
+/** Runs `during` while the Worker is waiting on the first outside call that matches, then lets that call go ahead. */
+function meanwhile(match, during) {
+  const real = globalThis.fetch;
+  let done = false;
+  globalThis.fetch = async (url, init) => {
+    if (!done && match(new URL(url))) { done = true; await during(); }
+    return real(url, init);
+  };
+}
+const buyingLabel = (u) => u.pathname === '/transactions';
+const refunding = (u) => u.pathname === '/v1/refunds';
+
+test('a buyer cannot cancel while the label is being bought, so the seller is never paid for a refunded order', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  let cancel;
+  meanwhile(buyingLabel, async () => {
+    assert.equal((await shop.call('GET', '/api/shop/orders')).data.orders[0].groups[0].canCancel, false);
+    cancel = await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id });
+  });
+  assert.equal((await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).status, 200);
+  assert.equal(cancel.status, 409);
+  assert.equal(shop.world.state.refunds.length, 0);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'shipped');
+  assert.equal(row.refunded_cents, 0);
+});
+
+test('a label cannot be bought, or tracking typed, while a refund is going through', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  let label, ship;
+  meanwhile(refunding, async () => {
+    label = await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob');
+    ship = await shop.call('POST', '/api/shop/sales/ship', { groupId: group.id, carrier: 'USPS', trackingNumber: '9400111899223344556677' }, 'bob');
+  });
+  assert.equal((await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id })).status, 200);
+  assert.equal(label.status, 409);
+  assert.equal(ship.status, 409);
+  assert.equal(shop.world.find((c) => c.path === '/transactions').length, 0);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.tracking_mode, '');
+});
+
+test('a refund that fails leaves the sale free to be shipped', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  shop.world = fakeWorld({ failRefund: true });
+  assert.equal((await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id })).status, 502);
+  assert.equal(shop.DB.sql('SELECT tracking_mode FROM order_groups')[0].tracking_mode, '');
+  assert.equal((await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob')).status, 200);
+});
+
+test('a label that arrives after the sale stopped waiting for it does not bring the sale back', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  const { group } = await paidOrder(shop, 1);
+  meanwhile(buyingLabel, async () => shop.DB.sql("UPDATE order_groups SET status = 'refunded', refunded_cents = 1730"));
+  const res = await shop.call('POST', '/api/shop/sales/label', { groupId: group.id }, 'bob');
+  assert.equal(res.status, 409);
+  const row = shop.DB.sql('SELECT * FROM order_groups')[0];
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.tracking_number, '');
+  assert.equal(row.label_url, '');
+});
+
+test('a group with money already refunded is never paid out', async () => {
+  const shop = await shopWithListings();
+  const { group } = await paidOrder(shop, 1);
+  const { releasePayout, runMaintenance } = await import('../src/orders.js');
+  shop.DB.sql("UPDATE order_groups SET status = 'delivered', refunded_cents = 1730");
+  assert.equal((await releasePayout(shop.env, group.id)).paid, false);
+  assert.equal((await runMaintenance(shop.env)).retried, 0);
+  assert.equal(shop.world.state.transfers.length, 0);
+});
+
+test('the hourly sweep leaves a label purchase alone, unless it was abandoned long ago', async () => {
+  const shop = await shopWithListings({ SHIPPO_API_KEY: 'k' });
+  await paidOrder(shop, 1);
+  const { runMaintenance } = await import('../src/orders.js');
+  shop.DB.sql('UPDATE orders SET paid_at = 1');
+  shop.DB.sql("UPDATE order_groups SET tracking_mode = 'buying', updated_at = ?", Math.floor(Date.now() / 1000));
+  assert.equal((await runMaintenance(shop.env)).autoRefunded, 0);
+  assert.equal(shop.world.state.refunds.length, 0);
+  shop.DB.sql('UPDATE order_groups SET updated_at = 1');   // the Worker died mid-purchase
+  assert.equal((await runMaintenance(shop.env)).autoRefunded, 1);
 });
 
 // ---- webhooks ---------------------------------------------------------------------------------------------------------------------
@@ -452,11 +556,11 @@ test('saved cards are listed from Stripe (brand and last four only) and can be r
 test('a seller with open orders cannot remove their profile', async () => {
   const shop = await shopWithListings();
   await paidOrder(shop, 1);
-  const refused = await shop.call('POST', '/api/seller/delete', {}, 'bob');
+  const refused = await shop.call('POST', '/api/seller/delete', { password: 'password123' }, 'bob');
   assert.equal(refused.status, 409);
   const group = shop.DB.sql('SELECT id FROM order_groups')[0];
   await shop.call('POST', '/api/shop/orders/cancel', { groupId: group.id });
-  assert.equal((await shop.call('POST', '/api/seller/delete', {}, 'bob')).status, 200);
+  assert.equal((await shop.call('POST', '/api/seller/delete', { password: 'password123' }, 'bob')).status, 200);
   assert.equal((await shop.call('GET', '/api/shop/listings?cardId=mtg-abc', undefined, null)).data.listings.length, 0, 'their listings go with the profile');
 });
 

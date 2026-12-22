@@ -104,9 +104,34 @@ Reader::Reader(const fs::path& db_path) {
     // Read-only speed-ups that don't change what a query returns: map up to 256 MB of the file and keep ~8 MB of pages,
     // so repeated lookups on a big catalog stop going back to storage. (Failures, e.g. a build without mmap, are fine.)
     sqlite3_exec(db_, "PRAGMA mmap_size=268435456; PRAGMA cache_size=-8192;", nullptr, nullptr, nullptr);
+    // the file was downloaded: nothing in its schema may call functions with side effects
+    sqlite3_exec(db_, "PRAGMA trusted_schema=OFF", nullptr, nullptr, nullptr);
 }
 
 Reader::~Reader() { sqlite3_close(db_); }
+
+void check_catalog(const fs::path& db_path) {
+    sqlite3* db = nullptr;
+    // (read-write, though nothing is written: closing then removes the -wal/-shm files a WAL database gets)
+    const int rc = sqlite3_open_v2(db_path.u8string().c_str(), &db, SQLITE_OPEN_READWRITE, nullptr);
+    std::unique_ptr<sqlite3, int (*)(sqlite3*)> closer(db, sqlite3_close);
+    if (rc != SQLITE_OK) throw Error("could not open the downloaded catalog");
+    sqlite3_exec(db, "PRAGMA trusted_schema=OFF", nullptr, nullptr, nullptr);
+    {
+        Stmt s(db,
+               "SELECT COUNT(*) FROM sqlite_master WHERE type NOT IN ('table', 'index') OR (type = 'table' AND "
+               "(sql LIKE 'CREATE VIRTUAL%' OR (name <> 'cards' AND name NOT LIKE 'sqlite~_%' ESCAPE '~')))");
+        if (!s.step() || *s.integer(0) != 0) throw Error("the downloaded catalog holds more than the card table");
+    }
+    {
+        Stmt s(db,
+               "SELECT COUNT(*) FROM pragma_table_info('cards') WHERE name IN ('uid', 'game', 'name', 'name_lower', "
+               "'set_code', 'set_name', 'collector_number', 'rarity', 'passcode', 'image_url', 'image_path', 'vector_idx')");
+        if (!s.step() || *s.integer(0) != 12) throw Error("the downloaded catalog has no usable card table");
+    }
+    Stmt s(db, "PRAGMA quick_check");
+    if (!s.step() || s.text(0) != "ok") throw Error("the downloaded catalog is damaged");
+}
 
 std::optional<Card> Reader::lookup(const std::string& game, const std::string& set_code, const std::string& collector_number,
                                    const std::string& passcode) {

@@ -26,6 +26,10 @@ on:
     tags:
       - "v*"
 
+# Jobs that need more than reading the repository say so themselves.
+permissions:
+  contents: read
+
 jobs:
   # A squash merge to main makes a new commit with the same files the pull request branch was just tested with. If a
   # successful Build run already exists for those exact files, the test jobs are skipped here (the platform jobs below
@@ -39,7 +43,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,15 +72,20 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Frontend unit tests
         run: node --test app/test/*.test.mjs
 
+      # (the Node version wrangler 4 needs, see cloudflare/package.json)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
       - name: Account service tests
         working-directory: cloudflare
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
 
   # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
@@ -86,7 +95,7 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Browser tests (Playwright)
         working-directory: e2e
@@ -106,7 +115,7 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install C++ build dependencies
         run: |
@@ -138,32 +147,35 @@ jobs:
     runs-on: ubuntu-22.04
     if: github.event_name != 'create' || github.event.ref_type == 'branch'
     steps:
-      - uses: actions/checkout@v4
+      # (this job runs third-party Python: leave no token behind in the checkout, and pin everything it downloads)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: cache
         with:
           path: models
-          key: models-${{ hashFiles('native/cardnet/export/*.py', 'native/cardnet/assets/en_dict.txt') }}-v2
+          key: models-${{ hashFiles('native/cardnet/export/*.py', 'native/cardnet/export/requirements.txt', 'native/cardnet/assets/en_dict.txt') }}-v2
 
-      - uses: actions/setup-python@v5
-        if: steps.cache.outputs.cache-hit != 'true'
-        with:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:  # also on a cache hit: the check below installs the packages locked for this version
           python-version: "3.11"
 
       - name: Convert the models
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install onnx paddle2onnx
-          # paddle2onnx 1.x imports PaddlePaddle itself (2.x doesn't); install it only if this version needs it
-          python -c "import paddle2onnx" 2>/dev/null || { pip install "numpy<2" paddlepaddle==2.6.2 "paddle2onnx<2"; }
+          pip install --require-hashes --only-binary=:all: -r native/cardnet/export/requirements.txt
           mkdir -p models work
           python native/cardnet/export/export_dino.py --output models/dinov2_vits14.onnx
 
           # PaddleOCR's English detection + recognition inference models (the .pdmodel/.pdiparams pairs)
           curl -fsSL -o work/det.tar https://paddleocr.bj.bcebos.com/PP-OCRv3/english/en_PP-OCRv3_det_infer.tar
           curl -fsSL -o work/rec.tar https://paddleocr.bj.bcebos.com/PP-OCRv4/english/en_PP-OCRv4_rec_infer.tar
+          sha256sum -c - <<'SUMS'
+          e740eb522521827cc83da3ba33e1c70ccfd9b3cf7d9a24a420ce4ca5ebb8794f  work/det.tar
+          d5ae153a6fbdacd5776543d3194c4258154ed6f83467d55de1cc345f7dd20322  work/rec.tar
+          SUMS
           mkdir work/det work/rec
           tar -xf work/det.tar -C work/det --strip-components=1
           tar -xf work/rec.tar -C work/rec --strip-components=1
@@ -172,7 +184,8 @@ jobs:
       # The recognizer's class count has to match ocr_dict.txt (its entries + the CTC blank).
       - name: Check the models
         run: |
-          pip install onnx onnxruntime numpy
+          # (already installed by the step above, unless the models came from the cache)
+          pip install --require-hashes --only-binary=:all: -r native/cardnet/export/requirements.txt
           python - <<'PY'
           import numpy as np
           import onnx
@@ -196,37 +209,75 @@ jobs:
           PY
           ls -l models
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: models
           path: models
           if-no-files-found: error
 
   # The Android app downloads its scanner models from the "Assets" release on first run (next to the card catalog;
-  # desktop and iOS ship them inside the app). This keeps those four files there: it only uploads a file whose size
-  # differs from what is already published, and never touches cards.sqlite3 / card-vectors.cvi.
-  publish-models:
-    name: Publish scanner models
+  # desktop and iOS ship them inside the app). The next two jobs keep those four files there. Apps with an update key
+  # only install files on that release's signed list, so it is signed first (BUILDING.md, "Signed updates"): only from
+  # main, as the signing key's environment is limited to main and v* tags.
+  sign-models:
+    name: Sign the model list
     needs: [models]
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    environment: update-signing
+    concurrency:
+      group: assets-manifest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: models
+          path: models
+      - name: Sign and upload the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash src/scripts/assets-release.sh publish models/dinov2_vits14.onnx models/ocr_det.onnx models/ocr_rec.onnx models/ocr_dict.txt
+
+  # Uploads only a model that differs from what is already published, and never touches cards.sqlite3 /
+  # card-vectors.cvi. (A manual publish_models run from another branch skips the signing above, so apps with a key
+  # refuse a changed model until main has published it.)
+  publish-models:
+    name: Publish scanner models
+    needs: [models, sign-models]
+    runs-on: ubuntu-latest
+    if: ${{ !failure() && !cancelled() && needs.models.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))) }}
+    # Protect this environment (required reviewers, main only) to gate what every install downloads.
+    environment: publish-assets
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: models
       - name: Upload what changed
         run: |
           for f in dinov2_vits14.onnx ocr_det.onnx ocr_rec.onnx ocr_dict.txt; do
-            new=$(stat -c %s "models/$f")
-            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.size")
-            if [ "$new" = "$old" ]; then echo "$f unchanged ($new bytes)"; continue; fi
-            echo "$f: ${old:-none} -> $new bytes"
+            # by content, not size: a re-exported model with new weights is usually exactly as big as the old one
+            # (an asset without a digest, from before GitHub recorded them, is uploaded again)
+            new="sha256:$(sha256sum "models/$f" | cut -d' ' -f1)"
+            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.digest // \"\"")
+            if [ "$new" = "$old" ]; then echo "$f unchanged ($new)"; continue; fi
+            echo "$f: ${old:-none} -> $new"
             gh release upload Assets "models/$f" --clobber
           done
 
@@ -241,7 +292,7 @@ jobs:
     runs-on: windows-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -258,12 +309,12 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: windows-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -314,7 +365,7 @@ jobs:
           Start-Sleep -Seconds 3
           Stop-Process -Name binder -Force -ErrorAction SilentlyContinue   # a silent install starts the app
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-windows
           path: Binder-windows-setup.exe
@@ -326,7 +377,7 @@ jobs:
     runs-on: macos-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -343,12 +394,12 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: macos-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -389,7 +440,7 @@ jobs:
           test -f /tmp/binder-dmg/Binder.app/Contents/Resources/frontend/index.html
           hdiutil detach /tmp/binder-dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-macos-arm64
           path: Binder-macos-arm64.dmg
@@ -402,7 +453,7 @@ jobs:
     runs-on: ubuntu-22.04
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -419,7 +470,7 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
@@ -429,7 +480,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: linux-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -465,7 +516,7 @@ jobs:
           test -f /usr/share/applications/binder.desktop
           /usr/bin/binder --help
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-linux
           path: Binder-linux-amd64.deb
@@ -477,7 +528,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -492,7 +543,7 @@ jobs:
           echo "BINDER_VERSION=${RELEASE_VERSION}" >> "$GITHUB_ENV"
           cat app/js/version.js
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
@@ -501,56 +552,31 @@ jobs:
       # package list includes the legacy "tools" package, which sdkmanager
       # no longer has, so install nothing extra and just accept licenses
       # (Gradle/AGP downloads the platform + build-tools it needs).
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: ""
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # (no gradle-version: the build uses the wrapper committed in android/, which pins Gradle and its checksum, and
+      # android/gradle/verification-metadata.xml pins every dependency)
 
       # The native backend is built by CMake through the NDK, once per ABI; OpenCV is by far the slow part, and
       # the CMake build directories hold it, so cache them.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: android/app/.cxx
           key: android-cxx-${{ hashFiles('native/cmake/Deps.cmake') }}
 
-      # Optional: sign with a fixed key, so a newer APK installs over an older one (Android refuses an update signed
-      # with a different key, and a fresh runner invents a new debug key every time). Without the secrets the APK
-      # is signed with that throwaway key, which is fine for trying it out. See BUILDING.md ("Updates").
-      - name: Signing key
-        shell: bash
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "${KEYSTORE_B64}" ]; then
-            if [ -z "${KEYSTORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
-              echo "::error::ANDROID_KEYSTORE_B64 is set but ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD must be set too (see BUILDING.md, 'Updates')."
-              exit 1
-            fi
-            echo "${KEYSTORE_B64}" | base64 -d > "${RUNNER_TEMP}/binder.keystore"
-            echo "BINDER_KEYSTORE_PATH=${RUNNER_TEMP}/binder.keystore" >> "$GITHUB_ENV"
-            echo "Signing the APK with the fixed key from the ANDROID_KEYSTORE_* secrets"
-          else
-            echo "No ANDROID_KEYSTORE_B64 secret: using the default debug key"
-          fi
-
       - name: Build the release APK
         working-directory: android
-        env:
-          BINDER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          BINDER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          BINDER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        # No signing key here: this job runs the branch's code and third-party Gradle plugins, so the APK gets the
+        # throwaway debug key, and sign-android re-signs the ones that are published.
         # Maven Central rate-limits (HTTP 429) the download of the ONNX Runtime package from shared runner addresses, which
         # failed whole builds and releases several times; the limit clears within a minute or two, so try again a few times.
         run: |
           for attempt in 1 2 3 4 5; do
-            gradle assembleRelease && exit 0
-            echo "::warning::gradle assembleRelease failed (attempt ${attempt} of 5)"
+            ./gradlew assembleRelease && exit 0
+            echo "::warning::gradlew assembleRelease failed (attempt ${attempt} of 5)"
             [ "${attempt}" -lt 5 ] && sleep $((attempt * 60))
           done
           exit 1
@@ -560,10 +586,52 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk Binder-android-debug.apk
         working-directory: android
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-android-debug
           path: android/Binder-android-debug.apk
+          if-no-files-found: error
+
+  # Signs the APK with the fixed key, so a newer one installs over an older one (Android refuses an update signed with
+  # a different key; BUILDING.md, "Updates"). Only for what gets published, in the environment that holds the key
+  # (limit it to main and v* tags), with nothing run but the SDK's apksigner. Without the key a release fails rather
+  # than ship an APK that no installed copy can update to.
+  sign-android:
+    name: Sign the Android APK
+    needs: [android]
+    runs-on: ubuntu-latest
+    if: ${{ !failure() && !cancelled() && needs.android.result == 'success' && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')) }}
+    environment: android-signing
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Binder-android-debug
+          path: unsigned
+
+      - name: Sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${KEYSTORE_PASSWORD}" ] || [ -z "${KEY_ALIAS}" ] || [ -z "${KEY_PASSWORD}" ]; then
+            echo "::error::a release needs the ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets (BUILDING.md, 'Updates')"
+            exit 1
+          fi
+          (umask 077; echo "${KEYSTORE_B64}" | base64 -d > "${RUNNER_TEMP}/binder.keystore")
+          apksigner=$(ls "${ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)
+          mkdir signed
+          "${apksigner}" sign --ks "${RUNNER_TEMP}/binder.keystore" --ks-key-alias "${KEY_ALIAS}" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --out signed/Binder-android-debug.apk unsigned/Binder-android-debug.apk
+          rm "${RUNNER_TEMP}/binder.keystore"
+          "${apksigner}" verify --print-certs signed/Binder-android-debug.apk
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Binder-android-signed
+          path: signed/Binder-android-debug.apk
           if-no-files-found: error
 
   # iOS: Binder.app built with the same superbuild (cross-compiled with the iPhoneOS SDK on a macOS runner) and packaged
@@ -575,7 +643,7 @@ jobs:
     runs-on: macos-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Stamp the app version
         shell: bash
@@ -595,12 +663,12 @@ jobs:
           echo "IOS_BUILD=${IOS_BUILD}" >> "$GITHUB_ENV"
 
       # Shipped inside the app as data/ (the models), copied to the app's data directory on first launch.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: ios-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -628,26 +696,53 @@ jobs:
           zip -qry Binder-ios-unsigned.ipa Payload
           ls -l Binder-ios-unsigned.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-ios-unsigned
           path: Binder-ios-unsigned.ipa
           if-no-files-found: error
 
-  # Publishes the finished builds to a GitHub release, once all five platforms have built (and passed their tests):
+  # Publishes the finished builds to a GitHub release, once all five platforms have built (and passed their tests)
+  # and the APK is signed:
   #   - pushing a tag like v1.2.0 creates a normal release for that tag
   #   - every push to main refreshes the rolling "latest" pre-release with that commit's builds
   #   - a manual run with a `version` (e.g. v1.2.0) creates a normal release with that tag on the commit it ran on
   # Pushes to any other branch, and manual runs without a version, build and upload artifacts but don't publish.
-  release:
-    name: Release
-    needs: [windows, macos, linux, android, ios]
+  # The place to require a person's approval before anything is published (BUILDING.md, "Locking down the repository"):
+  # add required reviewers to the `release` environment. The rolling "latest" build has its own, so it can stay automatic.
+  approve-release:
+    name: Approve the release
+    needs: [windows, macos, linux, android, sign-android, ios]
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    environment: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 'release' || 'latest-build' }}
+    permissions: {}
+    steps:
+      - run: echo "approved"
+
+  release:
+    name: Release
+    needs: [windows, macos, linux, android, sign-android, ios, approve-release]
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    # Where the update signing key lives (BUILDING.md, "Signed updates"): restrict this environment to main and v* tags
+    # so that no other branch's workflow can read the secret.
+    environment: update-signing
     permissions:
       contents: write  # create the release and its tag
+      id-token: write  # build provenance attestation
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      # only the signing script and the public key
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts  # one folder per artifact
 
@@ -657,11 +752,38 @@ jobs:
           cp artifacts/Binder-windows/Binder-windows-setup.exe release/
           cp artifacts/Binder-macos-arm64/Binder-macos-arm64.dmg release/
           cp artifacts/Binder-linux/Binder-linux-amd64.deb release/
-          cp artifacts/Binder-android-debug/Binder-android-debug.apk release/Binder-android-debug.apk
+          cp artifacts/Binder-android-signed/Binder-android-debug.apk release/Binder-android-debug.apk
           cp artifacts/Binder-ios-unsigned/Binder-ios-unsigned.ipa release/
           cd release
           sha256sum * > SHA256SUMS.txt
           ls -l
+
+      # The signed list the in-app updater checks. Only for vX.Y.Z releases (the apps never update to "latest"). Does
+      # nothing until a key is configured; once the public key is committed, a release without a valid signature fails
+      # here instead of publishing something the installed apps would refuse.
+      - name: Sign the release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: bash src/scripts/sign-update-manifest.sh release "$TAG"
+
+      # Apps with a key also refuse catalog and model downloads that aren't on the Assets release's signed list, so a
+      # release is not published before that list covers what is there.
+      - name: Check the Assets release is signed
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash src/scripts/assets-release.sh verify-release
+
+      # Records which workflow run built each file (`gh attestation verify <file> --repo <owner>/<repo>`). Extra evidence
+      # only, so a problem with the attestation service doesn't stop a release.
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        continue-on-error: true
+        with:
+          subject-path: release/*
 
       - name: Publish
         env:
@@ -706,11 +828,15 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # The API only answers callers holding the launch's token; this pins it so the checks below can send it.
+      BINDER_TOKEN: ci-smoke-test-token-not-a-secret
     steps:
       - name: Work out which release this run published
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}  # through env, never pasted into the script
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${{ inputs.version }}"
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${VERSION}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then tag="${GITHUB_REF_NAME}"
           else tag=latest; fi
           echo "TAG=${tag}" >> "$GITHUB_ENV"
@@ -736,8 +862,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dl/Binder-linux-amd64.deb
           binder --headless --no-download --port 5055 > run.log 2>&1 &
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5055/api/setup && break; sleep 1; done
-          curl -fs http://127.0.0.1:5055/api/setup
+          for i in $(seq 1 30); do curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup && break; sleep 1; done
+          curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5055/api/setup)" = 401   # no token, no API
           curl -fs http://127.0.0.1:5055/ | grep -qi "<html"
           pidof binder
           cat run.log
@@ -758,7 +885,7 @@ jobs:
           $ok = $false
           for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
             Start-Sleep -Seconds 1
-            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5055/api/setup).StatusCode -eq 200 } catch {}
+            try { $ok = (Invoke-WebRequest -UseBasicParsing -Headers @{ Authorization = "Bearer $env:BINDER_TOKEN" } http://127.0.0.1:5055/api/setup).StatusCode -eq 200 } catch {}
           }
           Get-Content run.log, err.log -ErrorAction SilentlyContinue
           if (-not $ok) { throw 'the app did not answer' }
@@ -774,8 +901,9 @@ jobs:
           # the build is unsigned: drop the download quarantine flag the way a user would approve it
           xattr -cr /tmp/Binder.app
           /tmp/Binder.app/Contents/MacOS/binder --headless --no-download --port 5055 > run.log 2>&1 &
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:5055/api/setup && break; sleep 1; done
-          curl -fs http://127.0.0.1:5055/api/setup
+          for i in $(seq 1 30); do curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup && break; sleep 1; done
+          curl -fs -H "Authorization: Bearer ${BINDER_TOKEN}" http://127.0.0.1:5055/api/setup
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5055/api/setup)" = 401   # no token, no API
           curl -fs http://127.0.0.1:5055/ | grep -qi "<html"
           cat run.log
 
@@ -788,7 +916,7 @@ jobs:
 
       - name: Android - install, launch, check for a crash
         if: matrix.name == 'Android'
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           arch: x86_64

@@ -73,6 +73,21 @@ int main() {
     for (auto& id : kind_ids) store.delete_collection(id);
     CHECK_EQ(store.list_collections().body.size(), static_cast<size_t>(1));
 
+    // ---- sync doesn't write a list far past what its kind may hold
+    {
+        json cards = json::array();
+        for (int i = 0; i < 301; ++i)
+            cards.push_back({{"id", "c" + std::to_string(i)}, {"name", "Card " + std::to_string(i)}, {"game", "mtg"}, {"quantity", 1}});
+        json doc = {{"id", "huge"}, {"name", "Huge"}, {"kind", "deck"}, {"updated", 2}, {"cards", cards}};
+        auto refused = store.sync_apply({{"collections", json::array({doc})}, {"expect", json::object()}});
+        CHECK_EQ(refused.body["skipped"], json::array({"huge"}));
+        CHECK_EQ(store.get_collection("huge").status, 404);
+        doc["cards"].erase(doc["cards"].size() - 1);  // 300: within what merging two devices could give
+        auto taken = store.sync_apply({{"collections", json::array({doc})}, {"expect", json::object()}});
+        CHECK_EQ(taken.body["applied"], json::array({"huge"}));
+        store.delete_collection("huge");
+    }
+
     // ---- a deck's game and format
     {
         auto deck = store.create_collection({{"name", "Burn"}, {"kind", "deck"}, {"game", "mtg"}, {"format", "modern"}});
@@ -177,7 +192,7 @@ int main() {
     CHECK_EQ(store.add_card("nope", {{"name", "Bolt"}, {"game", "mtg"}}).status, 404);
 
     // ---- adding cards: defaults, stacking
-    json bolt = {{"name", "Lightning Bolt"}, {"game", "mtg"}, {"set", "M10"}, {"rarity", "common"}, {"image", "http://x/y.png"}};
+    json bolt = {{"name", "Lightning Bolt"}, {"game", "mtg"}, {"set", "M10"}, {"rarity", "common"}, {"image", "https://cards.scryfall.io/y.png"}};
     auto first = store.add_card(cid, bolt);
     CHECK_EQ(first.status, 201);
     CHECK_EQ(first.body["cards"].size(), static_cast<size_t>(1));
@@ -185,7 +200,7 @@ int main() {
     CHECK_EQ(card["condition"], json("Near Mint"));  // default
     CHECK_EQ(card["quantity"], json(1));
     CHECK_EQ(card["rarity"], json("common"));
-    CHECK_EQ(card["image"], json("http://x/y.png"));
+    CHECK_EQ(card["image"], json("https://cards.scryfall.io/y.png"));
 
     auto second = store.add_card(cid, bolt);  // identical -> stacks
     CHECK_EQ(second.body["cards"].size(), static_cast<size_t>(1));
@@ -288,15 +303,17 @@ int main() {
     auto s = store.update_settings({{"theme", "light"}, {"minImageQuality", "high"}, {"custom", 1}});
     CHECK_EQ(s.body["theme"], json("light"));
     CHECK_EQ(s.body["fontSize"], json("medium"));  // untouched default survives
-    CHECK_EQ(s.body["custom"], json(1));
+    CHECK(!s.body.contains("custom"));             // unknown keys are not stored
     CHECK_EQ(store.min_image_quality(), std::string("high"));
     CHECK_EQ(store.update_settings(json::array()).status, 400);
     store.update_settings({{"detectionMode", "corner"}});
     CHECK_EQ(store.detection_mode(), std::string("corner"));
-    store.update_settings({{"detectionMode", "sideways"}});              // anything but "corner" is card detection
-    CHECK_EQ(store.detection_mode(), std::string("card"));
-    store.update_settings({{"detectionMode", 5}});
-    CHECK_EQ(store.detection_mode(), std::string("card"));
+    // a value a setting can't have refuses the whole request
+    CHECK_EQ(store.update_settings({{"detectionMode", "sideways"}}).status, 400);
+    CHECK_EQ(store.update_settings({{"theme", "dark"}, {"minImageQuality", 5}}).status, 400);
+    CHECK_EQ(store.get_settings().body["theme"], json("light"));
+    CHECK_EQ(store.detection_mode(), std::string("corner"));
+    CHECK_EQ(store.min_image_quality(), std::string("high"));
     store.update_settings({{"detectionMode", "card"}});
 
     // ---- delete
@@ -607,7 +624,7 @@ int main() {
         auto b = make("B", "collection");
         auto deck = make("Deck", "deck");
         auto list = [&](const std::string& id) { return st.get_collection(id).body; };
-        auto bolt_body = json{{"name", "Bolt"}, {"game", "mtg"}, {"set", "M11"}, {"rarity", "Common"}, {"image", "http://x/b.jpg"}, {"id", "mtg-bolt"},
+        auto bolt_body = json{{"name", "Bolt"}, {"game", "mtg"}, {"set", "M11"}, {"rarity", "Common"}, {"image", "https://cards.scryfall.io/b.jpg"}, {"id", "mtg-bolt"},
                               {"condition", "Lightly Played"}, {"foil", true}, {"language", "Japanese"}, {"number", "146"}, {"quantity", 5}};
         auto bolt = st.add_card(a, bolt_body).body["cards"][0]["id"].get<std::string>();
         auto url = [&](const std::string& to, json extra = json::object()) { json body = {{"to", to}}; body.update(extra); return body; };
@@ -625,7 +642,7 @@ int main() {
         CHECK_EQ(moved["language"], json("Japanese"));
         CHECK_EQ(moved["number"], json("146"));
         CHECK_EQ(moved["uid"], json("mtg-bolt"));
-        CHECK_EQ(moved["image"], json("http://x/b.jpg"));
+        CHECK_EQ(moved["image"], json("https://cards.scryfall.io/b.jpg"));
         CHECK(moved["id"] != json(bolt));  // a row of its own in the other list
         CHECK_EQ(list(b)["cards"][0]["quantity"], json(2));
         CHECK(list(a)["updated"].get<long long>() > 9000 && list(b)["updated"].get<long long>() > 9000);
@@ -676,6 +693,58 @@ int main() {
         CHECK_EQ(st.move_card(deck, list(deck)["cards"][0]["id"].get<std::string>(), url(b, {{"quantity", 30}})).status, 200);
         CHECK_EQ(list(deck)["cards"][0]["quantity"], json(70));
         CHECK_EQ(list(deck)["cards"][0]["owned"], json(70));
+    }
+
+    // ---- card fields from files and sync are checked: types, lengths, https pictures from the card sites only
+    {
+        cardstore::Store st(tmp.path() / "hostile.json", [n = 0]() mutable { return "h" + std::to_string(++n); });
+        const std::string bad_url = "https://x/a\" onerror=\"alert(1)";
+        auto id = st.create_collection({{"name", "H"}}).body["id"].get<std::string>();
+        auto added = st.add_card(id, {{"name", "Bolt"}, {"game", "mtg"}, {"set", std::string(99, 'a') + "\xC3\xA9"  /* e-acute as UTF-8: MSVC would turn \u00e9 into one ANSI byte */}, {"image", bad_url}}).body["cards"][0];
+        CHECK_EQ(added["image"], json(""));
+        CHECK_EQ(added["set"], json(std::string(99, 'a')));  // cut before the two-byte letter, not through it
+        for (const char* url : {"https://evil.example/a.jpg", "https://cards.scryfall.io.evil.example/a", "http://cards.scryfall.io/a"})
+            CHECK_EQ(st.add_card(id, {{"name", url}, {"game", "mtg"}, {"image", url}}).body["cards"].back()["image"], json(""));
+        json hostile = {{"id", "c1"}, {"name", "Bolt"}, {"game", "mtg"}, {"condition", "<img>"}, {"quantity", "<img>"}, {"image", bad_url}};
+        json no_game = {{"id", "c2"}, {"name", "x"}, {"game", "<script>"}, {"quantity", 1}};
+        st.sync_apply({{"collections", json::array({{{"id", "s"}, {"name", "S"}, {"cards", json::array({hostile, no_game})}}})}, {"expect", json::object()}});
+        auto cards = st.get_collection("s").body["cards"];
+        CHECK_EQ(cards.size(), static_cast<size_t>(1));
+        CHECK_EQ(cards[0]["image"], json(""));
+        CHECK_EQ(cards[0]["condition"], json("Near Mint"));
+        CHECK_EQ(cards[0]["quantity"], json(1));
+    }
+
+    // ---- outside JSON may only nest so deep (brackets inside strings don't count)
+    {
+        const auto nested = [](int n) { return std::string(n, '[') + std::string(n, ']'); };
+        CHECK(!cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(cardstore::kMaxJsonDepth + 1)).is_discarded());
+        CHECK(cardstore::parse_untrusted(nested(20000)).is_discarded());
+        CHECK_EQ(cardstore::parse_untrusted("{\"a\":\"\\\"" + std::string(100, '[') + "\"}")["a"], json("\"" + std::string(100, '[')));
+    }
+
+    // ---- bad values, already saved or arriving through sync, never stop later requests
+    {
+        const fs::path path = tmp.path() / "broken.json";
+        std::ofstream(path) << R"({"collections":[1,{"id":5},{"id":"a","name":7,"cards":[1,{"id":"c","name":"X","game":"mtg","quantity":1e300,"owned":1e300,"updated":1e300,"extra":[[1]]}],"tomb":{"z":"x","y":2}},{"id":"b","cards":"no"}],"deleted":{"d":"x"},"settings":{"minImageQuality":5,"theme":["x"],"junk":{}}})";
+        cardstore::Store st(path);
+        CHECK_EQ(st.min_image_quality(), std::string("medium"));
+        CHECK_EQ(st.get_settings().body["theme"], json("dark"));
+        CHECK(!st.get_settings().body.contains("junk"));
+        auto state = st.sync_state();
+        CHECK_EQ(state.status, 200);
+        CHECK_EQ(state.body["collections"].size(), static_cast<size_t>(2));
+        CHECK_EQ(state.body["deleted"], json::array());
+        auto a = state.body["collections"][0];
+        CHECK_EQ(a["name"], json(""));
+        CHECK_EQ(a["tomb"], json({{"y", 2}}));
+        CHECK_EQ(a["cards"].size(), static_cast<size_t>(1));
+        CHECK_EQ(a["cards"][0]["quantity"], json(1));
+        CHECK(!a["cards"][0].contains("extra") && !a["cards"][0].contains("owned"));
+        st.sync_apply({{"collections", json::array({{{"id", "n"}, {"name", "N"}, {"cards", json::array({1})}, {"tomb", {{"k", json::array()}}}}})}});
+        CHECK_EQ(st.sync_state().status, 200);
+        CHECK_EQ(st.get_collection("n").body["cards"], json::array());
     }
 
     return cardtest::finish("cardstore");

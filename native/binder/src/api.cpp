@@ -8,6 +8,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "cardhttp/guard.hpp"
+
 namespace binder {
 
 using cardhttp::Request;
@@ -25,7 +27,7 @@ Response error(int status, const std::string& message) { return Response::json(s
 
 // Request body as a JSON object, or a 400 explaining why not.
 bool parse_object(const Request& req, json& out, Response& failure) {
-    out = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+    out = cardstore::parse_untrusted(req.body);
     if (out.is_discarded() || !out.is_object()) {
         failure = error(400, "request body must be a JSON object");
         return false;
@@ -48,28 +50,37 @@ double min_blur_score_for(const std::string& q) {
     return 40;
 }
 
+// The same policy as app/_headers (the website); app/test/csp.test.mjs checks they agree.
+constexpr const char* kContentSecurityPolicy =
+    "default-src 'self'; "
+    "script-src 'self' 'sha256-+2wH23tiqCwgLlDejkf+CcuW9lqY17r5/iNxXfYRAOg='; "
+    "style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; "
+    "img-src 'self' data: blob: https://cards.scryfall.io https://errors.scryfall.com https://svgs.scryfall.io https://images.pokemontcg.io https://images.scrydex.com https://images.ygoprodeck.com; "
+    "media-src 'self' blob:; "
+    "connect-src 'self' https://binder.trentcridland.workers.dev https://api.scryfall.com https://api.pokemontcg.io https://db.ygoprodeck.com https://api.frankfurter.dev https://open.er-api.com https://api.github.com; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'";
+
 void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     auto& store = ctx.store;
     auto& engine = ctx.engine;
     engine.set_detection_mode(store.detection_mode());  // how the scanner finds cards, as last chosen in Settings
 
-    // ---- auth: bridge to the LoginServer ---------------------------------
-    auto auth_route = [&ctx](const char* command, int ok_status, int rejected_status) {
-        return [&ctx, command, ok_status, rejected_status](const Request& req) {
-            json body;
-            Response failure;
-            if (!parse_object(req, body, failure)) return failure;
-            std::string username = body.value("username", json("")).is_string() ? body.value("username", "") : "";
-            std::string password = body.value("password", json("")).is_string() ? body.value("password", "") : "";
-            if (auto problem = cardauth::validate_credentials(username, password)) return error(400, *problem);
-
-            auto reply = cardauth::send_command(ctx.auth, command, username, password);
-            if (!reply.ok) return error(reply.unavailable ? 502 : rejected_status, reply.message);
-            return Response::json(ok_status, json{{"username", username}}.dump());
-        };
-    };
-    server.route("POST", "/api/auth/register", auth_route("REGISTER", 201, 409));
-    server.route("POST", "/api/auth/login", auth_route("LOGIN", 200, 401));
+    if (ctx.api_token.empty()) ctx.api_token = cardhttp::random_token();
+    cardhttp::Guard guard;
+    guard.token = ctx.api_token;
+    guard.lan = ctx.lan;
+    guard.extra_hosts = ctx.allowed_hosts;
+    guard.multipart_paths = {"/api/detect", "/api/scan"};
+    guard.local_only = {"/api/open-url", "/api/save-file", "/api/update/"};
+    server.set_guard(guard);
+    server.set_default_headers({{"Content-Security-Policy", kContentSecurityPolicy},
+                                {"X-Frame-Options", "DENY"},
+                                {"X-Content-Type-Options", "nosniff"},
+                                {"Referrer-Policy", "strict-origin-when-cross-origin"}});
 
     // ---- first-run setup progress (the frontend polls this to show its "setting up" screen) ----------
     server.route("GET", "/api/setup", [&ctx](const Request&) {

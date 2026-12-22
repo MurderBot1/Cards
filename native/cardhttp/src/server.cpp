@@ -1,10 +1,15 @@
 #include "cardhttp/server.hpp"
 
+#include "cardhttp/guard.hpp"
+#include "cardhttp/paths.hpp"
+
 #include <atomic>
 #include <cctype>
+#include <cstdio>
 #include <chrono>
 #include <thread>
 #include <fstream>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <vector>
@@ -18,6 +23,9 @@ namespace cardhttp {
 namespace {
 
 thread_local std::chrono::steady_clock::time_point t_request_start;
+
+// The biggest legitimate body is an export being saved (64 MiB of CSV inside JSON).
+constexpr size_t kDefaultMaxBody = 96u * 1024u * 1024u;
 
 std::string regex_escape(const std::string& s) {
     static const std::regex special(R"([.^$|()\[\]{}*+?\\])");
@@ -70,28 +78,6 @@ bool read_file(const fs::path& p, std::string& out) {
     return true;
 }
 
-std::string json_escape(const std::string& s) {
-    std::string out;
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out += static_cast<char>(c);
-                }
-        }
-    }
-    return out;
-}
-
 Request convert(const httplib::Request& h, const std::vector<std::string>& names) {
     Request r;
     r.method = h.method;
@@ -107,13 +93,10 @@ Request convert(const httplib::Request& h, const std::vector<std::string>& names
         r.headers.emplace(std::move(name), hd.second);
     }
     for (size_t i = 0; i < names.size() && i + 1 < h.matches.size(); ++i) r.params[names[i]] = h.matches[i + 1];
-    // httplib reports every multipart part in `files`; the text fields are the ones with no filename.
-    for (const auto& f : h.files) {
-        if (f.second.filename.empty())
-            r.form.emplace(f.first, f.second.content);
-        else
-            r.files.emplace(f.first, UploadedFile{f.second.filename, f.second.content_type, f.second.content});
-    }
+    // httplib keeps a multipart body's text fields (the parts with no filename) apart from its files.
+    for (const auto& f : h.form.fields) r.form.emplace(f.first, f.second.content);
+    for (const auto& f : h.form.files)
+        r.files.emplace(f.first, UploadedFile{f.second.filename, f.second.content_type, f.second.content});
     return r;
 }
 
@@ -121,6 +104,19 @@ Request convert(const httplib::Request& h, const std::vector<std::string>& names
 
 struct Server::Impl {
     httplib::Server svr;
+    std::optional<Guard> guard;
+
+    // false (with `res` filled in) when the guard answers the request itself. Called from the handlers rather than
+    // httplib's pre-routing hook, which runs before the body is read and would leave it to be parsed as another request.
+    bool admit(const httplib::Request& h, httplib::Response& res) const {
+        if (!guard) return true;
+        auto refusal = guard->check(convert(h, {}), h.local_port);
+        if (!refusal) return true;
+        res.status = refusal->status;
+        for (const auto& [name, value] : refusal->headers) res.set_header(name, value);
+        res.set_content(refusal->body, refusal->content_type);
+        return false;
+    }
     std::function<void(const AccessLogEntry&)> access_cb;
     // httplib only releases its listening socket when a listen loop that was running ends: a server that was
     // bound (bind/bind_any_port) but never listened on would keep the port until the process exits.
@@ -144,21 +140,31 @@ Server::Server() : impl_(new Impl) {
 #endif
     });
 
-    svr.set_pre_routing_handler([](const httplib::Request&, httplib::Response&) {
+    svr.set_payload_max_length(kDefaultMaxBody);
+    svr.set_pre_routing_handler([](const httplib::Request& req, httplib::Response& res) {
         t_request_start = std::chrono::steady_clock::now();
+        // httplib holds only a Content-Length body to the limit: chunked and until-close ones are read without bound.
+        const bool has_body = req.method == "POST" || req.method == "PUT" || req.method == "PATCH";
+        if (req.has_header("Transfer-Encoding") || (has_body && !req.has_header("Content-Length"))) {
+            res.status = 411;
+            res.set_header("Connection", "close");  // the body was never read
+            res.set_content("{\"error\":\"a Content-Length is required\"}", "application/json");
+            return httplib::Server::HandlerResponse::Handled;
+        }
         return httplib::Server::HandlerResponse::Unhandled;
     });
 
+    // The exception's text can name files (db.json's path holds the OS user name): it goes to stderr, not to the client.
     svr.set_exception_handler([](const httplib::Request&, httplib::Response& res, std::exception_ptr ep) {
-        std::string what = "internal error";
         try {
             if (ep) std::rethrow_exception(ep);
         } catch (const std::exception& e) {
-            what = e.what();
+            std::fprintf(stderr, "cardhttp: request failed: %s\n", e.what());
         } catch (...) {
+            std::fprintf(stderr, "cardhttp: request failed\n");
         }
         res.status = 500;
-        res.set_content("{\"error\":\"" + json_escape(what) + "\"}", "application/json");
+        res.set_content("{\"error\":\"internal error\"}", "application/json");
     });
 
     Impl* impl = impl_.get();
@@ -190,7 +196,9 @@ Server::~Server() {
 void Server::route(const std::string& method, const std::string& pattern, Handler handler) {
     std::vector<std::string> names;
     std::string re = compile_pattern(pattern, names);
-    auto wrapped = [handler = std::move(handler), names](const httplib::Request& hreq, httplib::Response& hres) {
+    Impl* impl = impl_.get();
+    auto wrapped = [impl, handler = std::move(handler), names](const httplib::Request& hreq, httplib::Response& hres) {
+        if (!impl->admit(hreq, hres)) return;
         Response r = handler(convert(hreq, names));
         hres.status = r.status;
         for (const auto& [name, value] : r.headers) hres.set_header(name, value);
@@ -206,7 +214,9 @@ void Server::route(const std::string& method, const std::string& pattern, Handle
 }
 
 void Server::serve_file(const std::string& url_path, const fs::path& file) {
-    impl_->svr.Get("^" + regex_escape(url_path) + "$", [file](const httplib::Request&, httplib::Response& res) {
+    Impl* impl = impl_.get();
+    impl_->svr.Get("^" + regex_escape(url_path) + "$", [impl, file](const httplib::Request& req, httplib::Response& res) {
+        if (!impl->admit(req, res)) return;
         std::string data;
         if (!read_file(file, data)) {
             res.status = 404;
@@ -220,8 +230,14 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
     std::error_code ec;
     fs::path root = fs::weakly_canonical(dir, ec);
     if (ec) root = dir;
-    impl_->svr.Get("^" + regex_escape(url_prefix) + "/(.+)$", [root](const httplib::Request& req, httplib::Response& res) {
+    Impl* impl = impl_.get();
+    impl_->svr.Get("^" + regex_escape(url_prefix) + "/(.+)$", [impl, root](const httplib::Request& req, httplib::Response& res) {
+        if (!impl->admit(req, res)) return;
         std::string rel = req.matches[1];
+        if (!is_safe_relative_path(rel)) {  // before any filesystem call: see is_safe_relative_path
+            res.status = 404;
+            return;
+        }
         std::error_code e;
         fs::path target = fs::weakly_canonical(root / fs::path(rel), e);
         // Reject anything that resolves outside the served directory (../, absolute paths, symlink escapes).
@@ -239,6 +255,14 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
     });
 }
 
+void Server::set_default_headers(const std::map<std::string, std::string>& headers) {
+    impl_->svr.set_default_headers(httplib::Headers(headers.begin(), headers.end()));
+}
+
+void Server::set_guard(const Guard& guard) { impl_->guard = guard; }
+
+void Server::set_max_body(size_t bytes) { impl_->svr.set_payload_max_length(bytes); }
+
 void Server::on_access(std::function<void(const AccessLogEntry&)> callback) { impl_->access_cb = std::move(callback); }
 
 bool Server::listen(const std::string& host, int port) {
@@ -248,11 +272,13 @@ bool Server::listen(const std::string& host, int port) {
 bool Server::bind(const std::string& host, int port) {
     bool ok = impl_->svr.bind_to_port(host, port);
     if (ok) impl_->bound = true;
+    else impl_->svr.stop();  // httplib refuses every later bind after a failed one until stop() clears it
     return ok;
 }
 int Server::bind_any_port(const std::string& host) {
     int port = impl_->svr.bind_to_any_port(host);
     if (port > 0) impl_->bound = true;
+    else impl_->svr.stop();  // as in bind()
     return port;
 }
 bool Server::listen_after_bind() {

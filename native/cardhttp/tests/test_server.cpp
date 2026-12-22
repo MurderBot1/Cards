@@ -5,6 +5,8 @@
 
 #include <httplib.h>
 
+#include "cardhttp/guard.hpp"
+#include "cardhttp/paths.hpp"
 #include "cardhttp/server.hpp"
 #include "cardtest.hpp"
 
@@ -91,22 +93,50 @@ int main() {
 
     // ---- multipart upload (binary-safe) + form fields
     std::string blob("\x89PNG\0\1\2\xff", 8);
-    httplib::MultipartFormDataItems items = {
+    httplib::UploadFormDataItems items = {
         {"image", blob, "card.png", "image/png"},
         {"game", "mtg", "", ""},
     };
     r = cli.Post("/api/upload", items);
     CHECK(r && r->status == 200);
     if (r) CHECK_EQ(r->body, std::string("card.png|image/png|8|mtg"));
-    httplib::MultipartFormDataItems no_file = {{"game", "mtg", "", ""}};
+    httplib::UploadFormDataItems no_file = {{"game", "mtg", "", ""}};
     r = cli.Post("/api/upload", no_file);
     CHECK(r && r->status == 400);
+
+    // ---- bodies are limited: over the limit is 413, and one that doesn't say its size is 411 (never read unbounded)
+    {
+        cardhttp::Server limited;
+        limited.set_max_body(1000);
+        limited.route("POST", "/api/echo", [](const Request& q) { return Response::json(201, q.body); });
+        int small_port = limited.bind_any_port("127.0.0.1");
+        std::thread ts([&] { limited.listen_after_bind(); });
+        for (int i = 0; i < 200 && !limited.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        httplib::Client sc("127.0.0.1", small_port);
+        auto ok = sc.Post("/api/echo", std::string(1000, 'a'), "application/json");
+        CHECK(ok && ok->status == 201);
+        auto big = sc.Post("/api/echo", std::string(1001, 'a'), "application/json");
+        CHECK(big && big->status == 413);
+        httplib::Client chunked("127.0.0.1", small_port);
+        auto c = chunked.Post(
+            "/api/echo",
+            [](size_t, httplib::DataSink& sink) {
+                const std::string piece(4096, 'a');
+                sink.write(piece.data(), piece.size());
+                sink.done();
+                return true;
+            },
+            "application/json");
+        CHECK(!c || c->status == 411);  // (the client may see the connection close before it has sent everything)
+        limited.stop();
+        ts.join();
+    }
 
     // ---- handler exceptions become a JSON 500 instead of killing the server
     r = cli.Get("/api/boom");
     CHECK(r && r->status == 500);
     if (r) {
-        CHECK(r->body.find("kaboom \\\"quoted\\\"") != std::string::npos);
+        CHECK_EQ(r->body, std::string("{\"error\":\"internal error\"}"));   // the exception's text stays on the server
         CHECK(r->get_header_value("Content-Type").find("application/json") != std::string::npos);
     }
     r = cli.Get("/api/hello");  // still alive
@@ -133,6 +163,63 @@ int main() {
             CHECK(e->status != 200);
             CHECK(e->body.find("top secret") == std::string::npos);
         }
+    }
+
+    // Paths that mean something to the filesystem are refused before it is asked: on Windows a UNC path would be
+    // contacted (with the user's credentials) just by being resolved.
+    for (const char* rel : {"a.css", "sub/a.css", "a..b.css", ".hidden", "with space.js"})
+        CHECK(cardhttp::is_safe_relative_path(rel));
+    for (const std::string& rel : {std::string(R"(\\attacker\share\x)"), std::string("//attacker/share/x"), std::string("/etc/passwd"),
+                                   std::string("C:/Windows/win.ini"), std::string("C:x"), std::string(R"(sub\..\..\secret.txt)"),
+                                   std::string(".."), std::string("sub/../a.css"), std::string("a.css/.."), std::string("a\0b", 3),
+                                   std::string()})
+        CHECK(!cardhttp::is_safe_relative_path(rel));
+    for (const char* evil : {"/css/%5C%5Cattacker%5Cshare%5Cx", "/css/%2F%2Fattacker%2Fshare%2Fx", "/js/C%3A%5CWindows%5Cwin.ini",
+                             "/css/%5C..%5C..%5Csecret.txt", "/css/a.css%00"}) {
+        auto e = cli.Get(evil);
+        CHECK(e && e->status == 404);
+    }
+
+    // ---- the guard (who may call): the parts a loopback connection can't show
+    {
+        cardhttp::Guard guard;
+        guard.token = "secret-token-0123456789";
+        guard.lan = true;
+        guard.extra_hosts = {"Binder.Example.Net"};
+        guard.multipart_paths = {"/api/scan"};
+        guard.local_only = {"/api/open-url", "/api/update/"};
+        auto call = [&](const std::string& path, const std::string& remote, const std::string& host, const std::string& method = "GET") {
+            Request q;
+            q.method = method;
+            q.path = path;
+            q.remote_addr = remote;
+            q.headers = {{"host", host}, {"authorization", "Bearer " + guard.token}, {"content-type", "application/json; charset=utf-8"}};
+            auto refusal = guard.check(q, 5000);
+            return refusal ? refusal->status : 200;
+        };
+        for (const char* host : {"192.168.1.20:5000", "127.0.0.1:5000", "localhost:8080", "[fe80::1]:5000", "mypc:5000", "mypc.local:5000",
+                                 "binder.example.net"})
+            CHECK_EQ(call("/api/hello", "192.168.1.9", host), 200);
+        for (const char* host : {"attacker.example:5000", "127.0.0.1.attacker.example:5000", "", "a:b:c", "[::1"})
+            CHECK_EQ(call("/api/hello", "192.168.1.9", host), 403);
+        // acting on the computer Binder runs on: only from that computer
+        for (const char* path : {"/api/open-url", "/api/update/install"}) {
+            CHECK_EQ(call(path, "192.168.1.9", "192.168.1.20:5000", "POST"), 501);
+            CHECK_EQ(call(path, "127.0.0.1", "127.0.0.1:5000", "POST"), 200);
+        }
+        CHECK_EQ(call("/api/scan", "127.0.0.1", "127.0.0.1:5000", "POST"), 415);  // takes multipart only
+
+        guard.lan = false;
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "127.0.0.1:5000"), 200);
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "LocalHost:5000"), 200);
+        for (const char* host : {"127.0.0.1:5001", "127.0.0.1", "192.168.1.20:5000", "mypc:5000", "attacker.example:5000"})
+            CHECK_EQ(call("/api/hello", "127.0.0.1", host), 403);
+
+        guard.token.clear();  // no token configured lets nobody in
+        CHECK_EQ(call("/api/hello", "127.0.0.1", "127.0.0.1:5000"), 401);
+
+        const std::string a = cardhttp::random_token(), b = cardhttp::random_token();
+        CHECK(a.size() == 64 && a != b && a.find_first_not_of("0123456789abcdef") == std::string::npos);
     }
 
     // ---- access log: method, path, query, status, caller, duration

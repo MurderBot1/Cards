@@ -6,12 +6,13 @@ import { onRequestPost as login } from './auth/login.js';
 import { onRequestPost as logout } from './auth/logout.js';
 import { onRequestGet as me } from './auth/me.js';
 import { onRequestPost as register } from './auth/register.js';
+import { onChangePassword, onDeleteAccount, onSignOutEverywhere } from './auth/account.js';
 import { ensureSchema } from './schema.js';
 import { onAddressSuggest } from './addressLookup.js';
 import { onBuyerGet, onBuyerSave, onAddressRemove, onMethodRemove } from './buyer.js';
 import { onCartClear, onCartGet, onCartSet } from './cart.js';
 import { onBrowse, onListingRemove, onListingSave, onMine, onPrices } from './listings.js';
-import { onAbandon, onBuyerCancel, onCheckout, onLabel, onOrders, onQuote, onReceived, onSales, onSellerRefund, onShip, onSync as onOrderSync, runMaintenance } from './orders.js';
+import { onAbandon, onBuyerCancel, onCheckout, onDispute, onLabel, onOrders, onQuote, onReceived, onSales, onSellerRefund, onShip, onSync as onOrderSync, runMaintenance } from './orders.js';
 import { onSellerDelete, onSellerGet, onSellerSave, onSellerStripe } from './seller.js';
 import { onShippoWebhook, onStripeWebhook } from './webhooks.js';
 import { onPublicList, onPublicPage, onPublish, onSharePage, onShareCreate, onShareList, onShareRevoke, onUnpublish, publicPathOf } from './share.js';
@@ -24,6 +25,9 @@ const ROUTES = {
   'POST /api/auth/login': login,
   'GET /api/auth/me': me,
   'POST /api/auth/logout': logout,
+  'POST /api/auth/logout-all': onSignOutEverywhere,
+  'POST /api/auth/password': onChangePassword,
+  'POST /api/auth/delete': onDeleteAccount,
   'POST /api/sync': onSync,
   'GET /api/share': onShareList,
   'POST /api/share': onShareCreate,
@@ -55,6 +59,7 @@ const ROUTES = {
   'GET /api/shop/orders': onOrders,
   'POST /api/shop/orders/cancel': onBuyerCancel,
   'POST /api/shop/orders/received': onReceived,
+  'POST /api/shop/orders/dispute': onDispute,
   'GET /api/shop/sales': onSales,
   'POST /api/shop/sales/label': onLabel,
   'POST /api/shop/sales/ship': onShip,
@@ -69,10 +74,14 @@ const ROUTES = {
 };
 const PATHS = new Set(Object.keys(ROUTES).map((key) => key.split(' ')[1]));
 
+// Branch previews are built without a database (see wrangler.jsonc).
+const noDatabase = () => fail('This preview has no account service', 503);
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (request.method === 'GET' && pathname.startsWith('/s/')) {
+      if (!env.DB) return noDatabase();
       try {
         await ensureSchema(env.DB);
         return await onSharePage({ env, token: pathname.slice(3) });
@@ -83,6 +92,7 @@ export default {
     }
     const publicPage = request.method === 'GET' ? publicPathOf(pathname) : null;
     if (publicPage) {  // /<username>/wishlist and /<username>/tradelist
+      if (!env.DB) return noDatabase();
       try {
         await ensureSchema(env.DB);
         return await onPublicPage({ env, ...publicPage });
@@ -97,6 +107,7 @@ export default {
     }
     if (!pathname.startsWith('/api/')) return fail('Not found', 404);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (!env.DB) return withCors(noDatabase());
 
     const handler = ROUTES[`${request.method} ${pathname}`];
     if (!handler) return withCors(PATHS.has(pathname) ? fail('Method not allowed', 405) : fail('Not found', 404));
@@ -112,6 +123,7 @@ export default {
   // The hourly sweep (see "triggers" in wrangler.jsonc): expires unpaid orders, refunds parcels never shipped, pays sellers on
   // hand-tracked orders after 14 days, follows tracking, and retries payouts that failed.
   async scheduled(event, env, ctx) {
+    if (!env.DB) return;
     ctx.waitUntil(
       ensureSchema(env.DB)
         .then(() => runMaintenance(env))

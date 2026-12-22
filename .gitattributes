@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The Gradle wrapper: the shell script must keep LF, the batch file CRLF
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
+*.jar binary

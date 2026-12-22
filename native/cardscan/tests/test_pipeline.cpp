@@ -52,10 +52,13 @@ struct State {
     int corner_loads = 0, corner_calls = 0, detector_calls = 0;
     std::map<int, std::string> class_names;
     std::vector<std::vector<float>> index_rows;  // empty -> no vector index
+    std::int64_t index_dim = kDim;
     bool throw_on_ocr_load = false;
     bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
     int embed_calls = 0;  // how many art embeddings were computed
+    int index_drops = 0;                  // vector indexes destroyed
+    std::function<void()> on_index_use;   // run in the middle of an index search / reconstruct
     std::vector<std::string> log;
 };
 
@@ -93,10 +96,13 @@ public:
 class FakeIndex : public VectorIndex {
 public:
     explicit FakeIndex(State& s) : s_(s) {}
+    ~FakeIndex() override { ++s_.index_drops; }
     std::int64_t ntotal() const override { return static_cast<std::int64_t>(s_.index_rows.size()); }
+    std::int64_t dim() const override { return s_.index_dim; }
     void search(const float* q, std::int64_t k, float* scores, std::int64_t* labels) const override {
         // Only rows with positive similarity count as hits (the one-hot test vectors make that "the same
         // direction"); everything else is reported as missing, label -1.
+        if (s_.on_index_use) s_.on_index_use();
         std::vector<std::pair<float, std::int64_t>> all;
         for (size_t i = 0; i < s_.index_rows.size(); ++i) {
             float dot = 0;
@@ -109,7 +115,10 @@ public:
             labels[i] = i < static_cast<std::int64_t>(all.size()) ? all[i].second : -1;
         }
     }
-    std::vector<float> reconstruct(std::int64_t label) const override { return s_.index_rows.at(label); }
+    std::vector<float> reconstruct(std::int64_t label) const override {
+        if (s_.on_index_use) s_.on_index_use();
+        return s_.index_rows.at(label);
+    }
     State& s_;
 };
 class FakeModels : public ModelSource {
@@ -198,6 +207,25 @@ int main() {
     auto make = [&](State& s, const fs::path& db = fs::path()) {
         return PipelineEngine(db.empty() ? catalog : db, std::make_unique<FakeModels>(s), [&s](const std::string& m) { s.log.push_back(m); });
     };
+
+    // ===== a corrupt catalog: warm_up (a background thread in the app) logs it instead of throwing =====
+    {
+        const fs::path bad = tmp.path() / "corrupt" / "cards.sqlite3";
+        fs::create_directories(bad.parent_path());
+        std::ofstream(bad, std::ios::binary) << std::string(4096, 'x');
+        State s;
+        auto e = make(s, bad);
+        bool threw = false;
+        try {
+            e.warm_up();
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        CHECK(!threw);
+        bool logged = false;
+        for (const auto& line : s.log) logged = logged || line.find("warm up failed") != std::string::npos;
+        CHECK(logged);
+    }
 
     // ===== exact identifier OCR path =====
     {
@@ -471,7 +499,8 @@ int main() {
             {"mtg-d2", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-front.jpg"},
             {"mtg-d2~back", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-back.jpg"},
         };
-        const fs::path db = tmp.path() / "dfc.sqlite3";
+        const fs::path db = tmp.path() / "dfc" / "cards.sqlite3";   // its own folder: the name cache sits beside the catalog
+        fs::create_directories(db.parent_path());
         {
             cardcatalog::Writer w(db);
             w.upsert_cards(cards);
@@ -515,6 +544,18 @@ int main() {
             with_rows(s);
             s.embed[kMtgArt] = unit(3);
             CHECK_EQ(uid_of(make(s, db).identify(flat_frame(), "mtg").card), std::string("mtg-d2"));
+        }
+        // an index whose rows aren't the embedder's size is never searched with its vectors
+        {
+            State s;
+            s.ocr[kMtgTitle] = "Insectile";
+            with_rows(s);
+            s.index_dim = kDim + 1;
+            s.embed[kMtgArt] = unit(3);
+            int searched = 0;
+            s.on_index_use = [&] { ++searched; };
+            make(s, db).identify(flat_frame(), "mtg");
+            CHECK_EQ(searched, 0);
         }
         // the card sheet's Flip button asks for the back picture by the card's id
         {
@@ -811,6 +852,26 @@ int main() {
             el.reload_data();
             el.scan(sharp, "", 40);
             CHECK_EQ(late.ocr_loads, 2);
+        }
+
+        // a catalog refresh in the middle of a scan: the index in use lives until that scan is done
+        {
+            State busy;
+            busy.ocr[kMtgPrimary] = "M10 146/249";  // two printings of the name, so the art check walks the index
+            with_full_index(busy);
+            busy.embed[{600, 460}] = unit(1);
+            auto eb = make(busy);
+            int uses = 0;
+            busy.on_index_use = [&] {
+                if (uses++ == 0) eb.reload_data();
+                CHECK_EQ(busy.index_drops, 0);
+            };
+            CHECK_EQ(eb.scan(sharp, "mtg", 40).status, 200);
+            CHECK(uses > 1);
+            CHECK_EQ(busy.index_drops, 1);  // let go once the scan ended
+            busy.on_index_use = nullptr;
+            CHECK_EQ(eb.scan(sharp, "mtg", 40).status, 200);
+            CHECK_EQ(busy.index_loads, 2);  // and the next scan loaded it afresh
         }
 
         State nc;

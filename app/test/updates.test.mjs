@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assetSha256, detectPlatform, formatBytes, isNewer, parseVersion, pickAsset, pickDownload, pickLatest, progressText } from '../js/updates.js';
+import { assetSha256, detectPlatform, formatBytes, isNewer, openExternal, parseVersion, pickAsset, pickDownload, pickLatest, progressText } from '../js/updates.js';
 
 test('versions', () => {
   assert.deepEqual(parseVersion('v1.0.4'), [1, 0, 4]);
@@ -82,4 +82,16 @@ test('installer assets, their checksums and the progress text', () => {
   assert.equal(progressText({ version: 'v1.0.8', bytes: 12_000_000 }), 'Downloading v1.0.8 — 12 MB');
   assert.equal(progressText({ version: 'v1.0.8', bytes: 12_000_000, total: 98_000_000 }), 'Downloading v1.0.8 — 12 MB of 98 MB');
   assert.equal(progressText(null), 'Downloading the update…');
+});
+
+test('an address the native bridge or the backend refuses is not opened inside the app', async (t) => {
+  const opened = [];
+  const realFetch = globalThis.fetch;
+  t.after(() => { delete globalThis.window; globalThis.fetch = realFetch; });
+  globalThis.window = { open: (url) => { opened.push(url); return {}; }, BinderAndroid: { openExternal: () => false } };
+  assert.equal(await openExternal('https://evil.example/'), false);
+  globalThis.window = { open: (url) => { opened.push(url); return {}; } };
+  globalThis.fetch = async () => ({ ok: false, status: 400 });
+  assert.equal(await openExternal('https://evil.example/'), false);
+  assert.deepEqual(opened, []);
 });

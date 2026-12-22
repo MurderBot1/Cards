@@ -41,8 +41,9 @@ async function accessToken(env, config) {
 /** Calls PayPal. Throws an Error with `.status` and a message that is safe to show. */
 export async function paypalCall(env, method, path, body = null, { requestId } = {}) {
   const config = paypalConfig(env);
-  if (!config.configured) throw failure(`Payments aren't available yet: ${config.problem}`, 503);
-  const token = await accessToken(env, config);
+  if (!config.configured) throw Object.assign(failure(`Payments aren't available yet: ${config.problem}`, 503), { notSent: true });
+  // without a token the request itself is never sent
+  const token = await accessToken(env, config).catch((err) => { throw Object.assign(err, { notSent: true }); });
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   if (requestId) headers['PayPal-Request-Id'] = requestId;
   let res;
@@ -52,7 +53,13 @@ export async function paypalCall(env, method, path, body = null, { requestId } =
     throw failure("Couldn't reach PayPal, try again in a moment", 502);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw failure((data && (data.message || (data.details && data.details[0] && data.details[0].description))) || `PayPal answered ${res.status}`, res.status >= 500 ? 502 : 400);
+  if (!res.ok) {
+    const detail = (data && data.details && data.details[0]) || {};
+    const said = (data && (data.message || (data.details && data.details[0] && data.details[0].description))) || '';
+    console.error(`PayPal ${method} ${path} answered ${res.status}: ${said}`);   // logged, not shown to the person
+    const shown = res.status >= 500 ? 'PayPal is having trouble, try again in a moment' : "PayPal couldn't complete that";
+    throw Object.assign(failure(shown, res.status >= 500 ? 502 : 400), { providerStatus: res.status, providerMessage: said, providerIssue: detail.issue });
+  }
   return data;
 }
 
@@ -91,7 +98,15 @@ export async function createPayPalOrder(env, { orderId, itemsCents, shippingCent
 export async function capturePayPalOrder(env, paypalOrderId, orderId) {
   const data = await paypalCall(env, 'POST', `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}/capture`, {}, { requestId: `binder-capture-${orderId}` });
   const capture = data.purchase_units && data.purchase_units[0] && data.purchase_units[0].payments && data.purchase_units[0].payments.captures && data.purchase_units[0].payments.captures[0];
-  return { completed: data.status === 'COMPLETED' && !!capture && capture.status === 'COMPLETED', captureId: capture ? capture.id : '' };
+  return { completed: data.status === 'COMPLETED' && !!capture && capture.status === 'COMPLETED', pending: !!capture && capture.status === 'PENDING', captureId: capture ? capture.id : '' };
+}
+
+/** Where an order stands, without taking any money: { completed, pending, captureId }. */
+export async function paypalOrderState(env, paypalOrderId) {
+  const data = await paypalCall(env, 'GET', `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`);
+  const capture = data.purchase_units && data.purchase_units[0] && data.purchase_units[0].payments && data.purchase_units[0].payments.captures && data.purchase_units[0].payments.captures[0];
+  const status = capture ? capture.status : '';
+  return { completed: status === 'COMPLETED', pending: status === 'PENDING', captureId: capture ? capture.id : '' };
 }
 
 export async function refundPayPalCapture(env, captureId, cents, requestId) {

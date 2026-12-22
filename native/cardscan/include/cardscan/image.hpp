@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -34,7 +35,12 @@ struct Roi {
 constexpr int kWarpWidth = 750;
 constexpr int kWarpHeight = 1050;
 
-// Decodes JPEG/PNG/etc.; nullopt if the bytes aren't a readable image.
+// The largest image decode_image accepts: in bytes as sent, and in the size it declares.
+constexpr std::size_t kMaxImageBytes = 32u * 1024u * 1024u;
+constexpr std::uint64_t kMaxImageSide = 16384;
+constexpr std::uint64_t kMaxImagePixels = 40'000'000;
+
+// Decodes a JPEG or PNG; nullopt if the bytes aren't a readable one, or it is larger than the limits above.
 std::optional<Image> decode_image(const std::string& bytes);
 
 // Encodes as JPEG (quality 1-100); nullopt if the image is empty or encoding fails.

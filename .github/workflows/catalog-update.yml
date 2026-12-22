@@ -15,39 +15,44 @@ concurrency:
   group: catalog-update
   cancel-in-progress: false
 
+# Separate jobs, because the first one runs other people's code (PyPI packages, torch.hub, the model weights) and
+# whatever lands on the Assets release is downloaded by every install: it only gets to read. The others hold the write
+# token (one also the signing key) and run only our signing script and `gh release upload`.
 permissions:
-  contents: write   # replace assets on the Assets release
+  contents: read
 
 jobs:
   update:
-    name: Add new cards and re-upload
+    name: Add new cards
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     env:
-      GH_TOKEN: ${{ github.token }}
       DATA: ${{ github.workspace }}/catalog-data
+    outputs:
+      added: ${{ steps.check.outputs.added }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y libopencv-dev libsqlite3-dev libcurl4-openssl-dev zlib1g-dev sqlite3
 
       # The embedder has to be the same model the catalog was built with, so it comes from the same export script the
       # Models job uses (cached: it only changes when the script does).
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: model
         with:
           path: dinov2_vits14.onnx
-          key: dino-${{ hashFiles('native/cardnet/export/export_dino.py') }}-v1
-      - uses: actions/setup-python@v5
+          key: dino-${{ hashFiles('native/cardnet/export/export_dino.py', 'native/cardnet/export/requirements.txt') }}-v1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: steps.model.outputs.cache-hit != 'true'
         with:
           python-version: "3.11"
       - name: Convert the DINOv2 model
         if: steps.model.outputs.cache-hit != 'true'
         run: |
-          pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install onnx
+          pip install --require-hashes --only-binary=:all: -r native/cardnet/export/requirements.txt
           python native/cardnet/export/export_dino.py --output dinov2_vits14.onnx
 
       - name: Build binder-catalog
@@ -56,12 +61,21 @@ jobs:
           cmake --build build/native --parallel --target binder-catalog
 
       - name: Download the current catalog
+        env:
+          GH_TOKEN: ${{ github.token }}  # read-only in this job
         run: |
           mkdir -p "$DATA"
           gh release download Assets --repo "$GITHUB_REPOSITORY" --dir "$DATA" --pattern cards.sqlite3 --pattern card-vectors.cvi
           cp dinov2_vits14.onnx "$DATA/"
           sqlite3 "$DATA/cards.sqlite3" 'select count(*) from cards' | tee before.txt
           ls -l "$DATA"
+
+      # A catalog someone replaced must not be built on and then signed as ours.
+      - name: Check it against the signed list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/assets-release.sh verify "$DATA/cards.sqlite3" "$DATA/card-vectors.cvi"
 
       # Resumable, so a run that hits the time limit still keeps what it finished (the index is written before the
       # catalog rows that point into it). --refresh-cache: a fresh runner has no cache, this just makes that explicit.
@@ -77,6 +91,8 @@ jobs:
       # Never replace a good catalog with a broken one.
       - name: Check the result
         id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           [ "$(sqlite3 "$DATA/cards.sqlite3" 'pragma integrity_check')" = "ok" ]
@@ -94,7 +110,64 @@ jobs:
 
       # Only when something was added: every upload is a new asset, which makes every installed app download the whole
       # catalog again (about 1.2 GB) the next time it opens, so a day with nothing new must not upload.
-      - name: Upload the new catalog
+      - name: Hand the new catalog to the upload job
         if: steps.check.outputs.added != '0'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: catalog
+          path: |
+            catalog-data/cards.sqlite3
+            catalog-data/card-vectors.cvi
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  # Before the upload: the new list accepts both the old and the new files, so there is no moment when apps with an
+  # update key refuse what is on the release. Nothing is signed while no key is configured.
+  sign:
+    name: Sign the catalog list
+    needs: update
+    if: needs.update.outputs.added != '0'
+    runs-on: ubuntu-22.04
+    environment: update-signing
+    concurrency:
+      group: assets-manifest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: catalog
+          path: catalog-data
+      - name: Sign and upload the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash src/scripts/assets-release.sh publish catalog-data/cards.sqlite3 catalog-data/card-vectors.cvi
+
+  upload:
+    name: Re-upload the catalog
+    needs: [update, sign]
+    if: needs.update.outputs.added != '0'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write  # replace assets on the Assets release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: catalog
+          path: catalog-data
+      - name: Upload the new catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload Assets "$DATA/cards.sqlite3" "$DATA/card-vectors.cvi" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload Assets catalog-data/cards.sqlite3 catalog-data/card-vectors.cvi --repo "$GITHUB_REPOSITORY" --clobber

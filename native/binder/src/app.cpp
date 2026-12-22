@@ -12,6 +12,7 @@
 #include "cardscan/pipeline_engine.hpp"
 #include "cardstore/store.hpp"
 #include "carddownload/download.hpp"
+#include "asset_check.hpp"
 #include "updater.hpp"
 #ifdef BINDER_HAVE_CURL_TRANSPORT
 #include "cardfetch/curl_transport.hpp"
@@ -27,6 +28,19 @@
 namespace fs = std::filesystem;
 
 namespace binder {
+
+namespace {
+// The request line as it goes into the log: the path arrives decoded, so a %0A in it would otherwise start a new line.
+std::string printable(const std::string& text) {
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : text) {
+        if (c < 0x20 || c == 0x7f) out += std::string("\\x") + hex[c >> 4] + hex[c & 15];
+        else out += static_cast<char>(c);
+    }
+    return out;
+}
+}  // namespace
 
 struct App::Impl {
     AppOptions options;
@@ -46,8 +60,11 @@ struct App::Impl {
           store(options.paths.db_path),
           engine(make_engine(options)),
           api_log(options.paths.log_dir / "api.log"),
-          ctx{store, *engine, options.auth, options.paths.frontend_dir, setup.get()} {
+          ctx{store, *engine, options.paths.frontend_dir, setup.get()} {
         ctx.save_dir = options.paths.downloads_dir;
+        ctx.api_token = options.api_token;
+        ctx.lan = options.lan;
+        ctx.allowed_hosts = options.allowed_hosts;
     }
 
     static void say(const AppOptions& o, const std::string& message) {
@@ -87,7 +104,7 @@ App::App(AppOptions options) {
         auto options = impl_->options;
         impl_->models = std::make_unique<ModelDownloads>(
             impl_->options.paths.data_dir, make_transport, [engine] { engine->reload_detection_model(); },
-            [options](const std::string& m) { Impl::say(options, m); });
+            [options](const std::string& m) { Impl::say(options, m); }, carddownload::kDefaultBaseUrl, asset_verifier());
         impl_->ctx.models = impl_->models.get();
     }
 
@@ -115,7 +132,7 @@ App::App(AppOptions options) {
         if (e.path.rfind("/api/", 0) != 0) return;  // only API traffic, not the static frontend
         char duration[32];
         std::snprintf(duration, sizeof(duration), "%.1f", e.duration_ms);
-        impl_->api_log.write(e.method + " " + e.path + (e.query_string.empty() ? "" : "?" + e.query_string) + " -> " +
+        impl_->api_log.write(printable(e.method + " " + e.path + (e.query_string.empty() ? "" : "?" + e.query_string)) + " -> " +
                              std::to_string(e.status) + " (" + duration + "ms) from " + e.remote_addr);
     });
     register_routes(impl_->server, impl_->ctx);
@@ -125,6 +142,10 @@ App::~App() = default;
 
 bool App::bind(const std::string& host, int port) { return impl_->server.bind(host, port); }
 int App::bind_any_port(const std::string& host) { return impl_->server.bind_any_port(host); }
+int App::bind_preferred_port(const std::string& host, int preferred) {
+    return bind(host, preferred) ? preferred : bind_any_port(host);
+}
+std::string App::sign_in_url(const std::string& base) const { return base + "/?token=" + impl_->ctx.api_token; }
 bool App::serve() { return impl_->server.listen_after_bind(); }
 void App::stop() { impl_->server.stop(); }
 bool App::is_running() const { return impl_->server.is_running(); }
@@ -145,6 +166,7 @@ void App::warm_up_in_background() {
         auto setup = impl_->setup;
         const auto data_dir = options.paths.data_dir;
         carddownload::Options download;
+        download.verify = asset_verifier(download.base_url);
         const bool needed = !carddownload::missing_files(data_dir, download).empty();
         // Marked before the thread starts, so the very first /api/setup poll already sees it.
         if (needed) setup->set_task("Downloading assets");
@@ -156,6 +178,8 @@ void App::warm_up_in_background() {
         download.on_size = [setup](unsigned long long bytes) { setup->set_total(bytes); };
         setup->set_warming(true);
         std::thread([engine, options, setup, data_dir, download, needed, make_transport] {
+          // (anything thrown out of a thread ends the process)
+          try {
             if (needed) {
                 carddownload::Result result;
                 try {
@@ -187,13 +211,21 @@ void App::warm_up_in_background() {
             } catch (const std::exception& e) {
                 Impl::say(options, std::string("[catalog] update check failed: ") + e.what());
             }
+          } catch (const std::exception& e) {
+              setup->set_warming(false);
+              setup->fail(std::string("could not load the card data (") + e.what() + ")");
+          }
         }).detach();
         return;
     }
     auto setup = impl_->setup;
     setup->set_warming(true);
     std::thread([engine, setup] {
-        engine->warm_up();
+        try {
+            engine->warm_up();
+        } catch (const std::exception& e) {
+            setup->fail(std::string("could not load the card data (") + e.what() + ")");
+        }
         setup->set_warming(false);
     }).detach();
 }

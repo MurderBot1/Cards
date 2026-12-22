@@ -71,30 +71,37 @@ public:
     }
 };
 
+// the real URLs, with the fixtures' picture host allowed
+const cardingest::Sources kSources = [] {
+    cardingest::Sources s;
+    s.image_hosts = {"img"};
+    return s;
+}();
+
 void serve_fixtures(FakeNet& net) {
-    const cardingest::Sources s;
+    const cardingest::Sources& s = kSources;
     net.pages[s.scryfall_bulk_index] = {200, json{{"data", json::array({{{"type", "all_cards"}, {"jsonl_download_uri", "http://x/all.gz"}}})}}.dump()};
     std::string jsonl;
     jsonl += json{{"id", "m1"}, {"name", "Lightning Bolt"}, {"set", "m10"}, {"set_name", "M10"}, {"collector_number", "146"}, {"rarity", "common"},
-                  {"layout", "normal"}, {"image_uris", {{"normal", "http://img/m1"}}}}.dump() + "\n";
+                  {"layout", "normal"}, {"image_uris", {{"normal", "https://img/m1"}}}}.dump() + "\n";
     jsonl += json{{"id", "m2"}, {"name", "Black Lotus"}, {"set", "lea"}, {"set_name", "Alpha"}, {"collector_number", "232"}, {"rarity", "rare"},
-                  {"layout", "normal"}, {"image_uris", {{"normal", "http://img/m2"}}}}.dump() + "\n";
+                  {"layout", "normal"}, {"image_uris", {{"normal", "https://img/m2"}}}}.dump() + "\n";
     net.pages["http://x/all.gz"] = {200, gzip(jsonl)};
 
     net.pages[s.pokemon_sets] = {200, json::array({{{"id", "base1"}, {"name", "Base"}, {"ptcgoCode", "BS"}}}).dump()};
     std::string set_url = s.pokemon_set;
     set_url.replace(set_url.find("{id}"), 4, "base1");
     net.pages[set_url] = {200, json::array({{{"id", "base1-4"}, {"name", "Charizard"}, {"number", "4"}, {"rarity", "Rare"},
-                                             {"images", {{"large", "http://img/p1"}}}}}).dump()};
+                                             {"images", {{"large", "https://img/p1"}}}}}).dump()};
 
     net.pages[s.ygoprodeck] = {200, json{{"data", json::array({{{"id", 46986414}, {"name", "Dark Magician"},
-                                                                 {"card_images", json::array({{{"image_url", "http://img/y1"}}})},
+                                                                 {"card_images", json::array({{{"image_url", "https://img/y1"}}})},
                                                                  {"card_sets", json::array({{{"set_code", "LOB-EN005"}, {"set_name", "LOB"}, {"set_rarity", "Ultra"}}})}}})}}.dump()};
 
-    net.pages["http://img/m1"] = {200, png(20, 20, 220)};
-    net.pages["http://img/m2"] = {200, png(20, 220, 20)};
-    net.pages["http://img/p1"] = {200, png(220, 20, 20)};
-    net.pages["http://img/y1"] = {200, png(20, 220, 220)};
+    net.pages["https://img/m1"] = {200, png(20, 20, 220)};
+    net.pages["https://img/m2"] = {200, png(20, 220, 20)};
+    net.pages["https://img/p1"] = {200, png(220, 20, 20)};
+    net.pages["https://img/y1"] = {200, png(20, 220, 220)};
 }
 
 }  // namespace
@@ -119,7 +126,7 @@ int main() {
         o.data_dir = tmp.path() / "data";
         o.request_pause_seconds = 0;
         o.image_workers = 3;
-        CHECK_EQ(catalogtool::run(o, net, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, with_model, log, kSources), 0);
 
         const fs::path db = o.data_dir / cardscan::kCatalogFile, index = o.data_dir / cardscan::kVectorIndexFile;
         CHECK(fs::exists(db) && fs::exists(index));
@@ -148,7 +155,7 @@ int main() {
         // re-running changes nothing and downloads nothing
         int requests = net.requests;
         log_lines.clear();
-        CHECK_EQ(catalogtool::run(o, net, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, with_model, log, kSources), 0);
         CHECK_EQ(net.requests, requests);
         CHECK(has_log("nothing to do"));
         CHECK_EQ(cardcatalog::Reader(db).count(), static_cast<std::int64_t>(4));
@@ -164,7 +171,7 @@ int main() {
         o.data_dir = tmp.path();
         o.only = "pokemon";
         o.request_pause_seconds = 0;
-        CHECK_EQ(catalogtool::run(o, net, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, with_model, log, kSources), 0);
         cardcatalog::Reader r(o.data_dir / cardscan::kCatalogFile);
         CHECK_EQ(r.count(), static_cast<std::int64_t>(1));
         CHECK(r.by_uid("pkm-base1-4").has_value() && !r.by_uid("mtg-m1").has_value());
@@ -179,7 +186,7 @@ int main() {
         o.data_dir = tmp.path();
         o.request_pause_seconds = 0;
         log_lines.clear();
-        CHECK_EQ(catalogtool::run(o, net, no_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, no_model, log, kSources), 0);
         CHECK(has_log("no embedding model available"));
         CHECK(fs::exists(o.data_dir / "card-images" / "mtg" / "mtg-m1.jpg"));  // still needed once the model exists
         CHECK(!fs::exists(o.data_dir / cardscan::kVectorIndexFile));
@@ -187,7 +194,7 @@ int main() {
 
         // ...and a later run with the model picks up where it left off, without downloading anything
         int requests = net.requests;
-        CHECK_EQ(catalogtool::run(o, net, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, with_model, log, kSources), 0);
         CHECK_EQ(net.requests, requests);
         CHECK_EQ(cardvec::FlatIndexIP::load((o.data_dir / cardscan::kVectorIndexFile).string()).ntotal(), static_cast<std::int64_t>(4));
         CHECK(!fs::exists(o.data_dir / "card-images"));
@@ -202,7 +209,7 @@ int main() {
         o.data_dir = tmp.path();
         o.keep_images = true;
         o.request_pause_seconds = 0;
-        CHECK_EQ(catalogtool::run(o, net, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(o, net, with_model, log, kSources), 0);
         CHECK(fs::exists(o.data_dir / "card-images" / "yugioh" / "ygo-46986414-LOB-EN005.jpg"));
 
         // skipping ingest + images + vectors does nothing but finalize
@@ -210,7 +217,7 @@ int main() {
         skip.data_dir = tmp.path() / "skip";
         skip.skip_ingest = skip.skip_images = skip.skip_vectors = true;
         FakeNet empty;
-        CHECK_EQ(catalogtool::run(skip, empty, with_model, log), 0);
+        CHECK_EQ(catalogtool::run(skip, empty, with_model, log, kSources), 0);
         CHECK_EQ(empty.requests, 0);
         CHECK_EQ(cardcatalog::Reader(skip.data_dir / cardscan::kCatalogFile).count(), static_cast<std::int64_t>(0));
     }
@@ -222,13 +229,13 @@ int main() {
         catalogtool::Options o;
         o.data_dir = tmp.path();
         log_lines.clear();
-        CHECK_EQ(catalogtool::run(o, down, with_model, log), 1);
+        CHECK_EQ(catalogtool::run(o, down, with_model, log, kSources), 1);
         CHECK(has_log("error:") && has_log("404"));
 
         catalogtool::Options bad;
         bad.data_dir = tmp.path();
         bad.only = "digimon";
-        CHECK_EQ(catalogtool::run(bad, down, with_model, log), 1);
+        CHECK_EQ(catalogtool::run(bad, down, with_model, log, kSources), 1);
     }
 
     return cardtest::finish("catalogtool");

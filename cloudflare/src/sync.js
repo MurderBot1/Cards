@@ -6,12 +6,19 @@
 //   { id, name, kind?: 'deck' | 'tradelist' | 'wishlist', game?, format? (decks), updated, cards: [{id, uid?, name, game, set, rarity, image, condition, quantity, foil?, language?, number?, owned?, commander?, board?, updated}], tomb: {cardId: ms} }
 // or, once deleted, { id, deleted: ms }. Times are the device's clock in milliseconds. Merging is last-writer-wins
 // per card; removals are kept as tombstones so they win over older copies instead of being resurrected.
-import { fail, json, readJson, sessionUser } from './lib.js';
+import { fail, json, readJsonWithin, sessionUser } from './lib.js';
+import { limited } from './rateLimit.js';
 
 export const MAX_DOCS_PER_REQUEST = 90; // D1 allows 100 bound parameters per statement; one is the user id
 export const PULL_LIMIT = 40;
 const MAX_CARDS = 20000;
 const MAX_DOC_BYTES = 1500000;
+export const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
+export const MAX_ACCOUNT_BYTES = 30 * 1024 * 1024;
+export const MAX_ACCOUNT_DOCS = 2000;   // lists, and the small markers left by deleted ones
+
+const encoder = new TextEncoder();
+const byteLength = (text) => encoder.encode(text).length;
 const CONDITIONS = new Set(['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged']);
 const GAMES = new Set(['mtg', 'pokemon', 'yugioh']);
 // What a list is. Only the three that aren't plain collections are written down.
@@ -48,6 +55,12 @@ export function limitMessage(doc) {
   return null;
 }
 
+// Card pictures are https addresses on the card sites (app/js/cardFields.js has the same list).
+const IMAGE_HOSTS = ['cards.scryfall.io', 'errors.scryfall.com', 'images.pokemontcg.io', 'images.scrydex.com', 'images.ygoprodeck.com'];
+const safeImage = (v) => {
+  const match = typeof v === 'string' && v.length <= 600 ? /^https:\/\/([a-z0-9.-]+)(?:[/?#][^\s"'<>`\\]*)?$/.exec(v) : null;
+  return match && IMAGE_HOSTS.includes(match[1]) ? v : '';
+};
 const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
@@ -63,7 +76,7 @@ function cleanCard(raw) {
     game: raw.game,
     set: text(raw.set, 100),
     rarity: text(raw.rarity, 100),
-    image: text(raw.image, 600),
+    image: safeImage(raw.image),
     condition: CONDITIONS.has(raw.condition) ? raw.condition : 'Near Mint',
     quantity: raw.quantity,
     updated: isTime(raw.updated) ? raw.updated : 1,
@@ -163,7 +176,10 @@ const placeholders = (n) => Array.from({ length: n }, () => '?').join(',');
 export async function onSync({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
-  const body = await readJson(request);
+  const slow = await limited(env.DB, user.id, 'cloud:sync');
+  if (slow) return slow;
+  const body = await readJsonWithin(request, MAX_REQUEST_BYTES);
+  if (body === undefined) return fail('That is too much to sync at once', 413);
   if (!body) return fail('Send a JSON body', 400);
 
   const cursor = isTime(body.cursor) ? body.cursor : 0;
@@ -173,7 +189,7 @@ export async function onSync({ request, env }) {
     if (!doc) return fail('One of the collections is not valid', 400);
     const over = limitMessage(doc);
     if (over) return fail(over, 400);
-    if (JSON.stringify(doc).length > MAX_DOC_BYTES) return fail(`"${doc.name}" is too large to sync`, 413);
+    if (byteLength(JSON.stringify(doc)) > MAX_DOC_BYTES) return fail(`"${doc.name}" is too large to sync`, 413);
     incoming.set(doc.id, incoming.has(doc.id) ? mergeDocs(incoming.get(doc.id), doc) : doc);
   }
   for (const raw of Array.isArray(body.deleted) ? body.deleted : []) {
@@ -185,6 +201,7 @@ export async function onSync({ request, env }) {
 
   const db = env.DB;
   const stored = new Map();
+  const storedBytes = new Map();
   if (incoming.size > 0) {
     const ids = [...incoming.keys()];
     const rows = await db
@@ -192,6 +209,7 @@ export async function onSync({ request, env }) {
       .bind(user.id, ...ids)
       .all();
     for (const row of rows.results) {
+      storedBytes.set(row.id, byteLength(row.doc));
       const doc = cleanDoc(JSON.parse(row.doc));
       if (doc) stored.set(row.id, doc);
     }
@@ -212,6 +230,24 @@ export async function onSync({ request, env }) {
     const result = have ? mergeDocs(have, doc) : doc;
     merged.set(id, result);
     if (!have || !same(have, result)) changed.push(result);
+  }
+
+  // two copies that fit can merge into one that doesn't, and many lists add up: check what would be written
+  if (changed.length > 0) {
+    const used = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(length(CAST(doc AS BLOB))), 0) AS bytes FROM sync_docs WHERE user_id = ?').bind(user.id).first();
+    let bytes = used.bytes;
+    let added = 0;
+    for (const doc of changed) {
+      const size = byteLength(JSON.stringify(doc));
+      const before = storedBytes.get(doc.id) || 0;
+      if (doc.deleted === undefined && size > before && (size > MAX_DOC_BYTES || doc.cards.length > MAX_CARDS)) return fail(`"${doc.name}" is too large to sync`, 413);
+      bytes += size - before;
+      if (!storedBytes.has(doc.id)) added++;
+    }
+    // an account over the limit can still shrink or delete
+    if ((bytes > used.bytes && bytes > MAX_ACCOUNT_BYTES) || (added > 0 && used.n + added > MAX_ACCOUNT_DOCS)) {
+      return fail('Your account has no room left to sync: delete some lists', 413);
+    }
   }
 
   let nextCursor = cursor;

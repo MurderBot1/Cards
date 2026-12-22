@@ -1,11 +1,14 @@
 #include "cardingest/ingest.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 namespace cardingest {
 
@@ -43,11 +46,42 @@ const json* find_object(const json& j, const char* key) {
     return it != j.end() && it->is_object() ? &*it : nullptr;
 }
 
+// Stops the workers taking more jobs and joins them on every way out: destroying a running std::thread (when the
+// catalog write on the calling thread throws) ends the process.
+struct JoinWorkers {
+    std::vector<std::thread>& pool;
+    std::atomic<std::size_t>& next;
+    std::size_t end;
+    ~JoinWorkers() {
+        next = end;
+        for (auto& t : pool)
+            if (t.joinable()) t.join();
+    }
+};
+
+// https on one of `hosts`, with no port or user name in the address.
+bool allowed_image(const std::string& url, const std::vector<std::string>& hosts) {
+    const std::string scheme = "https://";
+    if (url.rfind(scheme, 0) != 0) return false;
+    const std::string host = url.substr(scheme.size(), url.find_first_of("/?#\\", scheme.size()) - scheme.size());
+    return std::find(hosts.begin(), hosts.end(), host) != hosts.end();
+}
+
+// A set id is put into a URL and a cache file name.
+bool plain_id(const std::string& id) {
+    return !id.empty() && id.find("..") == std::string::npos &&
+           std::all_of(id.begin(), id.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '_' || c == '-'; });
+}
+
 // Collects rows and writes them in batches.
 class Batcher {
 public:
-    explicit Batcher(cardcatalog::Writer& w) : writer_(w) {}
+    Batcher(cardcatalog::Writer& w, const Sources& sources) : writer_(w), hosts_(sources.image_hosts) {}
     void add(CardInput row) {
+        if (!row.image_url.empty() && !allowed_image(row.image_url, hosts_)) {
+            row.image_url.clear();
+            ++dropped_images_;
+        }
         rows_.push_back(std::move(row));
         ++total_;
         if (rows_.size() >= kCardBatchSize) flush();
@@ -57,11 +91,14 @@ public:
         rows_.clear();
     }
     std::size_t total() const { return total_; }
+    std::size_t dropped_images() const { return dropped_images_; }
 
 private:
     cardcatalog::Writer& writer_;
     std::vector<CardInput> rows_;
     std::size_t total_ = 0;
+    const std::vector<std::string>& hosts_;
+    std::size_t dropped_images_ = 0;
 };
 
 }  // namespace
@@ -98,7 +135,7 @@ Stats ingest_mtg(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, const
     log("[mtg] downloading " + size_note + " card dump (gzipped JSONL)...");
 
     Stats stats;
-    Batcher batch(writer);
+    Batcher batch(writer, sources);
     std::size_t seen = 0;
     fetcher.for_each_jsonl_gz(
         uri, "scryfall_all_cards",
@@ -128,6 +165,7 @@ Stats ingest_mtg(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, const
         },
         120);
     batch.flush();
+    if (batch.dropped_images()) log("[mtg] " + std::to_string(batch.dropped_images()) + " pictures on unexpected hosts were left out.");
     stats.cards = batch.total();
     log("[mtg] done: " + std::to_string(stats.cards) + " printings (" + std::to_string(stats.skipped) + " skipped).");
     return stats;
@@ -164,10 +202,16 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
             std::size_t i = next.fetch_add(1);
             if (i >= set_list.size()) return;
             std::string id = str(set_list[i], "id");
-            std::string url = sources.pokemon_set;
-            url.replace(url.find("{id}"), 4, id);
+            if (!plain_id(id)) {
+                std::lock_guard<std::mutex> lock(mu);
+                done.push_back(Result{i, json(), "unsafe set id"});
+                cv.notify_one();
+                continue;
+            }
             Result r{i, json(), ""};
             try {
+                std::string url = sources.pokemon_set;
+                url.replace(url.find("{id}"), 4, id);
                 r.cards = fetcher.get_json(url, "pokemon_set_" + id);
             } catch (const std::exception& e) {
                 r.error = e.what();
@@ -180,11 +224,12 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
         }
     };
     std::vector<std::thread> pool;
+    JoinWorkers join_workers{pool, next, set_list.size()};
     int n_threads = std::min<int>(max_workers, static_cast<int>(set_list.size()));
     for (int i = 0; i < n_threads; ++i) pool.emplace_back(worker);
 
     Stats stats;
-    Batcher batch(writer);
+    Batcher batch(writer, sources);
     for (std::size_t received = 0; received < set_list.size(); ++received) {
         Result r;
         {
@@ -219,6 +264,7 @@ Stats ingest_pokemon(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, c
         batch.flush();  // one transaction per set
     }
     for (auto& t : pool) t.join();
+    if (batch.dropped_images()) log("[pokemon] " + std::to_string(batch.dropped_images()) + " pictures on unexpected hosts were left out.");
     stats.cards = batch.total();
     log("[pokemon] done: " + std::to_string(stats.cards) + " cards.");
     return stats;
@@ -235,7 +281,7 @@ Stats ingest_yugioh(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, co
     const json& cards = response["data"];
 
     Stats stats;
-    Batcher batch(writer);
+    Batcher batch(writer, sources);
     for (const auto& c : cards) {
         // the passcode is a number in the API, but be liberal about it
         std::string passcode;
@@ -262,6 +308,7 @@ Stats ingest_yugioh(cardfetch::Fetcher& fetcher, cardcatalog::Writer& writer, co
         }
     }
     batch.flush();
+    if (batch.dropped_images()) log("[yugioh] " + std::to_string(batch.dropped_images()) + " pictures on unexpected hosts were left out.");
     stats.cards = batch.total();
     log("[yugioh] done: " + std::to_string(cards.size()) + " cards, " + std::to_string(stats.cards) + " printings.");
     return stats;

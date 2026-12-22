@@ -47,8 +47,6 @@ int main() {
         binder::AppOptions options;
         options.paths = make_paths(user_data);
         options.log = [&](const std::string& m) { messages.push_back(m); };
-        options.auth.port = 1;  // nothing there
-        options.auth.timeout_ms = 300;
         binder::App app(std::move(options));
 
         // constructing the app creates what the user would otherwise have to
@@ -61,6 +59,12 @@ int main() {
         for (int i = 0; i < 200 && !app.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         CHECK(app.is_running());
         httplib::Client cli("127.0.0.1", port);
+        CHECK_EQ(cli.Get("/api/collections")->status, 401);  // not without this launch's token
+        const std::string sign_in = app.sign_in_url("");
+        auto signed_in = cli.Get(sign_in);
+        CHECK(signed_in && signed_in->status == 303);
+        const std::string set = signed_in ? signed_in->get_header_value("Set-Cookie") : "";
+        cli.set_default_headers({{"Cookie", set.substr(0, set.find(';'))}});
 
         // the frontend and the API are both served
         auto page = cli.Get("/");
@@ -80,11 +84,11 @@ int main() {
         }
 
         // scanning with no usable image reports it, instead of anything crashing
-        httplib::MultipartFormDataItems junk = {{"image", "not an image", "x.jpg", "image/jpeg"}};
+        httplib::UploadFormDataItems junk = {{"image", "not an image", "x.jpg", "image/jpeg"}};
         auto scan = cli.Post("/api/scan", junk);
         CHECK(scan && scan->status == 400);
         CHECK(scan && json::parse(scan->body)["error"] == "Could not read that image");
-        CHECK(cli.Post("/api/auth/login", "{\"username\":\"a\",\"password\":\"b\"}", "application/json")->status == 502);
+        CHECK(cli.Post("/api/auth/login", "{\"username\":\"a\",\"password\":\"b\"}", "application/json")->status == 404);
 
         // warming up in the background is harmless (and safe to drop the app right after)
         app.warm_up_in_background();
@@ -104,12 +108,14 @@ int main() {
     {
         binder::AppOptions options;
         options.paths = make_paths(user_data);
+        options.api_token = "a-token-chosen-by-hand";
         binder::App again(std::move(options));
+        CHECK_EQ(again.sign_in_url("http://h"), std::string("http://h/?token=a-token-chosen-by-hand"));
         int port = again.bind_any_port("127.0.0.1");
         std::thread serving([&] { again.serve(); });
         for (int i = 0; i < 200 && !again.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         httplib::Client cli("127.0.0.1", port);
-        auto listed = cli.Get("/api/collections");
+        auto listed = cli.Get("/api/collections", httplib::Headers{{"Authorization", "Bearer a-token-chosen-by-hand"}});
         CHECK(listed && json::parse(listed->body).size() == 1);
         again.stop();
         serving.join();
@@ -129,6 +135,33 @@ int main() {
         options.paths = make_paths(user_data);
         binder::App next(std::move(options));
         CHECK(next.bind("127.0.0.1", leaked_port));
+    }
+
+    // the phone apps' stable port: the same one launch after launch, another one while something else has it, and the
+    // sign-in cookie still required either way
+    {
+        binder::AppOptions options;
+        options.paths = make_paths(user_data);
+        int wanted;
+        {
+            binder::App probe(options);
+            wanted = probe.bind_any_port("127.0.0.1");
+        }
+        for (int launch = 0; launch < 2; ++launch) {
+            binder::App app(options);
+            CHECK_EQ(app.bind_preferred_port("127.0.0.1", wanted), wanted);
+            std::thread serving([&] { app.serve(); });
+            for (int i = 0; i < 200 && !app.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            httplib::Client cli("127.0.0.1", wanted);
+            auto anonymous = cli.Get("/api/collections");
+            CHECK(anonymous && anonymous->status == 401);
+
+            binder::App second(options);  // the port is taken: still comes up, elsewhere
+            int other = second.bind_preferred_port("127.0.0.1", wanted);
+            CHECK(other > 0 && other != wanted);
+            app.stop();
+            serving.join();
+        }
     }
 
     // an app whose catalog doesn't exist yet still starts: search is empty, scan says the catalog isn't built

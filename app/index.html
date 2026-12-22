@@ -2,12 +2,13 @@
 <html lang="en" data-theme="dark" data-font-size="medium">
 <head>
 <meta charset="UTF-8">
+<!-- Only the app's own scripts run (no inline handlers), and only the card sites' pictures load. A change to the one inline
+     script below needs its new hash here; a new outside service needs adding (app/test/csp.test.mjs checks both). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-+2wH23tiqCwgLlDejkf+CcuW9lqY17r5/iNxXfYRAOg='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://cards.scryfall.io https://errors.scryfall.com https://svgs.scryfall.io https://images.pokemontcg.io https://images.scrydex.com https://images.ygoprodeck.com; media-src 'self' blob:; connect-src 'self' https://binder.trentcridland.workers.dev https://api.scryfall.com https://api.pokemontcg.io https://db.ygoprodeck.com https://api.frankfurter.dev https://open.er-api.com https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script>if (/^https?:$/.test(location.protocol)) document.write('<base href="/">');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Binder &mdash; Card Tracker</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/fonts.css">
 <meta name="theme-color" content="#0B0C0F">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
@@ -259,6 +260,11 @@
               <button class="link-btn account-sync-now hidden" id="sync-now-btn" type="button">Sync now</button>
             </div>
             <button class="btn btn-primary account-action" id="account-signin-btn">Sign in</button>
+          </div>
+          <div class="account-security hidden" id="account-security">
+            <button class="link-btn" id="account-password-btn" type="button">Change password</button>
+            <button class="link-btn" id="account-signout-all-btn" type="button">Sign out everywhere</button>
+            <button class="link-btn link-btn--danger" id="account-delete-btn" type="button">Delete account</button>
           </div>
         </div>
 

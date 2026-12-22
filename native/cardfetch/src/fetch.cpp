@@ -2,6 +2,8 @@
 
 #include <zlib.h>
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -37,12 +39,20 @@ void write_atomically(const fs::path& dest, const std::string& data) {
     throw Error("HTTP " + std::to_string(status) + " for " + url);
 }
 
+// A cache key becomes a file name, and some are built from ids a remote catalog sent.
+void check_key(const std::string& key) {
+    const bool plain = !key.empty() && key[0] != '.' && key.find("..") == std::string::npos &&
+                       std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '_' || c == '-'; });
+    if (!plain) throw Error("unsafe cache key: " + key);
+}
+
 }  // namespace
 
 Fetcher::Fetcher(Transport& transport, fs::path cache_dir, bool refresh_cache)
     : transport_(transport), cache_dir_(std::move(cache_dir)), refresh_(refresh_cache) {}
 
 json Fetcher::get_json(const std::string& url, const std::string& cache_key, int timeout_seconds) {
+    check_key(cache_key);
     fs::path cache_path = cache_dir_ / (cache_key + ".json");
     std::error_code ec;
     if (!refresh_ && fs::exists(cache_path, ec)) {
@@ -63,7 +73,8 @@ std::string Fetcher::get_bytes(const std::string& url, int timeout_seconds) {
     return std::move(r.body);
 }
 
-std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(const std::string&)>& on_line) {
+std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(const std::string&)>& on_line,
+                               std::size_t max_line, unsigned long long max_total) {
     std::ifstream in(file, std::ios::binary);
     if (!in) throw Error("could not read " + file.u8string());
 
@@ -87,6 +98,7 @@ std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(co
     };
 
     int rc = Z_OK;
+    unsigned long long inflated = 0;
     while (rc != Z_STREAM_END) {
         in.read(in_buf.data(), static_cast<std::streamsize>(in_buf.size()));
         std::streamsize got = in.gcount();
@@ -99,9 +111,12 @@ std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(co
             rc = inflate(&zs, Z_NO_FLUSH);
             if (rc != Z_OK && rc != Z_STREAM_END) throw Error("corrupt gzip data in " + file.u8string());
             std::size_t produced = out_buf.size() - zs.avail_out;
+            inflated += produced;
+            if (inflated > max_total) throw Error("too much data in " + file.u8string());
             for (std::size_t i = 0; i < produced; ++i) {
                 char c = out_buf[i];
                 if (c == '\n') flush_line();
+                else if (line.size() >= max_line) throw Error("a line of " + file.u8string() + " is too long");
                 else line += c;
             }
         }
@@ -112,6 +127,7 @@ std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(co
 
 std::size_t Fetcher::for_each_jsonl_gz(const std::string& url, const std::string& cache_key,
                                        const std::function<void(const json&)>& on_item, int timeout_seconds) {
+    check_key(cache_key);
     fs::path cache_path = cache_dir_ / (cache_key + ".jsonl.gz");
     std::error_code ec;
     if (refresh_ || !fs::exists(cache_path, ec)) {

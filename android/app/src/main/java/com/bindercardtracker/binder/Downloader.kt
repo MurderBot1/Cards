@@ -10,6 +10,7 @@ import java.net.URL
  */
 object Downloader {
     private const val BUFFER_BYTES = 256 * 1024
+    private const val MAX_FILE_BYTES = 4L shl 30 // as cardfetch::kMaxFileBytes: nothing real is near it
 
     /**
      * GETs [url] (following redirects; GitHub release assets redirect to a CDN) into [dest], which is created or
@@ -23,6 +24,8 @@ object Downloader {
 
     @JvmStatic
     fun download(url: String, dest: String, timeoutSeconds: Int): Int {
+        // https only (HttpURLConnection doesn't follow a redirect that leaves https)
+        require(url.startsWith("https://")) { "refusing to download over an unencrypted connection" }
         val file = File(dest)
         file.parentFile?.mkdirs()
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -41,9 +44,12 @@ object Downloader {
             conn.inputStream.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(BUFFER_BYTES)
+                    var received = 0L
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        received += n
+                        if (received > MAX_FILE_BYTES) throw java.io.IOException("the download is too large")
                         output.write(buffer, 0, n)
                     }
                 }
