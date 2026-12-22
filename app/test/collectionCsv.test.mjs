@@ -177,3 +177,15 @@ test('text a spreadsheet would run as a formula is exported as text, and reads b
   assert.deepEqual(parseCollectionCsv(csv).rows.map((r) => r.name), names);
   assert.equal(toCsv([[-5]]), '-5\r\n');
 });
+
+test('a file with no name column offers its first rows, and reads once the column is picked', () => {
+  const text = 'Karte,Anzahl\nSol Ring,2\nCounterspell,1\n';
+  const asked = parseCollectionCsv(text);
+  assert.equal(asked.ok, false);
+  assert.equal(asked.needsName, true);
+  assert.deepEqual(asked.sample, [['Karte', 'Anzahl'], ['Sol Ring', '2'], ['Counterspell', '1']]);
+  assert.deepEqual(parseCollectionCsv(text, { nameColumn: 0 }).rows.map((r) => r.name), ['Sol Ring', 'Counterspell']);
+  // no headings: the first row is a card too
+  const bare = parseCollectionCsv('Sol Ring\nCounterspell\n', { nameColumn: 0, hasHeader: false });
+  assert.deepEqual(bare.rows.map((r) => [r.name, r.line]), [['Sol Ring', 1], ['Counterspell', 2]]);
+});

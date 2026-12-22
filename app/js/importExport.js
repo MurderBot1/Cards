@@ -27,6 +27,11 @@ const els = {
   gameGroup: $('import-game-group'),
   game: $('import-game'),
   summary: $('import-summary'),
+  result: $('import-result'),
+  columns: $('import-columns'),
+  columnsTitle: $('import-columns-title'),
+  columnsTable: $('import-columns-table'),
+  hasHeader: $('import-has-header'),
   preview: $('import-preview'),
   error: $('import-error'),
   bar: $('import-bar'),
@@ -41,6 +46,9 @@ let fileName = '';
 let busy = false;
 let game = 'mtg';
 let staged = null;   // after "Preview": { matches, magicIndexes, preview }, waiting for "Add"
+let nameColumn = null;   // the column tapped as the card names, for a file that doesn't say
+let sample = null;       // that file's first rows, shown to tap on
+let done = false;        // the cards are in and the sheet shows the result
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -59,10 +67,13 @@ function refresh() {
   els.preview.innerHTML = '';
   els.go.textContent = 'Preview';
   els.summary.textContent = '';
+  showChips(null);
   els.gameGroup.classList.add('hidden');
   if (text.trim()) {
-    const result = parseCollectionCsv(text);
-    if (!result.ok) {
+    const result = parseCollectionCsv(text, { nameColumn, hasHeader: sample ? els.hasHeader.checked : true });
+    if (result.needsName) {
+      sample = result.sample;
+    } else if (!result.ok) {
       els.error.textContent = result.error;
       els.error.classList.remove('hidden');
     } else {
@@ -78,8 +89,58 @@ function refresh() {
       els.summary.textContent = lines.join('\n');
     }
   }
+  showColumns();
   const needName = !target;
   els.go.disabled = busy || !parsed || (needName && !els.newName.value.trim());
+}
+
+// the first rows of a file with no name column: every column has a button to say "the names are here"
+function showColumns() {
+  els.columns.classList.toggle('hidden', !sample);
+  els.columnsTable.innerHTML = '';
+  if (!sample) return;
+  els.columnsTitle.textContent = nameColumn === null ? 'Tap the card name column' : 'Card name column';
+  const width = Math.max(...sample.map((r) => r.length));
+  const columns = [...Array(width).keys()];
+  const headed = els.hasHeader.checked;
+  const titles = columns.map((i) => (headed && sample[0][i]) || `Column ${i + 1}`);
+  const cls = (i) => (i === nameColumn ? ' class="is-name"' : '');
+  els.columnsTable.innerHTML = `<table class="import-columns-table"><thead><tr>${columns.map((i) =>
+    `<th${cls(i)}><button type="button" data-column="${i}" aria-pressed="${i === nameColumn}" aria-label="Card names are in ${escapeHtml(titles[i])}">${escapeHtml(titles[i])}</button></th>`).join('')}</tr></thead><tbody>${
+    sample.slice(headed ? 1 : 0).map((r) => `<tr>${columns.map((i) => `<td data-column="${i}"${cls(i)}>${escapeHtml(r[i] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
+// the result as chips; "N unmatched" opens the rows it counts
+function showChips(summary) {
+  els.result.innerHTML = '';
+  els.result.classList.toggle('hidden', !summary);
+  els.preview.classList.add('hidden');
+  els.preview.innerHTML = '';
+  if (!summary) return;
+  const { copies, unmatched, added } = summary;
+  els.result.innerHTML = `<span class="chip chip--accent">${added ? '\u2713 ' : ''}${plural(copies, 'card')}${added ? ' added' : ''}</span>` + (unmatched.length
+    ? `<button type="button" class="chip chip--warn" aria-expanded="false" aria-controls="import-preview">? ${unmatched.length} unmatched</button>`
+    : '<span class="chip">\u2713 All matched</span>');
+  if (!unmatched.length) return;
+  const rows = unmatched.slice(0, 50).map((u) => `<li><span class="import-flag" aria-hidden="true">?</span> ${u.quantity} × ${escapeHtml(u.name)}${u.set ? ` <span class="cart-line-meta">${escapeHtml(u.set)}</span>` : ''}</li>`).join('');
+  els.preview.innerHTML = `<p class="import-preview-title">Kept as written, no picture or price</p><ul class="import-unmatched">${rows}</ul>${unmatched.length > 50 ? `<p class="field-hint">and ${unmatched.length - 50} more</p>` : ''}`;
+  const chip = els.result.querySelector('button');
+  chip.addEventListener('click', () => {
+    const open = els.preview.classList.toggle('hidden') === false;
+    chip.setAttribute('aria-expanded', String(open));
+  });
+}
+
+// a new file or new text: the column picked for the last one means nothing now
+function newSource() {
+  nameColumn = null;
+  sample = null;
+  els.hasHeader.checked = true;
+}
+
+function setDone(value) {
+  done = value;
+  els.modal.classList.toggle('is-done', value);
 }
 
 async function readFile(file) {
@@ -91,6 +152,7 @@ async function readFile(file) {
     reader.readAsText(file);
   });
   if (!target && !els.newName.value.trim()) els.newName.value = fileName.slice(0, 40);
+  newSource();
   refresh();
 }
 
@@ -104,6 +166,8 @@ function open(collection) {
   els.title.textContent = collection ? `Import into “${collection.name}”` : 'Import a collection';
   els.newGroup.classList.toggle('hidden', !!collection);
   setGame('mtg');
+  setDone(false);
+  newSource();
   refresh();
   els.modal.classList.remove('hidden');
 }
@@ -135,19 +199,15 @@ async function runPreview() {
   const preview = importPreview(rows, matches, magicIndexes);
   staged = { matches, magicIndexes, preview };
   const copies = rows.reduce((n, r) => n + r.quantity, 0);
-  els.summary.textContent = `${plural(preview.matched, 'Magic row')} matched` + (preview.unmatched.length ? `, ${preview.unmatched.length} not found.` : '.') + ` ${plural(copies, 'card')} will be added.`;
-  const flagged = preview.unmatched.slice(0, 50).map((u) => `<li><span class="import-flag" aria-hidden="true">!</span> ${u.quantity} × ${escapeHtml(u.name)}${u.set ? ` <span class="cart-line-meta">${escapeHtml(u.set)}</span>` : ''}</li>`).join('');
-  els.preview.innerHTML = preview.unmatched.length
-    ? `<p class="import-preview-title">Not found at Scryfall (added as written, without a picture or price):</p><ul class="import-unmatched">${flagged}</ul>${preview.unmatched.length > 50 ? `<p class="field-hint">and ${preview.unmatched.length - 50} more</p>` : ''}`
-    : '<p class="import-preview-title import-preview-title--ok">Every card was found.</p>';
-  els.preview.classList.remove('hidden');
+  els.summary.textContent = '';
+  if (magicIndexes.length) showChips({ copies, unmatched: preview.unmatched });
   els.go.textContent = preview.unmatched.length ? 'Add anyway' : `Add ${plural(copies, 'card')}`;
 }
 
 /** Step 2, "Add": saves the previewed cards. */
 async function runAdd() {
   const rows = parsed.rows;
-  const { matches, magicIndexes } = staged;
+  const { matches, magicIndexes, preview } = staged;
   const cards = buildCards(rows, matches, game);
   els.summary.textContent = `Adding ${plural(cards.length, 'row')}…`;
   els.bar.removeAttribute('value');
@@ -155,18 +215,25 @@ async function runAdd() {
   if (!collection) collection = await hooks.createCollection(els.newName.value.trim());
   const updated = await api.addCardsToCollection(collection.id, cards);
   const copies = cards.reduce((n, c) => n + c.quantity, 0);
-  const unmatched = magicIndexes.length - magicIndexes.filter((i) => matches.has(i)).length;
   busy = false;
   els.cancel.disabled = false;
-  els.modal.classList.add('hidden');
   hooks.imported(updated);
-  showToast(
-    `Imported ${plural(copies, 'card')}` +
-      (unmatched ? ` — ${unmatched} Magic row${unmatched === 1 ? '' : 's'} couldn't be matched at Scryfall (kept as written)` : '')
-  );
+  if (!preview.unmatched.length) {
+    els.modal.classList.add('hidden');
+    showToast(`Imported ${plural(copies, 'card')}`);
+    return;
+  }
+  // some cards weren't found: stay open and say which
+  setDone(true);
+  els.bar.classList.add('hidden');
+  els.summary.textContent = '';
+  showChips({ copies, unmatched: preview.unmatched, added: true });
+  els.go.textContent = 'Done';
+  els.go.disabled = false;
 }
 
 async function run() {
+  if (done) { close(); return; }
   if (!parsed || busy) return;
   busy = true;
   els.go.disabled = true;
@@ -260,7 +327,14 @@ export function initImportExport(h) {
       els.error.classList.remove('hidden');
     });
   });
-  els.text.addEventListener('input', refresh);
+  els.text.addEventListener('input', () => { newSource(); refresh(); });
+  els.hasHeader.addEventListener('change', refresh);
+  els.columnsTable.addEventListener('click', (e) => {
+    const cell = e.target.closest('[data-column]');
+    if (!cell || busy) return;
+    nameColumn = Number(cell.dataset.column);
+    refresh();
+  });
   els.newName.addEventListener('input', refresh);
   els.game.addEventListener('click', (e) => {
     const button = e.target.closest('button');
