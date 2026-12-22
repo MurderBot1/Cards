@@ -11,7 +11,6 @@ Each concern is its own small library with its own tests, in the same style as
 | `cardtext` | Unicode title normalization, a faithful `difflib` port, OCR identifier patterns | `_normalize_title`, `difflib` use, the `*_RE` patterns in `scanner.py` |
 | `cardcatalog` | the SQLite catalog: schema, read-only `Reader`, bulk-ingest `Writer` | the sqlite3 code in `scanner.py` and `build_scanner_models.py` |
 | `cardhttp` | HTTP server: routes, path params, multipart, static files, access log | Flask |
-| `cardauth` | LoginServer TCP client (`LOGIN` / `REGISTER`) | `_login_server_command` |
 | `cardscan` | recognition behind an `Engine` interface: OpenCV image ops + the identify() pipeline over small detector/OCR/embedder/index interfaces | `scanner.py` |
 | `cardonnx` | ONNX Runtime-backed detector / OCR / embedder (via `cardnet`), loaded from the data directory | `cardnet.*` calls in `scanner.py` |
 | `cardview` | the native window around the system web view (WebKitGTK / WKWebView / WebView2), via `webview/webview` | pywebview |

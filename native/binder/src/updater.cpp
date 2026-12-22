@@ -94,11 +94,22 @@ struct Updater::State {
     mutable std::mutex mu;
     Status status;
     fs::path part_file, final_file;
+    std::string digest;  // of the verified download
 };
 
 Updater::Updater(fs::path dir, Hooks hooks) : state_(std::make_shared<State>()) {
     state_->hooks = std::move(hooks);
-    if (!state_->hooks.launch) state_->hooks.launch = default_launch;
+    if (!state_->hooks.launch) {
+        State* state = state_.get();  // the hook lives inside the state, so no owning pointer
+        state->hooks.launch = [state](const fs::path& file, std::string& error) {
+            std::string digest;
+            {
+                std::lock_guard<std::mutex> l(state->mu);
+                digest = state->digest;
+            }
+            return default_launch(file, digest, error);
+        };
+    }
     state_->dir = std::move(dir);
 }
 
@@ -175,6 +186,7 @@ bool Updater::start_download(const std::string& url, const std::string& sha256, 
             fs::rename(state->part_file, state->final_file, ec);
             if (ec) return fail("couldn't save the download: " + ec.message());
             std::lock_guard<std::mutex> l(state->mu);
+            state->digest = actual;
             state->status.state = "ready";
             state->status.bytes = state->status.total = fs::file_size(state->final_file, ec);
         } catch (const std::exception& e) {
@@ -222,7 +234,7 @@ bool Updater::install(std::string& error) {
 
 #if defined(_WIN32)
 
-bool default_launch(const fs::path& file, std::string& error) {
+bool default_launch(const fs::path& file, const std::string&, std::string& error) {
     // The setup is a per-user NSIS installer: /S installs silently over the old copy (it closes the running app and
     // starts the new one when it's done).
     std::wstring command = L"\"" + file.wstring() + L"\" /S";
@@ -241,7 +253,7 @@ bool default_launch(const fs::path& file, std::string& error) {
 
 #elif defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 
-bool default_launch(const fs::path&, std::string& error) {
+bool default_launch(const fs::path&, const std::string&, std::string& error) {
     error = "this platform installs updates itself";
     return false;
 }
@@ -293,8 +305,9 @@ bool spawn_script(const char* script, const std::vector<std::string>& args, std:
 
 }  // namespace
 
-bool default_launch(const fs::path& file, std::string& error) {
+bool default_launch(const fs::path& file, const std::string& sha256, std::string& error) {
 #if defined(__APPLE__)
+    (void)sha256;
     // Binder.app/Contents/MacOS/binder -> the .app being replaced. Run from anywhere else (a build tree), there's
     // nothing to replace, so the disk image is just opened for the user.
     std::string exe = current_executable();
@@ -315,11 +328,17 @@ bool default_launch(const fs::path& file, std::string& error) {
     return spawn_script(script, {file.string(), app}, error);
 #else
     // A .deb: let polkit ask for the password and apt install it (pulling in anything missing), then start it again.
-    // Without those, open the package in the desktop's software installer.
+    // The download sits where any program of this user can replace it, so root copies it into a directory of its own and
+    // checks that copy against the digest verified above before installing it. Without pkexec (or if it is refused),
+    // open the package in the desktop's software installer, if it is still the verified one.
     static const char* script =
-        "sleep 1; if command -v pkexec >/dev/null 2>&1 && pkexec apt-get install -y \"$1\"; then "
-        "nohup /usr/bin/binder >/dev/null 2>&1 & else xdg-open \"$1\"; fi";
-    return spawn_script(script, {file.string()}, error);
+        "sleep 1; if command -v pkexec >/dev/null 2>&1 && pkexec /bin/sh -c '"
+        "d=$(mktemp -d /tmp/binder-install.XXXXXX) || exit 1; trap \"rm -rf $d\" EXIT; chmod 755 \"$d\" && "
+        "cp -- \"$1\" \"$d/binder.deb\" && chmod 644 \"$d/binder.deb\" && "
+        "echo \"$2  $d/binder.deb\" | sha256sum -c --status - && apt-get install -y \"$d/binder.deb\"' "
+        "binder-install \"$1\" \"$2\"; then nohup /usr/bin/binder >/dev/null 2>&1 & "
+        "elif echo \"$2  $1\" | sha256sum -c --status -; then xdg-open \"$1\"; fi";
+    return spawn_script(script, {file.string(), sha256}, error);
 #endif
 }
 

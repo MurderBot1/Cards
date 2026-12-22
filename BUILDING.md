@@ -220,9 +220,6 @@ the collection screens show card prices. The Worker does accounts and collection
 Scryfall, pokemontcg.io and YGOPRODeck directly from the page (`app/js/priceSources.js`), with no account or setup, and are
 cached only on the device.
 
-The older `/api/auth/*` routes in the local backend, which spoke to a separate TCP LoginServer, are no longer used by the
-app.
-
 ## Website
 
 The same Cloudflare Worker that does accounts also serves the app itself (`cloudflare/wrangler.jsonc` points its static assets

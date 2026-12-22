@@ -156,6 +156,7 @@ export async function accountRequest(path, { method = 'POST', body, token } = {}
   if (!res.ok) {
     const err = new Error((data && data.error) || `Account service error (${res.status})`);
     err.status = res.status;
+    err.needsPassword = !!(data && data.needsPassword);   // the service wants the password again (accountSecurity.js asks)
     throw err;
   }
   return data;
@@ -458,6 +459,22 @@ export const api = {
   async logout(token) {
     if (USE_MOCK) return { ok: true };
     return accountRequest('/auth/logout', { token });
+  },
+
+  async logoutEverywhere(token) {
+    if (USE_MOCK) return { ok: true };
+    return accountRequest('/auth/logout-all', { token, body: {} });
+  },
+
+  // -> a fresh { username, token } (every other session is ended)
+  async changePassword(token, password, newPassword) {
+    if (USE_MOCK) return { username: 'mock', token: 'mock-token' };
+    return accountRequest('/auth/password', { token, body: { password, newPassword } });
+  },
+
+  async deleteAccount(token, password) {
+    if (USE_MOCK) return { ok: true };
+    return accountRequest('/auth/delete', { token, body: { password } });
   },
 
   // ---- settings --------------------------------------------------------------

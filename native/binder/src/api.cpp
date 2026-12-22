@@ -64,24 +64,6 @@ void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     guard.local_only = {"/api/open-url", "/api/save-file", "/api/update/"};
     server.set_guard(guard);
 
-    // ---- auth: bridge to the LoginServer ---------------------------------
-    auto auth_route = [&ctx](const char* command, int ok_status, int rejected_status) {
-        return [&ctx, command, ok_status, rejected_status](const Request& req) {
-            json body;
-            Response failure;
-            if (!parse_object(req, body, failure)) return failure;
-            std::string username = body.value("username", json("")).is_string() ? body.value("username", "") : "";
-            std::string password = body.value("password", json("")).is_string() ? body.value("password", "") : "";
-            if (auto problem = cardauth::validate_credentials(username, password)) return error(400, *problem);
-
-            auto reply = cardauth::send_command(ctx.auth, command, username, password);
-            if (!reply.ok) return error(reply.unavailable ? 502 : rejected_status, reply.message);
-            return Response::json(ok_status, json{{"username", username}}.dump());
-        };
-    };
-    server.route("POST", "/api/auth/register", auth_route("REGISTER", 201, 409));
-    server.route("POST", "/api/auth/login", auth_route("LOGIN", 200, 401));
-
     // ---- first-run setup progress (the frontend polls this to show its "setting up" screen) ----------
     server.route("GET", "/api/setup", [&ctx](const Request&) {
         SetupStatus::Snapshot s = ctx.setup ? ctx.setup->snapshot() : SetupStatus::Snapshot{};

@@ -6,6 +6,7 @@
  * account, and the app only ever sees whether that is done. Once they can be paid, "My listings" opens (listingsView.js).
  * The market (market.js) asks getSellerState() whether to offer "Sell this card", and hears 'binder:seller' when it changes.
  */
+import { askPassword } from './accountSecurity.js';
 import { accountRequest } from './api.js';
 import { getSession } from './session.js';
 import { IS_WEB } from './env.js';
@@ -194,38 +195,39 @@ async function save() {
   }
   showError('');
   els.save.disabled = true;
-  try {
-    const data = await accountRequest('/seller', { token: getSession().token, body: checked.seller });
+  const send = async (password) => {
+    const data = await accountRequest('/seller', { token: getSession().token, body: password ? { ...checked.seller, password } : checked.seller });
     seller = data.seller;
     payments = data.payments;
     loaded = true;
     closeSheet();
     render();
     showToast(sellerStatus(seller, payments).ready ? "You're set up to sell" : 'Seller details saved', 3000);
+  };
+  try {
+    await send();
   } catch (err) {
-    showError(err.message || "Couldn't save that");
+    // changing where the money goes takes the password
+    if (err.needsPassword) askPassword({ title: 'Confirm your password', text: 'This changes where your money is paid.', confirmLabel: 'Save', onConfirm: send });
+    else showError(err.message || "Couldn't save that");
   } finally {
     els.save.disabled = false;
   }
 }
 
-let removeArmed = 0;
-async function remove() {
-  if (!removeArmed || Date.now() - removeArmed > 4000) {  // a second tap within a few seconds confirms
-    removeArmed = Date.now();
-    els.remove.textContent = 'Tap again to remove it';
-    return;
-  }
-  removeArmed = 0;
-  try {
-    await accountRequest('/seller/delete', { token: getSession().token, body: {} });
-    seller = null;
-    closeSheet();
-    render();
-    showToast('Your seller profile was removed', 3000);
-  } catch (err) {
-    showError(err.message || "Couldn't remove it");
-  }
+function remove() {
+  askPassword({
+    title: 'Remove your seller profile',
+    text: 'Your listings come down and your seller details are deleted.',
+    confirmLabel: 'Remove it',
+    onConfirm: async (password) => {
+      await accountRequest('/seller/delete', { token: getSession().token, body: { password } });
+      seller = null;
+      closeSheet();
+      render();
+      showToast('Your seller profile was removed', 3000);
+    },
+  });
 }
 
 // ---- Stripe's own page for the ID check and the payout account -----------------------------------------------------
@@ -236,18 +238,22 @@ function openPage(url, tab) {
   else openExternal(url);
 }
 
-async function startStripe() {
-  const tab = reserveTab();   // must happen right here, on the tap, or the browser blocks it
-  els.stripe.disabled = true;
-  try {
-    const { url } = await accountRequest('/seller/stripe', { token: getSession().token, body: {} });
-    openPage(url, tab);
-  } catch (err) {
-    abandonTab(tab);
-    showToast(err.message || "Couldn't start Stripe", 4000);
-  } finally {
-    els.stripe.disabled = false;
-  }
+function startStripe() {
+  askPassword({
+    title: 'Confirm your password',
+    text: "Stripe's pages are where your bank or debit card is set.",
+    confirmLabel: 'Continue to Stripe',
+    onConfirm: async (password) => {
+      const tab = reserveTab();   // must happen right here, on the tap, or the browser blocks it
+      try {
+        const { url } = await accountRequest('/seller/stripe', { token: getSession().token, body: { password } });
+        openPage(url, tab);
+      } catch (err) {
+        abandonTab(tab);
+        throw err;
+      }
+    },
+  });
 }
 
 export function initShop() {

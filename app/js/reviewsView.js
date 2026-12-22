@@ -5,6 +5,7 @@
 import { escapeHtml } from './dom.js';
 import { dateText } from './orderText.js';
 import { openSheet } from './sheet.js';
+import { openReport } from './reportsView.js';
 import { shopApi } from './shopApi.js';
 import { showToast } from './ui.js';
 
@@ -64,8 +65,9 @@ export async function openSellerReviews(seller) {
     const data = await shopApi.sellerReviews(seller);
     sheet.body.innerHTML = data.count
       ? `<p class="reviews-summary"><strong>${data.average.toFixed(1)}</strong> <span aria-hidden="true">${starsText(data.average)}</span> · ${data.count} review${data.count === 1 ? '' : 's'}</p>
-         ${data.reviews.map((r) => `<div class="review"><p class="review-stars" aria-label="${r.rating} out of 5">${starsText(r.rating)} <span class="review-date">${escapeHtml(dateText(r.createdAt))}</span></p>${r.comment ? `<p class="review-comment">${escapeHtml(r.comment)}</p>` : ''}</div>`).join('')}`
+         ${data.reviews.map((r) => `<div class="review"><p class="review-stars" aria-label="${r.rating} out of 5">${starsText(r.rating)} <span class="review-date">${escapeHtml(dateText(r.createdAt))}</span></p>${r.comment ? `<p class="review-comment">${escapeHtml(r.comment)}</p><button class="link-btn offer-report" type="button" data-report="${escapeHtml(r.id)}">Report</button>` : ''}</div>`).join('')}`
       : '<p class="setting-hint">No reviews yet.</p>';
+    sheet.body.querySelectorAll('[data-report]').forEach((b) => b.addEventListener('click', () => openReport({ review: b.dataset.report, label: `A review of ${seller}` })));
   } catch (err) {
     sheet.body.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(err.offline ? "You're offline" : err.message || "Couldn't load the reviews")}</p>`;
   }

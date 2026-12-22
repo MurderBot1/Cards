@@ -6,6 +6,7 @@
  * live (theme + font size), and wiring up the scanner preference controls.
  */
 import { api } from './api.js';
+import { initAccountSecurity } from './accountSecurity.js';
 import { showToast } from './ui.js';
 import { clearSession, getSession, setSession } from './session.js';
 import { clearPrices, pricesEnabled, setPricesEnabled } from './prices.js';
@@ -42,7 +43,11 @@ const accountEls = {
   modeToggle: document.getElementById('signin-mode-toggle'),
   sync: document.getElementById('account-sync'),
   syncNow: document.getElementById('sync-now-btn'),
+  security: document.getElementById('account-security'),
 };
+
+initAccountSecurity();
+window.addEventListener('binder:session', () => updateAccountUI());
 
 function updateAccountUI() {
   const session = getSession();
@@ -55,6 +60,7 @@ function updateAccountUI() {
   accountEls.sync.classList.toggle('hidden', !isSignedIn);
   accountEls.syncNow.classList.toggle('hidden', !isSignedIn);
   accountEls.signinBtn.textContent = isSignedIn ? 'Sign out' : 'Sign in';
+  accountEls.security.classList.toggle('hidden', !isSignedIn);
 }
 
 function setSignInMode(mode) {

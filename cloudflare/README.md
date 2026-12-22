@@ -9,6 +9,15 @@ by a [D1](https://developers.cloudflare.com/d1/) database. Both are on Cloudflar
 | `POST /api/auth/login` | `{username, password}` | `200 {username, token, expires_at}` |
 | `GET /api/auth/me` | `Authorization: Bearer <token>` | `200 {username, expires_at}` or `401` |
 | `POST /api/auth/logout` | `Authorization: Bearer <token>` | `200 {ok: true}` |
+| `POST /api/auth/logout-all` | Bearer | `200 {ok: true}`: every session ends |
+| `POST /api/auth/password` | Bearer, `{password, newPassword}` | `200 {username, token, expires_at}`; every other session ends |
+| `POST /api/auth/delete` | Bearer, `{password}` | `200 {ok: true}`, or `409` while orders are in progress |
+
+There is no "forgot my password" route: the service sends no email. `POST /api/seller` needs `password` when it changes where the money goes,
+as do `/api/seller/stripe` and `/api/seller/delete` (`403 {needsPassword: true}` without it).
+
+**Admins.** `ADMIN_USERS` (usernames) or `ADMIN_USER_IDS` (`users.id`), comma separated; `SELF_PURCHASE_USERS` / `SELF_PURCHASE_USER_IDS`
+work the same way. A listed username can't be registered, so register an account first and then list it.
 | `POST /api/sync` | `{cursor, collections: [doc], deleted: [{id, at}]}` + token | `200 {cursor, more, collections: [doc]}` |
 | `GET /api/share` | token | `200 {shares: [{id, token, url}]}` (the lists this account shares) |
 | `POST /api/share` | `{id, renew?}` + token | `200 {id, token, url}`; `404` until the list has been synced |

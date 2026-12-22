@@ -40,6 +40,7 @@ export const STATEMENTS = [
   'CREATE TABLE IF NOT EXISTS rate_hits (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, action TEXT NOT NULL, at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS rate_hits_lookup ON rate_hits(user_id, action, at)',
   'CREATE TABLE IF NOT EXISTS login_known (username_lower TEXT NOT NULL, ip TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (username_lower, ip))',
+  'CREATE TABLE IF NOT EXISTS review_meta (group_id TEXT PRIMARY KEY REFERENCES reviews(group_id) ON DELETE CASCADE, public_id TEXT NOT NULL UNIQUE, hidden INTEGER NOT NULL DEFAULT 0)',
 ];
 
 let applied = null;

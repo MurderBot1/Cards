@@ -1,4 +1,6 @@
 /** Small DOM helpers shared by the shop views. */
+import { cardImage } from './shopInput.js';
+
 export function escapeHtml(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
@@ -9,10 +11,11 @@ export function usd(cents) {
   return `$${(n / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-/** The picture of a card (or a blank when it has none): only https pictures are ever shown. */
+/** The picture of a card (or a blank when it has none): only pictures from the catalog's own hosts are ever shown. */
 export function artHtml(image, name) {
-  return image && /^https:\/\//.test(image)
-    ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(name || '')}" loading="lazy">`
+  const src = image ? cardImage(image) : '';
+  return src
+    ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(name || '')}" loading="lazy">`
     : '<span class="market-art-blank" aria-hidden="true"></span>';
 }
 

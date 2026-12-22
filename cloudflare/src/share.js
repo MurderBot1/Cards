@@ -12,6 +12,7 @@
 // The link is a random 32-character token, so it can't be guessed. The page is made from the list as last synced to the
 // account (so it follows later syncs), shows only the list's name and cards (never the username or email), and is
 // served with no-store so a revoked link is dead immediately.
+import { IMAGE_HOSTS, cardImage } from './shopInput.js';
 import { cleanDoc } from './sync.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
 
@@ -19,7 +20,6 @@ export const MAX_SHARES_PER_USER = 100;
 const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 const KIND_WORDS = { deck: 'Deck', tradelist: 'Trade list', wishlist: 'Wishlist' };
 const GAME_NAMES = { mtg: 'Magic: The Gathering', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
-const IMAGE_HOSTS = ['cards.scryfall.io', 'images.pokemontcg.io', 'images.ygoprodeck.com'];
 
 function newToken() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -77,15 +77,6 @@ export async function onShareList({ request, env }) {
 export const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-function imageUrl(raw) {
-  try {
-    const url = new URL(raw);
-    return url.protocol === 'https:' && IMAGE_HOSTS.includes(url.hostname) ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
 const PAGE_STYLE = `
 :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--text:#1b1f27;--muted:#5d6676;--line:#dfe3ea;--accent:#2a5fd0}
 @media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2027;--text:#e8ebf0;--muted:#9aa3b2;--line:#2b313b;--accent:#7ea4f2}}
@@ -119,7 +110,7 @@ function shell(title, bodyHtml, status = 200) {
 const notFound = () => shell('Link not found', '<h1>This link doesn’t work</h1><p class="sub">It may have been turned off by its owner, or the list was deleted.</p><footer><a href="/">Binder</a></footer>', 404);
 
 function cardRow(card) {
-  const image = imageUrl(card.image);
+  const image = cardImage(card.image);
   const bits = [GAME_NAMES[card.game] || card.game, card.set, card.number ? `#${card.number}` : '', card.rarity, card.condition, card.foil ? 'Foil' : '', card.language]
     .filter(Boolean)
     .map(escapeHtml)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the collections (db.json) are backed up: not the WebView storage (it holds the session token), the logs or the
+     downloaded catalog. -->
+<full-backup-content>
+    <include domain="file" path="db.json" />
+</full-backup-content>

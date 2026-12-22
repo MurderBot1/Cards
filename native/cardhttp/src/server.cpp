@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cctype>
+#include <cstdio>
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -72,28 +73,6 @@ bool read_file(const fs::path& p, std::string& out) {
     ss << f.rdbuf();
     out = ss.str();
     return true;
-}
-
-std::string json_escape(const std::string& s) {
-    std::string out;
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out += static_cast<char>(c);
-                }
-        }
-    }
-    return out;
 }
 
 Request convert(const httplib::Request& h, const std::vector<std::string>& names) {
@@ -166,16 +145,17 @@ Server::Server() : impl_(new Impl) {
         return httplib::Server::HandlerResponse::Unhandled;
     });
 
+    // The exception's text can name files (db.json's path holds the OS user name): it goes to stderr, not to the client.
     svr.set_exception_handler([](const httplib::Request&, httplib::Response& res, std::exception_ptr ep) {
-        std::string what = "internal error";
         try {
             if (ep) std::rethrow_exception(ep);
         } catch (const std::exception& e) {
-            what = e.what();
+            std::fprintf(stderr, "cardhttp: request failed: %s\n", e.what());
         } catch (...) {
+            std::fprintf(stderr, "cardhttp: request failed\n");
         }
         res.status = 500;
-        res.set_content("{\"error\":\"" + json_escape(what) + "\"}", "application/json");
+        res.set_content("{\"error\":\"internal error\"}", "application/json");
     });
 
     Impl* impl = impl_.get();

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { hashPassword } from '../src/lib.js';
 import { forgetSchema } from '../src/schema.js';
 import { cleanPhone, cleanSeller } from '../src/sellerInput.js';
 import { encodeForm, stripeConfig } from '../src/stripe.js';
@@ -11,6 +12,9 @@ const GOOD = {
   address: { line1: '12 Main Street', line2: 'Apt 4', city: 'Portland', region: 'OR', postal: '97201', country: 'us' },
   payout: { kind: 'stripe' },
 };
+const PASSWORD = 'password123';
+const HASH = hashPassword(PASSWORD);
+const CONFIRM = { password: PASSWORD };
 const withChange = (change) => ({ ...GOOD, ...change });
 const withAddress = (change) => ({ ...GOOD, address: { ...GOOD.address, ...change } });
 
@@ -83,11 +87,13 @@ test('Stripe form encoding and configuration', () => {
 
 // ---- the endpoints, with a stand-in for D1 and for Stripe -----------------------------------------------------------
 
-function fakeDb() {
+function fakeDb(passwordHash) {
   const state = { sellers: new Map() };
   const run = (sql, a) => {
     if (sql.startsWith('CREATE') || sql.startsWith('DROP')) return [];
     if (sql.includes('FROM sessions JOIN users')) return a[0] === 'julie-hash' ? [{ id: 1, username: 'julie', expires_at: 9e12 }] : a[0] === 'bob-hash' ? [{ id: 2, username: 'bob', expires_at: 9e12 }] : [];
+    if (sql.startsWith('SELECT password_hash FROM users')) return [{ password_hash: passwordHash }];
+    if (sql.includes('login_failures')) return [];
     if (sql.startsWith('SELECT email FROM users')) return [{ email: a[0] === 1 ? 'julie@example.com' : 'bob@example.com' }];
     if (sql.startsWith('SELECT COUNT(*) AS n FROM order_groups')) return [{ n: 0 }];
     if (sql.startsWith('UPDATE listings SET status')) return [];
@@ -110,7 +116,7 @@ function fakeDb() {
   };
   return {
     state,
-    prepare: (sql) => ({ bind: (...a) => ({ first: async () => run(sql, a)[0] ?? null, all: async () => ({ results: run(sql, a) }), run: async () => (run(sql, a), {}) }) }),
+    prepare: (sql) => ({ bind: (...a) => ({ first: async () => run(sql, a)[0] ?? null, all: async () => ({ results: run(sql, a) }), run: async () => (run(sql, a), { meta: { changes: 1 } }) }) }),
     batch: async () => [],
   };
 }
@@ -124,7 +130,7 @@ afterEach(() => { globalThis.fetch = realFetch; });
 
 async function setup(extraEnv = {}) {
   forgetSchema();
-  const db = fakeDb();
+  const db = fakeDb(await HASH);
   const hashes = { [await sha256Hex(JULIE)]: 'julie-hash', [await sha256Hex(BOB)]: 'bob-hash' };
   const realPrepare = db.prepare;
   db.prepare = (sql) => {
@@ -202,12 +208,12 @@ test('registering stores the cleaned profile for that person only', async () => 
 
 test('Venmo and PayPal sellers are ready only once PayPal is switched on', async () => {
   const off = await setup(KEYS);
-  const venmoOff = (await (await off.call('POST', '/api/seller', { ...GOOD, payout: { kind: 'venmo' } })).json());
+  const venmoOff = (await (await off.call('POST', '/api/seller', { ...GOOD, ...CONFIRM, payout: { kind: 'venmo' } })).json());
   assert.deepEqual([venmoOff.seller.payout, venmoOff.seller.ready, venmoOff.seller.stripe, venmoOff.payments.paypal], [{ kind: 'venmo', ref: '5551234567' }, false, null, false]);
   const { call } = await setup({ ...KEYS, PAYPAL_CLIENT_ID: 'client-id', PAYPAL_CLIENT_SECRET: 'client-secret' });
-  const venmo = (await (await call('POST', '/api/seller', { ...GOOD, payout: { kind: 'venmo' } })).json());
+  const venmo = (await (await call('POST', '/api/seller', { ...GOOD, ...CONFIRM, payout: { kind: 'venmo' } })).json());
   assert.deepEqual([venmo.seller.ready, venmo.payments.paypal], [true, true]);
-  const paypal = (await (await call('POST', '/api/seller', { ...GOOD, payout: { kind: 'paypal', ref: 'j@example.com' } })).json()).seller;
+  const paypal = (await (await call('POST', '/api/seller', { ...GOOD, ...CONFIRM, payout: { kind: 'paypal', ref: 'j@example.com' } })).json()).seller;
   assert.deepEqual([paypal.payout.kind, paypal.ready], ['paypal', true]);
 });
 
@@ -215,7 +221,7 @@ test('registering again updates the profile and keeps the Stripe account', async
   const { db, call } = await setup(KEYS);
   fakeStripe();
   await call('POST', '/api/seller', GOOD);
-  await call('POST', '/api/seller/stripe', {});
+  await call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(db.state.sellers.get(1).stripe_account, 'acct_123');
   const { seller } = await (await call('POST', '/api/seller', { ...GOOD, phone: '555 999 0000' })).json();
   assert.equal(seller.phone, '5559990000');
@@ -226,9 +232,9 @@ test('registering again updates the profile and keeps the Stripe account', async
 test('Stripe onboarding: registers first, makes the account once, and hands back Stripe\'s own page', async () => {
   const { call } = await setup(KEYS);
   const calls = fakeStripe();
-  assert.equal((await call('POST', '/api/seller/stripe', {})).status, 404, 'register first');
+  assert.equal((await call('POST', '/api/seller/stripe', CONFIRM)).status, 404, 'register first');
   await call('POST', '/api/seller', GOOD);
-  const res = await call('POST', '/api/seller/stripe', {});
+  const res = await call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).url, 'https://connect.stripe.com/setup/e/acct_123/abc');
   const make = calls.find((c) => c.path === '/v2/core/accounts' && c.method === 'POST');
@@ -253,7 +259,7 @@ test('Stripe onboarding: registers first, makes the account once, and hands back
   assert.deepEqual(Object.keys(linked.use_case.account_onboarding).sort(), ['refresh_url', 'return_url'], 'Stripe refuses `configurations` here as an unknown field');
   assert.equal(linked.use_case.account_onboarding.return_url, 'https://binder.example/?seller=return');
   // asking again reuses the account
-  await call('POST', '/api/seller/stripe', {});
+  await call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(calls.filter((c) => c.path === '/v2/core/accounts' && c.method === 'POST').length, 1);
   assert.equal(calls.filter((c) => c.path === '/v2/core/account_links').length, 2);
 });
@@ -261,33 +267,33 @@ test('Stripe onboarding: registers first, makes the account once, and hands back
 test('Stripe not set up, or failing: a plain message, and nothing breaks', async () => {
   const none = await setup();
   await none.call('POST', '/api/seller', GOOD);
-  const off = await none.call('POST', '/api/seller/stripe', {});
+  const off = await none.call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(off.status, 503);
   assert.match((await off.json()).error, /Payments aren't available yet/);
 
   const live = await setup({ STRIPE_SECRET_KEY: 'sk_live_abcdefghijklmnop' });
   await live.call('POST', '/api/seller', GOOD);
-  const refused = await live.call('POST', '/api/seller/stripe', {});
+  const refused = await live.call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(refused.status, 503);
   assert.match((await refused.json()).error, /PAYMENTS_LIVE/);
 
   const { call } = await setup(KEYS);
   await call('POST', '/api/seller', GOOD);
   globalThis.fetch = async () => { throw new Error('network down'); };
-  const down = await call('POST', '/api/seller/stripe', {});
+  const down = await call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(down.status, 502);
   assert.match((await down.json()).error, /Couldn't reach Stripe/);
   globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'country is not supported' } }) });
-  const refusedByStripe = await call('POST', '/api/seller/stripe', {});
+  const refusedByStripe = await call('POST', '/api/seller/stripe', CONFIRM);
   assert.equal(refusedByStripe.status, 400);
-  assert.equal((await refusedByStripe.json()).error, 'country is not supported');
+  assert.equal((await refusedByStripe.json()).error, "Stripe couldn't complete that", 'what Stripe said is not passed on');
 });
 
 test('the seller\'s Stripe status is read from Stripe: ready only when payouts are enabled', async () => {
   const { call } = await setup(KEYS);
   fakeStripe({ payoutsEnabled: false });
   await call('POST', '/api/seller', GOOD);
-  await call('POST', '/api/seller/stripe', {});
+  await call('POST', '/api/seller/stripe', CONFIRM);
   let { seller } = await (await call('GET', '/api/seller')).json();
   assert.deepEqual(seller.stripe, { account: true, detailsSubmitted: false, payoutsEnabled: false, due: 2 });
   assert.equal(seller.ready, false);
@@ -305,18 +311,18 @@ test('removing the seller profile deletes it, and the Stripe account when Stripe
   const { db, call } = await setup(KEYS);
   const calls = fakeStripe();
   await call('POST', '/api/seller', GOOD);
-  await call('POST', '/api/seller/stripe', {});
-  assert.deepEqual(await (await call('POST', '/api/seller/delete', {})).json(), { ok: true, stripe: 'deleted' });
+  await call('POST', '/api/seller/stripe', CONFIRM);
+  assert.deepEqual(await (await call('POST', '/api/seller/delete', CONFIRM)).json(), { ok: true, stripe: 'deleted' });
   const closed = calls.find((c) => c.method === 'POST' && c.path === '/v2/core/accounts/acct_123/close');
   assert.ok(closed);
   assert.deepEqual(JSON.parse(closed.body), { applied_configurations: ['merchant'] });
   assert.equal(db.state.sellers.size, 0);
   assert.equal((await (await call('GET', '/api/seller')).json()).seller, null);
-  assert.deepEqual(await (await call('POST', '/api/seller/delete', {})).json(), { ok: true, stripe: 'none' }, 'twice is fine');
+  assert.deepEqual(await (await call('POST', '/api/seller/delete', CONFIRM)).json(), { ok: true, stripe: 'none' }, 'twice is fine');
 
   fakeStripe({ failDelete: true });
   await call('POST', '/api/seller', GOOD);
-  await call('POST', '/api/seller/stripe', {});
-  assert.deepEqual(await (await call('POST', '/api/seller/delete', {})).json(), { ok: true, stripe: 'kept' });
+  await call('POST', '/api/seller/stripe', CONFIRM);
+  assert.deepEqual(await (await call('POST', '/api/seller/delete', CONFIRM)).json(), { ok: true, stripe: 'kept' });
   assert.equal(db.state.sellers.size, 0, 'the profile goes even when Stripe keeps the account');
 });

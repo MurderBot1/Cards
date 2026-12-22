@@ -27,11 +27,29 @@ void check(webview_error_t err, const char* what) {
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
+// The window only shows the app's own pages: navigate() records their origin ("http://127.0.0.1:port").
+bool is_app_page(const char* uri, const std::string* origin) {
+    if (!uri || origin->empty()) return false;
+    const std::string u = uri;
+    return u == *origin || u.rfind(*origin + "/", 0) == 0;
+}
+
+gboolean on_decide_policy(WebKitWebView*, WebKitPolicyDecision* decision, WebKitPolicyDecisionType type, gpointer origin) {
+    if (type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && type != WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION)
+        return FALSE;
+    auto* action = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+    const char* uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
+    if (is_app_page(uri, static_cast<const std::string*>(origin))) return FALSE;
+    webkit_policy_decision_ignore(decision);
+    return TRUE;
+}
+
 // Scanning needs the camera through getUserMedia. WebKitGTK ships with media streams off and denies every
 // permission request unless the host app answers it, so turn them on and allow *camera* requests (not the
 // microphone, nor anything else). WebView2 and WKWebView prompt the user themselves, so only GTK needs this.
-gboolean on_permission_request(WebKitWebView*, WebKitPermissionRequest* request, gpointer) {
-    if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request)) {
+gboolean on_permission_request(WebKitWebView* view, WebKitPermissionRequest* request, gpointer origin) {
+    if (WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(request) &&
+        is_app_page(webkit_web_view_get_uri(view), static_cast<const std::string*>(origin))) {
         auto* media = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(request);
         if (webkit_user_media_permission_is_for_video_device(media) && !webkit_user_media_permission_is_for_audio_device(media)) {
             webkit_permission_request_allow(request);
@@ -42,12 +60,13 @@ gboolean on_permission_request(WebKitWebView*, WebKitPermissionRequest* request,
     return TRUE;
 }
 
-void enable_camera(webview_t w) {
+void enable_camera(webview_t w, std::string* origin) {
     auto* wk = static_cast<WebKitWebView*>(webview_get_native_handle(w, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
     if (!wk || !WEBKIT_IS_WEB_VIEW(wk)) return;
     WebKitSettings* settings = webkit_web_view_get_settings(wk);
     webkit_settings_set_enable_media_stream(settings, TRUE);
-    g_signal_connect(wk, "permission-request", G_CALLBACK(on_permission_request), nullptr);
+    g_signal_connect(wk, "permission-request", G_CALLBACK(on_permission_request), origin);
+    g_signal_connect(wk, "decide-policy", G_CALLBACK(on_decide_policy), origin);
 }
 #endif
 
@@ -85,6 +104,7 @@ void use_exe_icon(webview_t w) {
 struct View::Impl {
     webview_t w = nullptr;
     std::mutex mu;
+    std::string origin;  // of the page navigate() was given
     // webview_bind keeps a raw pointer to our context for the lifetime of the binding, so these must outlive it.
     std::map<std::string, std::function<std::string(const std::string&)>> handlers;
 };
@@ -98,7 +118,7 @@ View::View(const Options& options) : impl_(new Impl) {
     // set_size failure as fatal.
     webview_set_size(impl_->w, options.width, options.height, WEBVIEW_HINT_NONE);
 #if defined(__linux__) && !defined(__ANDROID__)
-    enable_camera(impl_->w);
+    enable_camera(impl_->w, &impl_->origin);
 #endif
 #ifdef _WIN32
     use_exe_icon(impl_->w);
@@ -111,7 +131,11 @@ View::~View() {
 
 void View::set_title(const std::string& title) { check(webview_set_title(impl_->w, title.c_str()), "set_title"); }
 
-void View::navigate(const std::string& url) { check(webview_navigate(impl_->w, url.c_str()), "navigate"); }
+void View::navigate(const std::string& url) {
+    const auto scheme = url.find("://");
+    impl_->origin = scheme == std::string::npos ? "" : url.substr(0, url.find_first_of("/?#", scheme + 3));
+    check(webview_navigate(impl_->w, url.c_str()), "navigate");
+}
 
 void View::eval(const std::string& js) { check(webview_eval(impl_->w, js.c_str()), "eval"); }
 

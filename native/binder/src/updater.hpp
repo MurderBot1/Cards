@@ -71,7 +71,8 @@ private:
 };
 
 // Starts the installer the way this platform does it: Windows runs the setup silently; macOS mounts the disk image
-// and swaps the app bundle; Linux installs the .deb through polkit/apt. Always fails on Android and iOS.
-bool default_launch(const std::filesystem::path& file, std::string& error);
+// and swaps the app bundle; Linux installs the .deb through polkit/apt, as root checking a copy of it against `sha256`.
+// Always fails on Android and iOS.
+bool default_launch(const std::filesystem::path& file, const std::string& sha256, std::string& error);
 
 }  // namespace binder

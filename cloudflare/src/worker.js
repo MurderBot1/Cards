@@ -6,6 +6,7 @@ import { onRequestPost as login } from './auth/login.js';
 import { onRequestPost as logout } from './auth/logout.js';
 import { onRequestGet as me } from './auth/me.js';
 import { onRequestPost as register } from './auth/register.js';
+import { onChangePassword, onDeleteAccount, onSignOutEverywhere } from './auth/account.js';
 import { ensureSchema } from './schema.js';
 import { onAddressSuggest } from './addressLookup.js';
 import { onBuyerGet, onBuyerSave, onAddressRemove, onMethodRemove } from './buyer.js';
@@ -24,6 +25,9 @@ const ROUTES = {
   'POST /api/auth/login': login,
   'GET /api/auth/me': me,
   'POST /api/auth/logout': logout,
+  'POST /api/auth/logout-all': onSignOutEverywhere,
+  'POST /api/auth/password': onChangePassword,
+  'POST /api/auth/delete': onDeleteAccount,
   'POST /api/sync': onSync,
   'GET /api/share': onShareList,
   'POST /api/share': onShareCreate,

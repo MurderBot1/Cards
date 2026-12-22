@@ -5,7 +5,7 @@ find_package(Threads REQUIRED)
 # can drive it end to end over real HTTP.
 add_library(binder_api STATIC src/api.cpp src/open_url.cpp src/sha256.cpp src/updater.cpp src/update_signature.cpp src/save_file.cpp src/model_download.cpp)
 target_include_directories(binder_api PUBLIC src)
-target_link_libraries(binder_api PUBLIC cardhttp cardstore cardauth cardscan cardlog carddownload)
+target_link_libraries(binder_api PUBLIC cardhttp cardstore cardscan cardlog carddownload)
 # The public key(s) updates are verified against (BUILDING.md, "Signed updates"); none = updates aren't signature-checked.
 set(_key_file "${CMAKE_CURRENT_SOURCE_DIR}/update_public_key.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_key_file}")

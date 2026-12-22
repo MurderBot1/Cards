@@ -17,7 +17,7 @@ export const REASONS = [
   ['other', 'Something else'],
 ];
 
-export const ACTION_LABELS = { dismiss: 'Dismiss', 'remove-listing': 'Remove the listing', 'suspend-seller': 'Suspend the seller', 'release-payment': 'Pay the seller', 'refund-buyer': 'Refund the buyer' };
+export const ACTION_LABELS = { dismiss: 'Dismiss', 'remove-listing': 'Remove the listing', 'remove-review': 'Remove the review', 'suspend-seller': 'Suspend the seller', 'release-payment': 'Pay the seller', 'refund-buyer': 'Refund the buyer' };
 
 // why an order was put in front of an admin (filed by the service, not picked by a person)
 const ORDER_REASONS = [
@@ -26,6 +26,7 @@ const ORDER_REASONS = [
   ['tracking_too_old', 'Tracking is older than the order'],
   ['tracking_unverified', 'Tracking could not be checked'],
   ['seller_suspended', 'Seller suspended'],
+  ['reversal_failed', 'Refunded in Stripe, but the seller was not charged back'],
 ];
 
 /** The actions an admin can take on a report: a listing report can take the listing down; a seller report can't. */
@@ -35,7 +36,8 @@ export function actionsFor(report) {
     if (report.order.status !== 'awaiting_shipment') list.push('release-payment');
     list.push('refund-buyer');
   }
-  if (!report.sellerSuspended) list.push('suspend-seller');
+  if (report.review && !report.review.removed) list.push('remove-review');
+  if (!report.sellerSuspended && report.kind !== 'review') list.push('suspend-seller');   // a review is about the seller, not by them
   list.push('dismiss');
   return list;
 }
@@ -45,12 +47,15 @@ let root = null;
 
 export const isAdminUser = () => admin;
 
-/** The sheet for reporting a listing (`listing`: its id) and/or its seller (`seller`: the username): with both, the person picks which. */
-export function openReport({ listing, seller, label }) {
+/**
+ * The sheet for reporting a listing (`listing`: its id) and/or its seller (`seller`: the username): with both, the person picks
+ * which. Or a review (`review`: its id).
+ */
+export function openReport({ listing, seller, review, label }) {
   const session = getSession();
   if (!session) { showToast('Sign in to report', 2600); return; }
   const sheet = openSheet({ title: 'Report' });
-  const what = [listing && ['listing', listing, 'This listing'], seller && ['seller', seller, `The seller (${seller})`]].filter(Boolean);
+  const what = [listing && ['listing', listing, 'This listing'], seller && ['seller', seller, `The seller (${seller})`], review && ['review', review, 'This review']].filter(Boolean);
   sheet.body.innerHTML = `
     <p class="field-hint">${escapeHtml(label || '')}</p>
     ${what.length > 1 ? `<label class="field-label" for="report-what">Report</label><select class="field-input" id="report-what">${what.map(([k, , t], i) => `<option value="${i}">${escapeHtml(t)}</option>`).join('')}</select>` : ''}
@@ -76,30 +81,44 @@ export function openReport({ listing, seller, label }) {
 }
 
 function reportHtml(r) {
-  const what = r.kind === 'listing'
+  const what = r.kind === 'review'
+    ? `Review of ${escapeHtml(r.seller)}: ${r.review ? `${r.review.rating}/5 “${escapeHtml(r.review.comment)}”${r.review.removed ? ' (removed)' : ''}` : '(gone)'}`
+    : r.kind === 'listing'
     ? `Listing: ${escapeHtml(r.listing ? r.listing.name : '(gone)')}${r.listing && r.listing.status === 'removed' ? ' (removed)' : ''} by ${escapeHtml(r.seller)}`
     : r.kind === 'order'
       ? `Order ${escapeHtml(r.order ? `${r.order.groupId} (${usd(r.order.totalCents)}, ${r.order.status.replace('_', ' ')})` : '(gone)')} from ${escapeHtml(r.seller)}`
       : `Seller: ${escapeHtml(r.seller)}${r.sellerSuspended ? ' (suspended)' : ''}`;
-  const reason = ([...REASONS, ...ORDER_REASONS].find(([v]) => v === r.reason) || [r.reason, r.reason])[1];
+  const reason = (r.reasons || [r.reason]).map((code) => ([...REASONS, ...ORDER_REASONS].find(([v]) => v === code) || [code, code])[1]).join(', ');
   const buttons = r.status === 'open'
     ? actionsFor(r).map((a) => `<button class="btn btn-small ${a === 'dismiss' ? 'btn-secondary' : 'btn-primary'}" type="button" data-act="${a}">${ACTION_LABELS[a]}</button>`).join('')
     : `<span class="setting-hint">${escapeHtml(r.status)}${r.action ? ` · ${escapeHtml(r.action)}` : ''}</span>`;
   return `<div class="report-card" data-id="${escapeHtml(r.id)}">
     <p class="report-what">${what}</p>
-    <p class="report-why">${escapeHtml(reason)} · from ${escapeHtml(r.reporter)}</p>
+    <p class="report-why">${escapeHtml(reason)} · from ${escapeHtml(r.reporter)}${r.count > 1 ? ` · ${r.count} reports` : ''}</p>
     ${r.note ? `<p class="report-note">“${escapeHtml(r.note)}”</p>` : ''}
     <div class="report-actions">${buttons}</div>
   </div>`;
 }
+
+// how many pages of the queue are shown ("Show more" adds one)
+let pages = 1;
 
 async function drawReports() {
   if (!root) return;
   if (!admin) { root.innerHTML = '<p class="setting-hint">Only admins see reports.</p>'; return; }
   root.innerHTML = '<div class="skeleton cart-skel"></div>';
   try {
-    const { reports } = await shopApi.adminReports('open');
-    root.innerHTML = reports.length ? reports.map(reportHtml).join('') : '<p class="setting-hint">No open reports.</p>';
+    const reports = [];
+    let more = false;
+    for (let page = 0; page < pages; page++) {
+      const got = await shopApi.adminReports('open', reports.length);
+      reports.push(...got.reports);
+      more = !!got.hasMore;
+      if (!more) break;
+    }
+    root.innerHTML = reports.length
+      ? reports.map(reportHtml).join('') + (more ? '<button class="btn btn-secondary btn-small" type="button" data-role="more">Show more</button>' : '')
+      : '<p class="setting-hint">No open reports.</p>';
   } catch (err) {
     root.innerHTML = `<p class="field-hint field-hint--error">${escapeHtml(err.offline ? "You're offline" : err.message || "Couldn't load the reports")}</p>`;
   }
@@ -121,6 +140,7 @@ export function initReports() {
   root = document.getElementById('reports-root');
   if (!root) return;
   root.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-role="more"]')) { pages++; drawReports(); return; }
     const button = e.target.closest('[data-act]');
     const card = button && button.closest('.report-card');
     if (!card) return;

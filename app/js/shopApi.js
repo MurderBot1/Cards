@@ -30,7 +30,7 @@ export const shopApi = {
   // reports
   report: (kind, target, reason, note) => post('/shop/report', { kind, target, reason, note }),
   me: () => get('/auth/me'),
-  adminReports: (status = 'open') => get(`/admin/reports${qs({ status })}`),
+  adminReports: (status = 'open', offset = 0) => get(`/admin/reports${qs({ status, offset: offset || '' })}`),
   adminAction: (id, action) => post('/admin/reports/action', { id, action }),
   // reviews
   review: (groupId, rating, comment) => post('/shop/review', { groupId, rating, comment }),

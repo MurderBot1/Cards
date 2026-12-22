@@ -20,20 +20,20 @@ test('a review is a rating of 1 to 5 stars and a short comment', () => {
   assert.equal(ratingOut(0, 0), null);
 });
 
-test('the buyer reviews a delivered order once; others and undelivered or refunded orders cannot', async () => {
+test('the buyer reviews a delivered order once; others, undelivered orders and ones refunded before shipping cannot', async () => {
   const shop = await createShop();
   fakeWorld();
   shop.makeSeller('bob');
   order(shop, 'g1', 'delivered');
   order(shop, 'g2', 'shipped');
-  order(shop, 'g3', 'delivered', { refunded: 500 });
+  order(shop, 'g3', 'refunded', { refunded: 1400 });
   const post = (groupId, who = 'julie', rating = 5) => shop.call('POST', '/api/shop/review', { groupId, rating, comment: 'great' }, who);
 
   assert.equal((await post('g1', null)).status, 401);
   assert.equal((await post('g1', 'carol')).status, 404, 'not their order');
   assert.equal((await post('nope')).status, 404);
   assert.equal((await post('g2')).status, 409, 'not delivered yet');
-  assert.equal((await post('g3')).status, 409, 'refunded');
+  assert.equal((await post('g3')).status, 409, 'refunded before it was sent');
   assert.equal((await post('g1', 'julie', 9)).status, 400);
   assert.equal((await post('g1')).status, 201);
   assert.equal((await post('g1')).status, 409, 'only once');
@@ -55,7 +55,7 @@ test('a seller\'s reviews are public without the buyers, and their average rides
   const reviews = await shop.call('GET', '/api/shop/seller/reviews?seller=Bob', undefined, null);
   assert.equal(reviews.status, 200);
   assert.deepEqual([reviews.data.seller, reviews.data.average, reviews.data.count], ['bob', 4.5, 2]);
-  assert.deepEqual(Object.keys(reviews.data.reviews[0]).sort(), ['comment', 'createdAt', 'rating']);
+  assert.deepEqual(Object.keys(reviews.data.reviews[0]).sort(), ['comment', 'createdAt', 'id', 'rating']);
   assert.equal((await shop.call('GET', '/api/shop/seller/reviews?seller=julie', undefined, null)).status, 404);
 
   const made = await shop.call('POST', '/api/shop/listing', LISTING, 'bob');

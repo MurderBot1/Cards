@@ -6,7 +6,6 @@
 #include <string>
 #include <vector>
 
-#include "cardauth/auth.hpp"
 #include "cardhttp/server.hpp"
 #include "cardscan/engine.hpp"
 #include "cardstore/store.hpp"
@@ -19,7 +18,6 @@ namespace binder {
 struct ApiContext {
     cardstore::Store& store;
     cardscan::Engine& engine;
-    cardauth::Config auth;
     std::filesystem::path frontend_dir;  // index.html, css/, js/
     SetupStatus* setup = nullptr;        // background first-run work, for GET /api/setup; none = nothing to report
     // How POST /api/open-url opens a release URL (already checked to be one); default: the system browser. Tests

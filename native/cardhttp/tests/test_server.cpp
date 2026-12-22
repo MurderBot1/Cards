@@ -108,7 +108,7 @@ int main() {
     r = cli.Get("/api/boom");
     CHECK(r && r->status == 500);
     if (r) {
-        CHECK(r->body.find("kaboom \\\"quoted\\\"") != std::string::npos);
+        CHECK_EQ(r->body, std::string("{\"error\":\"internal error\"}"));   // the exception's text stays on the server
         CHECK(r->get_header_value("Content-Type").find("application/json") != std::string::npos);
     }
     r = cli.Get("/api/hello");  // still alive
