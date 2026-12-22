@@ -111,7 +111,7 @@
         <div class="detail-toolbar">
           <label class="search-bar">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-            <input type="search" id="collection-search-input" placeholder="Search this list" aria-label="Search this list">
+            <input type="search" id="collection-search-input" placeholder="Search this list" aria-label="Search this list" enterkeyhint="search">
           </label>
           <button class="icon-btn icon-btn--tool" id="filter-toggle-btn" aria-label="Filter and sort" aria-expanded="false" aria-controls="filter-panel" title="Filter and sort">
             <svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></svg>
@@ -638,7 +638,7 @@
     </div>
     <div class="search-bar">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-      <input type="search" id="db-search-input" placeholder="Search by card name&hellip;">
+      <input type="search" id="db-search-input" placeholder="Search by card name&hellip;" enterkeyhint="search">
     </div>
     <div class="card-list card-list--results" id="db-search-results"></div>
     <div class="empty-state" id="db-search-empty">
@@ -676,10 +676,9 @@
       <button class="scan-torch hidden" id="scan-torch" type="button" aria-pressed="false" aria-label="Flashlight" title="Flashlight">
         <svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg>
       </button>
-      <p class="scan-hint" id="scan-hint">Hold the card steady in view</p>
+      <p class="scan-hint" id="scan-hint">Hold steady</p>
     </div>
-    <p class="chip-row scan-auto-note"><span class="chip chip--icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>Auto-add</span></p>
-    <button class="link-btn hidden" id="scan-next-btn" type="button">Scan next card now</button>
+    <button class="link-btn hidden" id="scan-next-btn" type="button">Next card</button>
     <p class="scan-meta" id="scan-meta"></p>
     <!-- the cards scanned this session: the newest one shows under the camera, and the rest are behind a handle you
          pull up (or tap) to open the full list (scanSheet.js) -->
@@ -688,8 +687,8 @@
       <button class="scan-session-handle" id="scan-session-handle" type="button" aria-expanded="false" aria-controls="scan-session-list">
         <span class="scan-session-grabber" aria-hidden="true"></span>
         <span class="scan-session-head">
-          <span class="scan-session-title" id="scan-session-title">Scanned cards appear here</span>
-          <span class="scan-session-more hidden" id="scan-session-more">Pull up for all</span>
+          <span class="scan-session-title" id="scan-session-title">No scans yet</span>
+          <span class="scan-session-more hidden" id="scan-session-more">Show all</span>
         </span>
       </button>
       <div class="scan-session-list" id="scan-session-list"><!-- scanned cards injected --></div>
@@ -826,6 +825,7 @@
       <input class="field-input" id="share-link" type="text" readonly>
       <div class="sheet-actions">
         <button class="btn btn-primary" id="share-copy" type="button">Copy link</button>
+        <button class="btn btn-secondary hidden" id="share-send" type="button">Share</button>
       </div>
       <div class="share-more">
         <button class="link-btn" id="share-renew" type="button">Make a new link</button>

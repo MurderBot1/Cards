@@ -953,7 +953,6 @@ svg {
 .scan-torch svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .scan-torch[aria-pressed="true"] { background: #FACC15; color: #1A1A2E; }
 .scan-torch[aria-pressed="true"] svg { fill: currentColor; }
-.scan-auto-note { justify-content: center; margin-top: 10px; }
 .scan-hint {
   position: absolute;
   bottom: 14px;
@@ -2221,7 +2220,6 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .card-row--owned .card-meta { flex-wrap: wrap; }
 /* chips that stand in for a sentence (import, scan, share) */
 .chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
-.chip-row.scan-auto-note { margin-top: 10px; }
 .chip--icon { gap: 6px; }
 .chip--icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip--warn { border: 1px solid var(--gold); background: transparent; color: var(--gold); min-height: 32px; cursor: pointer; font-family: inherit; }

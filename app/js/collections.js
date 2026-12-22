@@ -11,6 +11,8 @@ import { api, accountRequest, CONDITIONS, DEFAULT_CONDITION } from './api.js';
 import { backImageFor, flipLabel, faceImage } from './cardFaces.js';
 import { getSession } from './session.js';
 import { syncNow } from './sync.js';
+import { keepAwake } from './wakeLock.js';
+import { lastGame, setLastGame } from './lastGame.js';
 import { createShare, findPublic, findShare, publishList, stopShare, unpublishList } from './shareLink.js';
 import { AUTH_URL } from './config.js';
 import { showActionToast, showToast } from './ui.js';
@@ -100,8 +102,8 @@ function rememberSections() {
 let activeCollection = null;
 let mediaStream = null;
 let onNavigate = null; // callback set by app.js to update header/tab chrome
-let selectedSearchGame = 'mtg';
-let selectedScanGame = 'mtg';
+let selectedSearchGame = lastGame('search');
+let selectedScanGame = lastGame('scan');
 let deleteTargetId = null;
 let detailCard = null; // card currently shown in the lightbox
 
@@ -173,6 +175,7 @@ const els = {
   shareLinkBlock: document.getElementById('share-link-block'),
   shareLink: document.getElementById('share-link'),
   shareCopy: document.getElementById('share-copy'),
+  shareSend: document.getElementById('share-send'),
   shareRenew: document.getElementById('share-renew'),
   shareStop: document.getElementById('share-stop'),
   shareError: document.getElementById('share-error'),
@@ -455,6 +458,7 @@ async function refreshPrices(collection) {
     if (changed || updated || justSettled) {
       renderCardList(els.detailSearch.value);
       updateCardDetailPrice();
+      els.scanSessionTitle.textContent = scanTitle();   // only the title: redrawing the rows would close an open drop-down
     }
   } catch (err) { /* prices are a nicety: never get in the way */ }
 }
@@ -1843,7 +1847,7 @@ function shareFailed(err) {
   els.shareError.classList.remove('hidden');
 }
 function shareBusy(busy) {
-  for (const b of [els.shareMake, els.shareRenew, els.shareStop, els.shareCopy, els.sharePublicToggle, els.sharePublicCopy]) b.disabled = busy;
+  for (const b of [els.shareMake, els.shareRenew, els.shareStop, els.shareCopy, els.shareSend, els.sharePublicToggle, els.sharePublicCopy]) b.disabled = busy;
 }
 
 // The wishlist and the tradelist can also be put on a public page, /<username>/wishlist or /<username>/tradelist.
@@ -1989,6 +1993,15 @@ els.shareMake.addEventListener('click', () => changeShare('make'));
 els.shareRenew.addEventListener('click', () => changeShare('renew'));
 els.shareStop.addEventListener('click', () => changeShare('stop'));
 els.shareCopy.addEventListener('click', copyShareLink);
+// the system's own share menu, where there is one
+if (navigator.share) els.shareSend.classList.remove('hidden');
+els.shareSend.addEventListener('click', async () => {
+  try { await navigator.share({ url: els.shareLink.value }); } catch (e) { if (e.name !== 'AbortError') copyShareLink(); }
+});
+// Enter on a search box puts the keyboard away so the results can be seen
+for (const input of [els.searchInput, els.detailSearch]) {
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+}
 els.shareLink.addEventListener('focus', () => els.shareLink.select());
 els.sharePublicToggle.addEventListener('click', changePublic);
 els.sharePublicCopy.addEventListener('click', () => copyText(els.sharePublicLink.value, els.sharePublicLink));
@@ -2132,6 +2145,7 @@ let searchRequestToken = 0; // guards against a slow, stale request overwriting 
 setGamePicker(els.searchGamePicker, selectedSearchGame);
 wireGamePicker(els.searchGamePicker, (value) => {
   selectedSearchGame = value;
+  setLastGame('search', value);
   runSearch(els.searchInput.value.trim());
 });
 
@@ -2284,6 +2298,7 @@ initScanSheet({
 setGamePicker(els.scanGamePicker, selectedScanGame);
 wireGamePicker(els.scanGamePicker, (value) => {
   selectedScanGame = value;
+  setLastGame('scan', value);
 });
 
 // requestRate controls how often we sample a frame to evaluate.
@@ -2332,8 +2347,9 @@ async function watchScannerWarmup() {
 
 async function openScanModal() {
   els.scanModal.classList.remove('hidden');
+  keepAwake(true);
   watchScannerWarmup();
-  els.scanHint.textContent = 'Hold the card steady in view';
+  els.scanHint.textContent = 'Hold steady';
   els.scanMeta.textContent = '';
   clearBboxOverlay();
   unfreezeFrame();
@@ -2350,7 +2366,7 @@ async function openScanModal() {
     startAutoDetect();
     startLiveDetectLoop();
   } catch (err) {
-    els.scanHint.textContent = 'Camera unavailable — check browser permissions';
+    els.scanHint.textContent = 'Camera blocked: check permissions';
   }
 }
 
@@ -2399,6 +2415,7 @@ function closeScanModal() {
   awaitingNewCard = false;
   els.scanNextBtn.classList.add('hidden');
   els.scanModal.classList.add('hidden');
+  keepAwake(false);
 }
 els.scanBack.addEventListener('click', closeScanModal);
 
@@ -2481,7 +2498,7 @@ function checkFrameForAutoCapture() {
     if (!gone && !swapped) {
       autoGoodStreak = 0;
       setRingProgress(0);
-      els.scanHint.textContent = 'Added — show the next card';
+      els.scanHint.textContent = 'Added. Next card';
       els.scanNextBtn.classList.remove('hidden');
       return;
     }
@@ -2496,27 +2513,27 @@ function checkFrameForAutoCapture() {
 
   if (scannerWarming) {
     autoGoodStreak = 0;
-    els.scanHint.textContent = 'Warming up the scanner…';
+    els.scanHint.textContent = 'Warming up…';
     return;
   }
   // A sharp, bright frame is not enough: a blank wall is both. The live detector must have seen a card.
   if (cardStreak < CARD_FRAMES_TO_CAPTURE) {
     autoGoodStreak = 0;
     setRingProgress(0);
-    els.scanHint.textContent = 'Point the camera at a card';
+    els.scanHint.textContent = 'Find a card';
     return;
   }
   if (sharpOk && brightnessOk) {
     autoGoodStreak++;
     setRingProgress(autoGoodStreak / AUTO_CONSECUTIVE_GOOD_FRAMES);
-    els.scanHint.textContent = autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES ? 'Got it — capturing…' : 'Good shot — hold still…';
+    els.scanHint.textContent = autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES ? 'Got it' : 'Hold still…';
     if (autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES) {
       performCapture();
     }
   } else {
     autoGoodStreak = 0;
     setRingProgress(0);
-    els.scanHint.textContent = brightnessOk ? 'Hold the card steady in view' : 'Improve lighting on the card';
+    els.scanHint.textContent = brightnessOk ? 'Hold steady' : 'More light';
   }
 }
 
@@ -2704,8 +2721,8 @@ async function performCapture() {
   if (!activeCollection || capturingFrame) return;
   capturingFrame = true; // blocks a second auto-capture from firing while this one's in flight
   if (autoDetectTimer) clearInterval(autoDetectTimer); // pause auto-capture checks only — the live feed and its bbox loop keep running
-  els.scanHint.textContent = 'Identifying…';
-  els.scanMeta.textContent = 'Good shot detected — sending to the scanner…';
+  els.scanHint.textContent = 'Reading…';
+  els.scanMeta.textContent = '';
 
   // Grab the frame to send for full identification, but don't freeze the
   // display on it — the video element (and the live detect loop drawing
@@ -2730,7 +2747,7 @@ async function performCapture() {
     const { bbox, image_width, image_height, ...result } = scanned;
     // say so right away: saving the card (and its prices) takes a moment of its own
     els.scanHint.textContent = 'Adding…';
-    els.scanMeta.textContent = result.name ? `Found ${result.name}` : 'Found it';
+    els.scanMeta.textContent = result.name || '';
 
     // added as Near Mint straight away; the session list below the camera is where it can be corrected
     const card = { ...result, game: selectedScanGame, condition: newCondition() };
@@ -2740,8 +2757,8 @@ async function performCapture() {
     if (els.scanVideo.srcObject) startAutoDetect();
   } catch (err) {
     setRingProgress(0);
-    els.scanMeta.textContent = err.message || 'Could not identify that card — try again';
-    els.scanHint.textContent = err.bbox ? 'Card detected — no match found' : 'Hold the card steady in view';
+    els.scanMeta.textContent = err.message || 'Try again';
+    els.scanHint.textContent = err.bbox ? 'No match' : 'Hold steady';
     capturingFrame = false;
     autoGoodStreak = 0;
     if (els.scanVideo.srcObject) startAutoDetect(); // resume auto-detect after a failed attempt
@@ -2782,7 +2799,7 @@ async function addScannedCard(card, grayAtCapture) {
   cardStreak = 0;
   capturedGray = grayAtCapture ? Float32Array.from(grayAtCapture) : null;
   els.scanMeta.textContent = `Added ${card.name}`;
-  els.scanHint.textContent = 'Added — show the next card';
+  els.scanHint.textContent = 'Added. Next card';
   els.scanNextBtn.classList.remove('hidden');
   clearBboxOverlay();
   showTick();
@@ -2803,9 +2820,18 @@ function sessionRow(entry) {
   return activeCollection && entry.cardId ? activeCollection.cards.find((c) => c.id === entry.cardId) || null : null;
 }
 
+// how many were scanned, and what they are worth at market price ("+" when some have no price)
+function scanTitle() {
+  const n = scanSession.length;
+  if (!n) return 'No scans yet';
+  if (!pricesEnabled()) return `${n} scanned`;
+  const value = collectionValue(scanSession.map((e) => ({ ...(sessionRow(e) || e.card), quantity: 1 })));
+  return value.priced ? `${n} scanned \u00b7 ${formatPrice(value.total)}${value.unpriced ? '+' : ''}` : `${n} scanned`;
+}
+
 function renderScanSession() {
   const n = scanSession.length;
-  els.scanSessionTitle.textContent = n === 0 ? 'Scanned cards appear here' : `Latest scan \u00b7 ${n} card${n === 1 ? '' : 's'} scanned`;
+  els.scanSessionTitle.textContent = scanTitle();
   els.scanSessionList.innerHTML = '';
   scanSession.forEach((entry) => {
     const row = document.createElement('div');
@@ -2873,7 +2899,7 @@ els.scanNextBtn.addEventListener('click', () => {
   awaitingNewCard = false;
   autoGoodStreak = 0;
   els.scanNextBtn.classList.add('hidden');
-  els.scanHint.textContent = 'Hold the card steady in view';
+  els.scanHint.textContent = 'Hold steady';
 });
 
 // -----------------------------------------------------------------
