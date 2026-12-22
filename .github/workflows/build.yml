@@ -26,6 +26,10 @@ on:
     tags:
       - "v*"
 
+# Jobs that need more than reading the repository say so themselves.
+permissions:
+  contents: read
+
 jobs:
   # A squash merge to main makes a new commit with the same files the pull request branch was just tested with. If a
   # successful Build run already exists for those exact files, the test jobs are skipped here (the platform jobs below
@@ -138,13 +142,16 @@ jobs:
     runs-on: ubuntu-22.04
     if: github.event_name != 'create' || github.event.ref_type == 'branch'
     steps:
+      # (this job runs third-party Python: leave no token behind in the checkout, and pin everything it downloads)
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/cache@v4
         id: cache
         with:
           path: models
-          key: models-${{ hashFiles('native/cardnet/export/*.py', 'native/cardnet/assets/en_dict.txt') }}-v2
+          key: models-${{ hashFiles('native/cardnet/export/*.py', 'native/cardnet/export/requirements.txt', 'native/cardnet/assets/en_dict.txt') }}-v2
 
       - uses: actions/setup-python@v5
         if: steps.cache.outputs.cache-hit != 'true'
@@ -154,16 +161,17 @@ jobs:
       - name: Convert the models
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install onnx paddle2onnx
-          # paddle2onnx 1.x imports PaddlePaddle itself (2.x doesn't); install it only if this version needs it
-          python -c "import paddle2onnx" 2>/dev/null || { pip install "numpy<2" paddlepaddle==2.6.2 "paddle2onnx<2"; }
+          pip install --require-hashes --only-binary=:all: -r native/cardnet/export/requirements.txt
           mkdir -p models work
           python native/cardnet/export/export_dino.py --output models/dinov2_vits14.onnx
 
           # PaddleOCR's English detection + recognition inference models (the .pdmodel/.pdiparams pairs)
           curl -fsSL -o work/det.tar https://paddleocr.bj.bcebos.com/PP-OCRv3/english/en_PP-OCRv3_det_infer.tar
           curl -fsSL -o work/rec.tar https://paddleocr.bj.bcebos.com/PP-OCRv4/english/en_PP-OCRv4_rec_infer.tar
+          sha256sum -c - <<'SUMS'
+          e740eb522521827cc83da3ba33e1c70ccfd9b3cf7d9a24a420ce4ca5ebb8794f  work/det.tar
+          d5ae153a6fbdacd5776543d3194c4258154ed6f83467d55de1cc345f7dd20322  work/rec.tar
+          SUMS
           mkdir work/det work/rec
           tar -xf work/det.tar -C work/det --strip-components=1
           tar -xf work/rec.tar -C work/rec --strip-components=1
@@ -172,7 +180,8 @@ jobs:
       # The recognizer's class count has to match ocr_dict.txt (its entries + the CTC blank).
       - name: Check the models
         run: |
-          pip install onnx onnxruntime numpy
+          # (already installed by the step above, unless the models came from the cache)
+          pip install --require-hashes --only-binary=:all: -r native/cardnet/export/requirements.txt
           python - <<'PY'
           import numpy as np
           import onnx
@@ -644,9 +653,23 @@ jobs:
     needs: [windows, macos, linux, android, ios]
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')
+    # Where the update signing key lives (BUILDING.md, "Signed updates"): restrict this environment to main and v* tags
+    # so that no other branch's workflow can read the secret.
+    environment: update-signing
     permissions:
       contents: write  # create the release and its tag
+      id-token: write  # build provenance attestation
+      attestations: write
     steps:
+      # only the signing script and the public key
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts  # one folder per artifact
@@ -662,6 +685,24 @@ jobs:
           cd release
           sha256sum * > SHA256SUMS.txt
           ls -l
+
+      # The signed list the in-app updater checks. Only for vX.Y.Z releases (the apps never update to "latest"). Does
+      # nothing until a key is configured; once the public key is committed, a release without a valid signature fails
+      # here instead of publishing something the installed apps would refuse.
+      - name: Sign the release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: bash src/scripts/sign-update-manifest.sh release "$TAG"
+
+      # Records which workflow run built each file (`gh attestation verify <file> --repo <owner>/<repo>`). Extra evidence
+      # only, so a problem with the attestation service doesn't stop a release.
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@v2
+        continue-on-error: true
+        with:
+          subject-path: release/*
 
       - name: Publish
         env:

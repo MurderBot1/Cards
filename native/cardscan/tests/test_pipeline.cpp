@@ -56,6 +56,8 @@ struct State {
     bool no_ocr_or_embedder = false;  // the model files aren't installed
     int ocr_loads = 0, index_loads = 0, detector_loads = 0, embedder_loads = 0;
     int embed_calls = 0;  // how many art embeddings were computed
+    int index_drops = 0;                  // vector indexes destroyed
+    std::function<void()> on_index_use;   // run in the middle of an index search / reconstruct
     std::vector<std::string> log;
 };
 
@@ -93,10 +95,12 @@ public:
 class FakeIndex : public VectorIndex {
 public:
     explicit FakeIndex(State& s) : s_(s) {}
+    ~FakeIndex() override { ++s_.index_drops; }
     std::int64_t ntotal() const override { return static_cast<std::int64_t>(s_.index_rows.size()); }
     void search(const float* q, std::int64_t k, float* scores, std::int64_t* labels) const override {
         // Only rows with positive similarity count as hits (the one-hot test vectors make that "the same
         // direction"); everything else is reported as missing, label -1.
+        if (s_.on_index_use) s_.on_index_use();
         std::vector<std::pair<float, std::int64_t>> all;
         for (size_t i = 0; i < s_.index_rows.size(); ++i) {
             float dot = 0;
@@ -109,7 +113,10 @@ public:
             labels[i] = i < static_cast<std::int64_t>(all.size()) ? all[i].second : -1;
         }
     }
-    std::vector<float> reconstruct(std::int64_t label) const override { return s_.index_rows.at(label); }
+    std::vector<float> reconstruct(std::int64_t label) const override {
+        if (s_.on_index_use) s_.on_index_use();
+        return s_.index_rows.at(label);
+    }
     State& s_;
 };
 class FakeModels : public ModelSource {
@@ -811,6 +818,26 @@ int main() {
             el.reload_data();
             el.scan(sharp, "", 40);
             CHECK_EQ(late.ocr_loads, 2);
+        }
+
+        // a catalog refresh in the middle of a scan: the index in use lives until that scan is done
+        {
+            State busy;
+            busy.ocr[kMtgPrimary] = "M10 146/249";  // two printings of the name, so the art check walks the index
+            with_full_index(busy);
+            busy.embed[{600, 460}] = unit(1);
+            auto eb = make(busy);
+            int uses = 0;
+            busy.on_index_use = [&] {
+                if (uses++ == 0) eb.reload_data();
+                CHECK_EQ(busy.index_drops, 0);
+            };
+            CHECK_EQ(eb.scan(sharp, "mtg", 40).status, 200);
+            CHECK(uses > 1);
+            CHECK_EQ(busy.index_drops, 1);  // let go once the scan ended
+            busy.on_index_use = nullptr;
+            CHECK_EQ(eb.scan(sharp, "mtg", 40).status, 200);
+            CHECK_EQ(busy.index_loads, 2);  // and the next scan loaded it afresh
         }
 
         State nc;

@@ -489,7 +489,8 @@ newest `vX.Y.Z` release with a banner. **Update** downloads this platform's inst
 
 The backend (`native/binder/src/updater.cpp`, `/api/update/*`; Android: `ApkUpdater.kt`) only downloads this project's
 installer files from a `…/releases/download/vX.Y.Z/` URL and refuses to run one whose SHA-256 differs from the digest GitHub
-publishes for that asset (so a tampered download is never started). Every launch of a released build starts with a
+publishes for that asset (so a damaged download is never started). That digest comes from the same release as the file, so it
+doesn't protect against someone who can replace release assets; "Signed updates" below does. Every launch of a released build starts with a
 full-screen "Checking for updates" (it gives up after 6 seconds, so being offline doesn't hold the app up), and when there is
 a newer release and "Install updates automatically" on the Account tab is on (the default) it becomes an "Updating Binder"
 screen with the download's progress and ends with the app restarting into the new version ("Not now" lets the download
@@ -499,6 +500,40 @@ closes in the middle of a scan. A release that failed to install is not retried 
 release workflow stamps the version into `app/js/version.js` (and Android's version name and code), while a local build or
 the rolling `latest` build says `dev` and never asks to update. Versions before 1.0.8 shipped zips and don't know the
 installers' names, so they send you to the release page: install v1.0.8 by hand once and it updates itself from then on.
+
+### Signed updates
+
+Once a key is set up, the release job signs a list of the installers' hashes (`update-manifest.txt` and
+`update-manifest.txt.sig`), and apps built with the public key only install a file that the list names, for that version,
+under a valid signature. Without it (no key in `native/binder/update_public_key.txt`, the state until you do this) releases
+and updates work as before. To turn it on, **in this order**:
+
+1. On GitHub, Settings → Environments → **New environment** `update-signing` (the release job may already have created it).
+   Under "Deployment branches and tags" choose selected ones and add the branch `main` and the tag pattern `v*`, so a
+   workflow on any other branch can't read the key. (Releases then have to be dispatched from `main` or a `v*` tag. Adding
+   required reviewers also works, but every release job, including the rolling `latest` one, then waits for approval.)
+2. On your own computer, in an up-to-date checkout (needs `openssl`; Git Bash on Windows has it):
+   `scripts/setup-update-signing.sh --set-secret --repo MurderBot1/Cards` (needs `gh auth login`), or without the flags and
+   then paste the whole of `update-signing.key` into an environment secret named `UPDATE_SIGNING_KEY`.
+3. Back up `update-signing.key` offline (a password manager), then delete the file from the checkout.
+4. Commit `native/binder/update_public_key.txt`, merge it to `main`, and cut a release as usual. Check that the release
+   has `update-manifest.txt` and `update-manifest.txt.sig`. Existing installs update to it as they always did; from that
+   version on they require a signature.
+
+Things to keep in mind:
+
+- If the key is committed and the secret is missing or different, the release job fails rather than publish a release the
+  apps would refuse.
+- **If the private key is lost, installed apps can no longer update themselves**; people would have to install the next
+  release by hand. To change keys, add the new public key as a second line, release (still signed with the old key), then
+  replace the secret and, a release or more later, remove the old line.
+- A release made or edited by hand has no signature, so signed apps refuse it.
+- This protects against release assets being replaced. Someone who can push to `main` can still change what gets built and
+  signed, so protect that branch too.
+- The release job also records a build provenance attestation (`gh attestation verify <file> --repo MurderBot1/Cards`).
+  GitHub's "immutable releases" setting is worth considering, but **don't enable it yet**: the rolling `latest` release is
+  deleted and recreated under the same tag on every push to `main`, and an immutable release's tag can't be reused.
+- The card catalog and scanner models on the `Assets` release are not covered by this signature.
 
 **Android updates need a fixed signing key.** Android installs a new APK over an old one only if both were signed with the
 same key, and a CI runner invents a new debug key every time, so without one the banner's download fails with "App not

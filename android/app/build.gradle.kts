@@ -27,6 +27,15 @@ android {
         }
         versionName = if (parts != null) releaseVersion.removePrefix("v") else "1.0"
 
+        // The key(s) in-app updates are verified against (ApkUpdater.kt; BUILDING.md, "Signed updates"), from the same
+        // file the desktop builds read. None = updates aren't signature-checked.
+        val updateKeys = rootDir.parentFile.resolve("native/binder/update_public_key.txt").readLines()
+            .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        updateKeys.forEach {
+            require(it.length >= 512 && it.matches(Regex("[0-9A-Fa-f]+"))) { "update_public_key.txt: not an RSA modulus in hex: $it" }
+        }
+        buildConfigField("String", "UPDATE_PUBLIC_KEYS", "\"${updateKeys.joinToString(",")}\"")
+
         ndk {
             // arm64-v8a covers virtually every real device this app would
             // run on; x86_64 is for the emulator. Drop x86_64 to shrink
@@ -47,6 +56,10 @@ android {
                 )
             }
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     externalNativeBuild {
