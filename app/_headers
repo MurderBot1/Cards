@@ -1,0 +1,8 @@
+# Headers for the website (Cloudflare static assets; this file is not served itself). The native server sends the same ones
+# (native/binder/src/api.cpp). The policy is the one in index.html's <meta> plus frame-ancestors, which a <meta> can't carry
+# (app/test/csp.test.mjs checks all three agree).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-+2wH23tiqCwgLlDejkf+CcuW9lqY17r5/iNxXfYRAOg='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://cards.scryfall.io https://errors.scryfall.com https://svgs.scryfall.io https://images.pokemontcg.io https://images.scrydex.com https://images.ygoprodeck.com; media-src 'self' blob:; connect-src 'self' https://binder.trentcridland.workers.dev https://api.scryfall.com https://api.pokemontcg.io https://db.ygoprodeck.com https://api.frankfurter.dev https://open.er-api.com https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

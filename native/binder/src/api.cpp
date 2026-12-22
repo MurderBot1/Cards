@@ -50,6 +50,20 @@ double min_blur_score_for(const std::string& q) {
     return 40;
 }
 
+// The same policy as app/_headers (the website); app/test/csp.test.mjs checks they agree.
+constexpr const char* kContentSecurityPolicy =
+    "default-src 'self'; "
+    "script-src 'self' 'sha256-+2wH23tiqCwgLlDejkf+CcuW9lqY17r5/iNxXfYRAOg='; "
+    "style-src 'self' 'unsafe-inline'; "
+    "font-src 'self'; "
+    "img-src 'self' data: blob: https://cards.scryfall.io https://errors.scryfall.com https://svgs.scryfall.io https://images.pokemontcg.io https://images.scrydex.com https://images.ygoprodeck.com; "
+    "media-src 'self' blob:; "
+    "connect-src 'self' https://binder.trentcridland.workers.dev https://api.scryfall.com https://api.pokemontcg.io https://db.ygoprodeck.com https://api.frankfurter.dev https://open.er-api.com https://api.github.com; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'";
+
 void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     auto& store = ctx.store;
     auto& engine = ctx.engine;
@@ -63,6 +77,10 @@ void register_routes(cardhttp::Server& server, ApiContext& ctx) {
     guard.multipart_paths = {"/api/detect", "/api/scan"};
     guard.local_only = {"/api/open-url", "/api/save-file", "/api/update/"};
     server.set_guard(guard);
+    server.set_default_headers({{"Content-Security-Policy", kContentSecurityPolicy},
+                                {"X-Frame-Options", "DENY"},
+                                {"X-Content-Type-Options", "nosniff"},
+                                {"Referrer-Policy", "strict-origin-when-cross-origin"}});
 
     // ---- auth: bridge to the LoginServer ---------------------------------
     auto auth_route = [&ctx](const char* command, int ok_status, int rejected_status) {
