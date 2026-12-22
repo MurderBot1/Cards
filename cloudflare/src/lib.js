@@ -1,7 +1,9 @@
 // Shared by the /api/auth functions: input validation, password hashing, sessions and rate limiting.
 
 export const PBKDF2_ITERATIONS = 100000; // the most Workers' WebCrypto allows
-const SESSION_SECONDS = 30 * 24 * 60 * 60;
+// A session ends after two weeks without use, and after 30 days however much it is used.
+const SESSION_IDLE_SECONDS = 14 * 24 * 60 * 60;
+const SESSION_MAX_SECONDS = 30 * 24 * 60 * 60;
 const FAILURE_WINDOW_SECONDS = 15 * 60;
 const MAX_FAILURES_PER_PAIR = 8;        // one username from one address
 const MAX_FAILURES_PER_IP = 30;
@@ -96,7 +98,7 @@ export const now = () => Math.floor(Date.now() / 1000);
 export async function createSession(db, userId) {
   const token = toB64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const created = now();
-  const expires = created + SESSION_SECONDS;
+  const expires = created + SESSION_IDLE_SECONDS;
   await db
     .prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
     .bind(await sha256Hex(token), userId, created, expires)
@@ -116,14 +118,27 @@ export function bearerToken(request) {
 export async function sessionUser(db, request) {
   const token = bearerToken(request);
   if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+  const at = now();
   const row = await db
     .prepare(
-      'SELECT users.id AS id, users.username AS username, sessions.expires_at AS expires_at ' +
+      'SELECT users.id AS id, users.username AS username, sessions.created_at AS created_at, sessions.expires_at AS expires_at ' +
         'FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?'
     )
-    .bind(await sha256Hex(token), now())
+    .bind(tokenHash, at)
     .first();
-  return row || null;
+  if (!row) return null;
+  // being used: push the end back, but never past the limit, and at most about once a day (to spare writes)
+  const extended = Math.min(row.created_at + SESSION_MAX_SECONDS, at + SESSION_IDLE_SECONDS);
+  if (extended - row.expires_at > 24 * 60 * 60) {
+    await db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').bind(extended, tokenHash).run();
+    row.expires_at = extended;
+  }
+  return row;
+}
+
+export async function deleteUserSessions(db, userId) {
+  await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
 }
 
 export async function deleteSession(db, token) {

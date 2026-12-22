@@ -42,6 +42,7 @@ const accountEls = {
   modeToggle: document.getElementById('signin-mode-toggle'),
   sync: document.getElementById('account-sync'),
   syncNow: document.getElementById('sync-now-btn'),
+  signoutAll: document.getElementById('signout-all-btn'),
 };
 
 function updateAccountUI() {
@@ -54,6 +55,7 @@ function updateAccountUI() {
     : 'Sign in to sync your collections across devices';
   accountEls.sync.classList.toggle('hidden', !isSignedIn);
   accountEls.syncNow.classList.toggle('hidden', !isSignedIn);
+  accountEls.signoutAll.classList.toggle('hidden', !isSignedIn);
   accountEls.signinBtn.textContent = isSignedIn ? 'Sign out' : 'Sign in';
 }
 
@@ -106,6 +108,22 @@ accountEls.signinBtn.addEventListener('click', () => {
     showToast('Signed out');
   } else {
     openSignInModal();
+  }
+});
+// For a lost or shared device. Only signs out here once the service has confirmed the others are ended.
+accountEls.signoutAll.addEventListener('click', async () => {
+  const session = getSession();
+  if (!session) return;
+  accountEls.signoutAll.disabled = true;
+  try {
+    await api.logoutAll(session.token);
+    clearSession();
+    showToast('Signed out on every device');
+  } catch (err) {
+    if (err.status === 401) clearSession();
+    else showToast("Couldn't sign out the other devices. Try again.", 4000);
+  } finally {
+    accountEls.signoutAll.disabled = false;
   }
 });
 accountEls.username.addEventListener('input', updateSignInSubmitState);

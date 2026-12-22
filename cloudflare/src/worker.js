@@ -3,7 +3,7 @@
 import { CORS, withCors } from './cors.js';
 import { fail } from './lib.js';
 import { onRequestPost as login } from './auth/login.js';
-import { onRequestPost as logout } from './auth/logout.js';
+import { onRequestPost as logout, onRequestPostAll as logoutAll } from './auth/logout.js';
 import { onRequestGet as me } from './auth/me.js';
 import { onRequestPost as register } from './auth/register.js';
 import { ensureSchema } from './schema.js';
@@ -24,6 +24,7 @@ const ROUTES = {
   'POST /api/auth/login': login,
   'GET /api/auth/me': me,
   'POST /api/auth/logout': logout,
+  'POST /api/auth/logout-all': logoutAll,
   'POST /api/sync': onSync,
   'GET /api/share': onShareList,
   'POST /api/share': onShareCreate,

@@ -460,6 +460,12 @@ export const api = {
     return accountRequest('/auth/logout', { token });
   },
 
+  // Ends this account's sessions on every device; rejects (nothing ended) if the service couldn't be reached or said no.
+  async logoutAll(token) {
+    if (USE_MOCK) return { ok: true };
+    return accountRequest('/auth/logout-all', { token });
+  },
+
   // ---- settings --------------------------------------------------------------
   // ---- detection mode (Settings > Scanner) ----------------------------------
   // The detectionMode setting itself ('card' | 'corner') goes through getSettings/saveSettings. These two are about the
