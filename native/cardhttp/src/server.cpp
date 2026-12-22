@@ -1,5 +1,7 @@
 #include "cardhttp/server.hpp"
 
+#include "cardhttp/paths.hpp"
+
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -222,6 +224,10 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
     if (ec) root = dir;
     impl_->svr.Get("^" + regex_escape(url_prefix) + "/(.+)$", [root](const httplib::Request& req, httplib::Response& res) {
         std::string rel = req.matches[1];
+        if (!is_safe_relative_path(rel)) {  // before any filesystem call: see is_safe_relative_path
+            res.status = 404;
+            return;
+        }
         std::error_code e;
         fs::path target = fs::weakly_canonical(root / fs::path(rel), e);
         // Reject anything that resolves outside the served directory (../, absolute paths, symlink escapes).

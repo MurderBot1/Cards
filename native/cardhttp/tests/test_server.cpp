@@ -5,6 +5,7 @@
 
 #include <httplib.h>
 
+#include "cardhttp/paths.hpp"
 #include "cardhttp/server.hpp"
 #include "cardtest.hpp"
 
@@ -133,6 +134,21 @@ int main() {
             CHECK(e->status != 200);
             CHECK(e->body.find("top secret") == std::string::npos);
         }
+    }
+
+    // Paths that mean something to the filesystem are refused before it is asked: on Windows a UNC path would be
+    // contacted (with the user's credentials) just by being resolved.
+    for (const char* rel : {"a.css", "sub/a.css", "a..b.css", ".hidden", "with space.js"})
+        CHECK(cardhttp::is_safe_relative_path(rel));
+    for (const std::string& rel : {std::string(R"(\\attacker\share\x)"), std::string("//attacker/share/x"), std::string("/etc/passwd"),
+                                   std::string("C:/Windows/win.ini"), std::string("C:x"), std::string(R"(sub\..\..\secret.txt)"),
+                                   std::string(".."), std::string("sub/../a.css"), std::string("a.css/.."), std::string("a\0b", 3),
+                                   std::string()})
+        CHECK(!cardhttp::is_safe_relative_path(rel));
+    for (const char* evil : {"/css/%5C%5Cattacker%5Cshare%5Cx", "/css/%2F%2Fattacker%2Fshare%2Fx", "/js/C%3A%5CWindows%5Cwin.ini",
+                             "/css/%5C..%5C..%5Csecret.txt", "/css/a.css%00"}) {
+        auto e = cli.Get(evil);
+        CHECK(e && e->status == 404);
     }
 
     // ---- access log: method, path, query, status, caller, duration
