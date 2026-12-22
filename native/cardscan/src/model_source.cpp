@@ -13,6 +13,7 @@ class CardvecIndex : public VectorIndex {
 public:
     explicit CardvecIndex(cardvec::FlatIndexIP index) : index_(std::move(index)) {}
     std::int64_t ntotal() const override { return index_.ntotal(); }
+    std::int64_t dim() const override { return index_.dim(); }
     void search(const float* query, std::int64_t k, float* scores, std::int64_t* labels) const override {
         index_.search(query, 1, k, scores, labels);
     }

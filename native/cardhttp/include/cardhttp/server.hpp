@@ -74,6 +74,10 @@ public:
     // address. Set it before serving.
     void set_guard(const Guard& guard);
 
+    // The largest request body accepted (413 beyond it); 96 MiB unless changed. Set it before serving. Bodies must
+    // say their size up front: chunked ones, and POST/PUT/PATCH without Content-Length, are answered 411.
+    void set_max_body(size_t bytes);
+
     // Called after every response (any thread).
     void on_access(std::function<void(const AccessLogEntry&)> callback);
 

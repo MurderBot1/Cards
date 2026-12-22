@@ -43,6 +43,10 @@ Result download_missing(cardfetch::Transport& transport, const fs::path& data_di
                 fs::remove(part, ec);
                 throw cardfetch::Error("HTTP " + std::to_string(status));
             }
+            if (options.verify) {
+                const std::string refused = options.verify(transport, name, part);
+                if (!refused.empty()) throw cardfetch::Error(refused);
+            }
             fs::rename(part, dest);
         } catch (const std::exception& e) {
             transport.on_download_size = nullptr;
@@ -162,6 +166,10 @@ Refresh refresh_catalog(cardfetch::Transport& transport, const fs::path& data_di
             transport.on_download_size = nullptr;
             long status = transport.get_to_file(options.base_url + name, options.timeout_seconds, part);
             if (!cardfetch::is_success(status)) throw cardfetch::Error("could not download " + name + " (HTTP " + std::to_string(status) + ")");
+            if (options.verify) {
+                const std::string refused = options.verify(transport, name, part);
+                if (!refused.empty()) throw cardfetch::Error(name + ": " + refused);
+            }
         }
         if (options.before_replace) options.before_replace();
 

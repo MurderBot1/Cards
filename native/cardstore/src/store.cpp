@@ -755,6 +755,13 @@ Result Store::sync_apply(const json& body) {
         }
         if (!doc.contains("cards") || !doc["cards"].is_array() || !doc.contains("name") || !doc["name"].is_string())
             continue;
+        // Two devices' edits merged can legitimately pass the limit a person is held to while editing, so what is
+        // refused here is a list beyond twice that (for a collection, the most the sync service holds).
+        const json kind = doc.contains("kind") ? doc["kind"] : json("collection");
+        if (doc["cards"].size() > 2u * static_cast<size_t>(limits_for(kind).max_cards)) {
+            skipped.push_back(id);
+            continue;
+        }
 
         json merged = {{"id", id}, {"name", doc["name"]}, {"cards", clean_cards(doc["cards"])}, {"updated", stamp_of(doc)}};
         if (doc.contains("tomb") && doc["tomb"].is_object()) merged["tomb"] = doc["tomb"];

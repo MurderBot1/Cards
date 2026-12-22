@@ -10,6 +10,7 @@ import java.net.URL
  */
 object Downloader {
     private const val BUFFER_BYTES = 256 * 1024
+    private const val MAX_FILE_BYTES = 4L shl 30 // as cardfetch::kMaxFileBytes: nothing real is near it
 
     /**
      * GETs [url] (following redirects; GitHub release assets redirect to a CDN) into [dest], which is created or
@@ -43,9 +44,12 @@ object Downloader {
             conn.inputStream.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(BUFFER_BYTES)
+                    var received = 0L
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        received += n
+                        if (received > MAX_FILE_BYTES) throw java.io.IOException("the download is too large")
                         output.write(buffer, 0, n)
                     }
                 }

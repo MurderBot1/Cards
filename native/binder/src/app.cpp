@@ -12,6 +12,7 @@
 #include "cardscan/pipeline_engine.hpp"
 #include "cardstore/store.hpp"
 #include "carddownload/download.hpp"
+#include "asset_check.hpp"
 #include "updater.hpp"
 #ifdef BINDER_HAVE_CURL_TRANSPORT
 #include "cardfetch/curl_transport.hpp"
@@ -103,7 +104,7 @@ App::App(AppOptions options) {
         auto options = impl_->options;
         impl_->models = std::make_unique<ModelDownloads>(
             impl_->options.paths.data_dir, make_transport, [engine] { engine->reload_detection_model(); },
-            [options](const std::string& m) { Impl::say(options, m); });
+            [options](const std::string& m) { Impl::say(options, m); }, carddownload::kDefaultBaseUrl, asset_verifier());
         impl_->ctx.models = impl_->models.get();
     }
 
@@ -165,6 +166,7 @@ void App::warm_up_in_background() {
         auto setup = impl_->setup;
         const auto data_dir = options.paths.data_dir;
         carddownload::Options download;
+        download.verify = asset_verifier(download.base_url);
         const bool needed = !carddownload::missing_files(data_dir, download).empty();
         // Marked before the thread starts, so the very first /api/setup poll already sees it.
         if (needed) setup->set_task("Downloading assets");

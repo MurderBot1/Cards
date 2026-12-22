@@ -147,6 +147,32 @@ int main() {
         std::remove(src);
         std::remove(dst);
     }
+    // Headers that don't match the file are refused: a row count that wraps to a small size, a dimension no model
+    // has, one row short, and trailing bytes.
+    {
+        const char* bad = "cardvec_bad.cvi";
+        auto refused = [&](std::int64_t d, std::int64_t rows, std::size_t data_bytes) {
+            std::FILE* f = std::fopen(bad, "wb");
+            std::fwrite("CVI1", 1, 4, f);
+            std::fwrite(&d, sizeof(d), 1, f);
+            std::fwrite(&rows, sizeof(rows), 1, f);
+            const std::vector<char> data(data_bytes, 0);
+            if (!data.empty()) std::fwrite(data.data(), 1, data.size(), f);
+            std::fclose(f);
+            int threw = 0;
+            try { cardvec::FlatIndexIP::load(bad); } catch (const std::runtime_error&) { ++threw; }
+            try { cardvec::FlatIndexIP::check_file(bad); } catch (const std::runtime_error&) { ++threw; }
+            try { cardvec::FlatIndexIP::write_normalized_copy(bad, "cardvec_bad_norm.cvi"); } catch (const std::runtime_error&) { ++threw; }
+            return threw == 3;
+        };
+        check(refused(384, std::int64_t(1) << 57, 0), "384 x 2^57 (wraps to nothing) is refused");
+        check(refused(std::int64_t(1) << 40, 0, 0), "an absurd dimension is refused");
+        check(refused(4, 2, 16), "a file a row short is refused");
+        check(refused(4, 1, 20), "a file with bytes left over is refused");
+        check(!refused(4, 1, 16), "a matching file loads");
+        std::remove(bad);
+        std::remove("cardvec_bad_norm.cvi");
+    }
     std::remove(path);
 
     // Empty index: search must not crash, and must pad with -1/-inf.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Creates the key the Android builds are signed with and (optionally) stores it as the four GitHub secrets the build
-# workflow reads. Run it on YOUR computer, not in a shared or logged environment: the key can never be replaced without
+# Creates the key the Android builds are signed with and (optionally) stores it as the four secrets the build
+# workflow reads (in the repository's `android-signing` environment). Run it on YOUR computer, not in a shared or logged environment: the key can never be replaced without
 # breaking updates for everyone who installed the app, so it must stay with you.
 #
 #   scripts/setup-android-signing.sh                          # make the key; prints what to add as secrets
@@ -73,15 +73,15 @@ keytool -list -keystore "$KEYSTORE" -storepass "$PASSWORD" 2>/dev/null | grep -i
 echo
 
 if [ "$SET_SECRETS" = 1 ]; then
-  repo_args=()
-  [ -n "$REPO" ] && repo_args=(--repo "$REPO")
+  repo_args=(--env android-signing)  # the environment the signing job runs in (create it first; BUILDING.md)
+  [ -n "$REPO" ] && repo_args+=(--repo "$REPO")
   printf '%s' "$KEYSTORE_B64" | gh secret set ANDROID_KEYSTORE_B64 "${repo_args[@]}"
   printf '%s' "$PASSWORD"     | gh secret set ANDROID_KEYSTORE_PASSWORD "${repo_args[@]}"
   printf '%s' "$ALIAS"        | gh secret set ANDROID_KEY_ALIAS "${repo_args[@]}"
   printf '%s' "$PASSWORD"     | gh secret set ANDROID_KEY_PASSWORD "${repo_args[@]}"
   echo "Added the four secrets. The next Android build is signed with this key."
 else
-  echo "Now add these four secrets in GitHub (repo -> Settings -> Secrets and variables -> Actions -> New repository secret),"
+  echo "Now add these four secrets in GitHub (repo -> Settings -> Environments -> android-signing -> Add environment secret),"
   echo "or re-run with --set-secrets to have the GitHub CLI do it:"
   echo "  ANDROID_KEY_ALIAS          = $ALIAS"
   echo "  ANDROID_KEYSTORE_PASSWORD  = $PASSWORD"

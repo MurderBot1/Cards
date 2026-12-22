@@ -602,7 +602,8 @@ std::optional<cardcatalog::Card> art_lookup(cardcatalog::Reader& reader, VectorI
     if (!index || index->ntotal() == 0) return std::nullopt;
     for (const auto& game : candidate_games) {
         auto vec = embed(game);
-        if (!vec) continue;
+        // An index built for another model would be searched past the end of the query vector.
+        if (!vec || static_cast<std::int64_t>(vec->size()) != index->dim()) continue;
         std::vector<float> scores(kVectorTopK);
         std::vector<std::int64_t> labels(kVectorTopK);
         {
@@ -667,7 +668,7 @@ std::optional<cardcatalog::Card> best_printing_by_art(cardcatalog::Reader& reade
         Stage wait("printings_embed");  // normally ~0: the art embedding was started alongside the OCR
         query = embed(game);
     }
-    if (!query) return std::nullopt;
+    if (!query || static_cast<std::int64_t>(query->size()) != index->dim()) return std::nullopt;
 
     const cardcatalog::Printing* best = nullptr;
     double best_score = -1.0;

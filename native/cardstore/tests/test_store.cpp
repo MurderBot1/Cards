@@ -73,6 +73,21 @@ int main() {
     for (auto& id : kind_ids) store.delete_collection(id);
     CHECK_EQ(store.list_collections().body.size(), static_cast<size_t>(1));
 
+    // ---- sync doesn't write a list far past what its kind may hold
+    {
+        json cards = json::array();
+        for (int i = 0; i < 301; ++i)
+            cards.push_back({{"id", "c" + std::to_string(i)}, {"name", "Card " + std::to_string(i)}, {"game", "mtg"}, {"quantity", 1}});
+        json doc = {{"id", "huge"}, {"name", "Huge"}, {"kind", "deck"}, {"updated", 2}, {"cards", cards}};
+        auto refused = store.sync_apply({{"collections", json::array({doc})}, {"expect", json::object()}});
+        CHECK_EQ(refused.body["skipped"], json::array({"huge"}));
+        CHECK_EQ(store.get_collection("huge").status, 404);
+        doc["cards"].erase(doc["cards"].size() - 1);  // 300: within what merging two devices could give
+        auto taken = store.sync_apply({{"collections", json::array({doc})}, {"expect", json::object()}});
+        CHECK_EQ(taken.body["applied"], json::array({"huge"}));
+        store.delete_collection("huge");
+    }
+
     // ---- a deck's game and format
     {
         auto deck = store.create_collection({{"name", "Burn"}, {"kind", "deck"}, {"game", "mtg"}, {"format", "modern"}});

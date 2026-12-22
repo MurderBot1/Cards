@@ -27,6 +27,10 @@ class Error : public std::runtime_error {
 
 inline bool is_game(const std::string& g) { return g == "mtg" || g == "pokemon" || g == "yugioh"; }
 
+// Throws Error unless `db_path` is a sound SQLite file holding just the catalog: the `cards` table with its columns,
+// and indexes (no triggers, views, virtual or other tables). For a file that arrived from somewhere else.
+void check_catalog(const std::filesystem::path& db_path);
+
 // A full catalog row.
 struct Card {
     std::string uid, game, name, name_lower, set_code, set_name, collector_number, rarity, passcode, image_url,

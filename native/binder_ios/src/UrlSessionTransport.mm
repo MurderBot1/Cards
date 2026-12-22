@@ -10,6 +10,7 @@
 @property(nonatomic) long status;
 @property(nonatomic) BOOL rejected;     // a non-2xx status: we cancel and just report the status
 @property(nonatomic) BOOL writeFailed;
+@property(nonatomic) unsigned long long received;
 @property(nonatomic, strong) NSError* error;
 @property(nonatomic, strong) dispatch_semaphore_t done;
 @end
@@ -38,6 +39,12 @@ didReceiveResponse:(NSURLResponse*)response
 }
 
 - (void)URLSession:(NSURLSession*)session dataTask:(NSURLSessionDataTask*)task didReceiveData:(NSData*)data {
+    self.received += data.length;
+    if (self.received > cardfetch::kMaxFileBytes) {  // nothing real is near it
+        self.writeFailed = YES;
+        [task cancel];
+        return;
+    }
     @try {
         [self.file writeData:data];
     } @catch (NSException* e) {  // disk full and the like

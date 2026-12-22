@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace cardscan {
 
@@ -26,6 +27,40 @@ Image from_mat(const cv::Mat& m) {
 
 constexpr int kBlurResizeWidth = 600;
 
+// The size a JPEG or PNG declares, without decoding anything; false for any other format or a header we can't follow.
+bool image_size(const std::string& bytes, std::uint64_t& width, std::uint64_t& height) {
+    const auto* b = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    const size_t n = bytes.size();
+    auto be16 = [&](size_t i) { return static_cast<std::uint32_t>(b[i]) << 8 | b[i + 1]; };
+    auto be32 = [&](size_t i) { return be16(i) << 16 | be16(i + 2); };
+    if (n >= 24 && std::memcmp(b, "\x89PNG\r\n\x1a\n", 8) == 0) {
+        if (be32(8) != 13 || std::memcmp(b + 12, "IHDR", 4) != 0) return false;  // IHDR must come first
+        width = be32(16);
+        height = be32(20);
+        return true;
+    }
+    if (n < 4 || b[0] != 0xFF || b[1] != 0xD8 || b[2] != 0xFF) return false;
+    // Walk the JPEG's marker segments to the first start-of-frame. Strict: anything between segments is refused, so the
+    // decoder can't find a different frame header from the one checked here.
+    for (size_t i = 2; i + 1 < n;) {
+        if (b[i] != 0xFF) return false;
+        const std::uint8_t marker = b[i + 1];
+        if (marker == 0xFF) { ++i; continue; }                                             // fill byte
+        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { i += 2; continue; }  // no length
+        if (marker == 0x00 || marker == 0xD8 || marker == 0xD9 || marker == 0xDA || i + 4 > n) return false;
+        const size_t length = be16(i + 2);
+        if (length < 2) return false;
+        if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+            if (length < 7 || i + 9 > n) return false;
+            height = be16(i + 5);
+            width = be16(i + 7);
+            return true;
+        }
+        i += 2 + length;
+    }
+    return false;
+}
+
 Quad order_corners(const std::array<cv::Point2f, 4>& pts) {
     // tl has the smallest x+y, br the largest; tr has the smallest y-x, bl the largest.
     // (first index wins ties, like numpy's argmin/argmax)
@@ -44,7 +79,12 @@ Quad order_corners(const std::array<cv::Point2f, 4>& pts) {
 }  // namespace
 
 std::optional<Image> decode_image(const std::string& bytes) {
-    if (bytes.empty()) return std::nullopt;
+    // A few MB of JPEG or PNG can declare gigabytes of pixels, so the size is read and checked before decoding. Only
+    // those two formats (what cameras, the page and the card sites produce) reach a decoder at all.
+    std::uint64_t width = 0, height = 0;
+    if (bytes.size() > kMaxImageBytes || !image_size(bytes, width, height) || width == 0 || height == 0 ||
+        width > kMaxImageSide || height > kMaxImageSide || width * height > kMaxImagePixels)
+        return std::nullopt;
     cv::Mat raw(1, static_cast<int>(bytes.size()), CV_8UC1, const_cast<char*>(bytes.data()));
     cv::Mat img;
     try {

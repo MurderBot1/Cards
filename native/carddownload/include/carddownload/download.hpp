@@ -15,6 +15,10 @@ namespace carddownload {
 // The "Assets" release always serves the latest upload of each file under this URL.
 inline constexpr const char* kDefaultBaseUrl = "https://github.com/MurderBot1/Cards/releases/download/Assets/";
 
+// Judges a downloaded `file` before it is installed as `name`: "" to accept, else why not. It may use `transport`.
+using Verify = std::function<std::string(cardfetch::Transport& transport, const std::string& name,
+                                         const std::filesystem::path& file)>;
+
 struct Options {
     std::string base_url = kDefaultBaseUrl;  // must end in '/'
     // The catalog first (a user can search with it alone), then the scanner models: the art embedder and the three OCR files.
@@ -27,6 +31,9 @@ struct Options {
     // Called once the new catalog files are fully downloaded, just before they replace the old ones, so the caller
     // can let go of the old files (Windows cannot replace a file that is open).
     std::function<void()> before_replace;
+    // Applied to every downloaded file; a refused one is deleted and counts as a failed download, so in
+    // refresh_catalog() the old pair stays.
+    Verify verify;
     // Called just before each file starts: its name, which download this is (1-based) and how many there are.
     std::function<void(const std::string& name, size_t number, size_t total)> on_file;
     // Called with the current file's size in bytes once the server has said what it is (transports that can't tell

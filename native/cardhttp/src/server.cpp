@@ -24,6 +24,9 @@ namespace {
 
 thread_local std::chrono::steady_clock::time_point t_request_start;
 
+// The biggest legitimate body is an export being saved (64 MiB of CSV inside JSON).
+constexpr size_t kDefaultMaxBody = 96u * 1024u * 1024u;
+
 std::string regex_escape(const std::string& s) {
     static const std::regex special(R"([.^$|()\[\]{}*+?\\])");
     return std::regex_replace(s, special, R"(\$&)");
@@ -140,8 +143,17 @@ Server::Server() : impl_(new Impl) {
 #endif
     });
 
-    svr.set_pre_routing_handler([](const httplib::Request&, httplib::Response&) {
+    svr.set_payload_max_length(kDefaultMaxBody);
+    svr.set_pre_routing_handler([](const httplib::Request& req, httplib::Response& res) {
         t_request_start = std::chrono::steady_clock::now();
+        // httplib holds only a Content-Length body to the limit: chunked and until-close ones are read without bound.
+        const bool has_body = req.method == "POST" || req.method == "PUT" || req.method == "PATCH";
+        if (req.has_header("Transfer-Encoding") || (has_body && !req.has_header("Content-Length"))) {
+            res.status = 411;
+            res.set_header("Connection", "close");  // the body was never read
+            res.set_content("{\"error\":\"a Content-Length is required\"}", "application/json");
+            return httplib::Server::HandlerResponse::Handled;
+        }
         return httplib::Server::HandlerResponse::Unhandled;
     });
 
@@ -251,6 +263,8 @@ void Server::set_default_headers(const std::map<std::string, std::string>& heade
 }
 
 void Server::set_guard(const Guard& guard) { impl_->guard = guard; }
+
+void Server::set_max_body(size_t bytes) { impl_->svr.set_payload_max_length(bytes); }
 
 void Server::on_access(std::function<void(const AccessLogEntry&)> callback) { impl_->access_cb = std::move(callback); }
 

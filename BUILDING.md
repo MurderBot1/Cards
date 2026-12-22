@@ -485,7 +485,8 @@ newest `vX.Y.Z` release with a banner. **Update** downloads this platform's inst
 | iOS | can't install anything itself: opens the IPA download in Safari, to be sideloaded again |
 
 The backend (`native/binder/src/updater.cpp`, `/api/update/*`; Android: `ApkUpdater.kt`) only downloads this project's
-installer files from a `…/releases/download/vX.Y.Z/` URL and refuses to run one whose SHA-256 differs from the digest GitHub
+installer files from a `…/releases/download/vX.Y.Z/` URL, only of a release newer than the running one (so it can't be used to
+put an old version back), and refuses to run one whose SHA-256 differs from the digest GitHub
 publishes for that asset (so a damaged download is never started). That digest comes from the same release as the file, so it
 doesn't protect against someone who can replace release assets; "Signed updates" below does. Every launch of a released build starts with a
 full-screen "Checking for updates" (it gives up after 6 seconds, so being offline doesn't hold the app up), and when there is
@@ -530,7 +531,57 @@ Things to keep in mind:
 - The release job also records a build provenance attestation (`gh attestation verify <file> --repo MurderBot1/Cards`).
   GitHub's "immutable releases" setting is worth considering, but **don't enable it yet**: the rolling `latest` release is
   deleted and recreated under the same tag on every push to `main`, and an immutable release's tag can't be reused.
-- The card catalog and scanner models on the `Assets` release are not covered by this signature.
+- The card catalog and scanner models on the `Assets` release have a signed list of their own
+  (`assets-manifest.txt`, same key). Apps with the public key install a download only if the list names it. The
+  workflows keep it up to date (`scripts/assets-release.sh`), but **you must sign what is there once, after step 3 and
+  before merging the public key in step 4** (until then the daily catalog update and new builds refuse the files, and the
+  release job fails). In an empty folder,
+  with `gh` logged in and the key file at hand:
+
+  ```sh
+  gh release download Assets --repo MurderBot1/Cards          # only files you trust: you are signing them
+  rm -f assets-manifest.txt*
+  UPDATE_SIGNING_KEY="$(cat /path/to/update-signing.key)" /path/to/Cards/scripts/sign-assets-manifest.sh sign . \
+    cards.sqlite3 card-vectors.cvi *.onnx ocr_dict.txt
+  gh release upload Assets assets-manifest.txt assets-manifest.txt.sig --repo MurderBot1/Cards --clobber
+  ```
+
+  Sign it the same way after uploading a file by hand (the corner model): keep the existing two list files in the
+  folder then, and name only the new file.
+
+### Locking down the repository
+
+Everyone's app updates itself from this repository, so one stolen token (a person's or an agent's) shouldn't be able to
+publish. These are settings, which only an owner can change (github.com/MurderBot1/Cards → Settings):
+
+1. **Rules → Rulesets → New branch ruleset** "main": enforcement *Active*, target *Include default branch*; turn on
+   *Restrict deletions*, *Block force pushes*, *Require a pull request before merging* (1 approval if a second person or
+   account can give it) and *Require status checks to pass* (`Test`, `Windows`, `macOS`, `Linux`, `Android`, `iOS`).
+   Leave the bypass list empty.
+2. **Rules → Rulesets → New tag ruleset** "release tags": enforcement *Active*, target the pattern `v*`; turn on
+   *Restrict updates*, *Restrict deletions* and *Block force pushes*, so a published release's tag can't be moved.
+   (*Restrict creations* would also stop the release workflow creating the tag for a dispatched release unless its
+   token is on the bypass list; publishing from a new tag is held by the `release` environment's approval instead.)
+3. **Environments** (create any that don't exist yet; for each, *Deployment branches and tags → Selected*):
+
+   | Environment | Allowed | Required reviewers | Secrets |
+   |---|---|---|---|
+   | `update-signing` | branch `main`, tag `v*` | no (the daily catalog update uses it) | `UPDATE_SIGNING_KEY` |
+   | `android-signing` | branch `main`, tag `v*` | no | the four `ANDROID_*` |
+   | `release` | branch `main`, tag `v*` | **yes: you** | none |
+   | `latest-build` | branch `main` | no | none |
+   | `publish-assets` | branch `main` | **yes: you** | none |
+
+4. **Secrets and variables → Actions → Repository secrets**: after adding the four `ANDROID_*` values to
+   `android-signing`, delete the repository-level ones. Until then any branch's workflow can still read them. (Use your
+   saved `binder.keystore`; the values can't be read back from GitHub.)
+5. **Actions → General → Workflow permissions**: *Read repository contents*, and leave "Allow GitHub Actions to create
+   and approve pull requests" off.
+6. Give agents and scripts fine-grained tokens without the *Workflows*, *Administration* or *Environments* permissions,
+   and not from an account on a bypass list.
+
+What this does not cover: a workflow file on any pushed branch can ask for `contents: write` and edit releases directly.
+That is what the two signing keys are for; they are only readable from `main` and `v*` tags.
 
 **Android updates need a fixed signing key.** Android installs a new APK over an old one only if both were signed with the
 same key, and a CI runner invents a new debug key every time, so without one the banner's download fails with "App not
@@ -551,7 +602,10 @@ keytool -genkeypair -v -keystore binder.keystore -alias binder -keyalg RSA -keys
 base64 -w0 binder.keystore            # macOS: base64 -i binder.keystore
 ```
 
-and add these repository secrets (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_B64` (that base64
+and add these secrets to the `android-signing` environment (Settings → Environments; limit its deployment branches and
+tags to `main` and `v*`, so no other branch's workflow can read the key): `ANDROID_KEYSTORE_B64` (that base64
 text), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`binder`) and `ANDROID_KEY_PASSWORD`. Keep `binder.keystore` somewhere
-safe: if it is lost, the next release can't be installed over the old ones. The first build signed with it also needs one
+safe: if it is lost, the next release can't be installed over the old ones. Only published APKs (main, `v*` tags,
+versioned runs) are signed with it, by the `sign-android` job, which fails without it; branch builds have a throwaway
+key and don't install over a released copy. The first build signed with it also needs one
 uninstall of the throwaway-signed version.

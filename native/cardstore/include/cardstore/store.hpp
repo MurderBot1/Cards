@@ -65,7 +65,8 @@ public:
     Result sync_state();
     // sync_apply: body { collections: [doc | {id, deleted: ms}], expect: {id: updated-or-null} } where each doc is the
     // merged result of a sync and `expect` is the `updated` this device had when it sent the request. A collection
-    // changed locally since then is left alone ("skipped"; the next sync merges it), the rest are replaced.
+    // changed locally since then is left alone ("skipped"; the next sync merges it), as is one with more than twice the
+    // cards its kind may hold; the rest are replaced.
     // Result body: { applied: [ids], skipped: [ids] }.
     Result sync_apply(const nlohmann::json& body);
 
