@@ -124,14 +124,16 @@ export function autoUpdateEnabled() {
 // Opens a download outside the page: through the Android bridge, or the local backend on a computer.
 export async function openExternal(url) {
   try {
+    // a refusal is final: window.open would load the refused page inside the app's web view, next to the native bridge
     if (window.BinderAndroid && typeof window.BinderAndroid.openExternal === 'function') {
-      if (window.BinderAndroid.openExternal(url)) return true;
+      return !!window.BinderAndroid.openExternal(url);
     } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.binderOpen) {
       window.webkit.messageHandlers.binderOpen.postMessage(url);  // the iOS app hands it to Safari
       return true;
     } else {
       const res = await fetch('/api/open-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       if (res.ok) return true;
+      if (res.status === 400) return false;   // the backend does not allow this address
     }
   } catch (e) { /* fall through to the plain way */ }
   return !!window.open(url, '_blank', 'noopener');

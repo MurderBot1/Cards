@@ -15,6 +15,15 @@ static NSArray<NSString*>* ShopPrefixes(void) {
               @"https://shippo-delivery-east.s3.amazonaws.com/", @"https://shippo-delivery-west.s3.amazonaws.com/",
               @"https://tools.usps.com/", @"https://www.ups.com/", @"https://www.fedex.com/", @"https://www.dhl.com/" ];
 }
+// "." and ".." segments (also as %2e) are resolved by the browser, which would escape the release pages.
+static BOOL HasDotSegments(NSString* url) {
+    NSString* path = [[url componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"?#"]] firstObject].lowercaseString;
+    if ([path containsString:@"%2f"] || [path containsString:@"%5c"]) return YES;
+    for (NSString* segment in [[path stringByReplacingOccurrencesOfString:@"%2e" withString:@"."] componentsSeparatedByString:@"/"]) {
+        if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return YES;
+    }
+    return NO;
+}
 static NSString* const kOpenHandlerName = @"binderOpen";
 static NSString* const kSaveHandlerName = @"binderSave";   // { name, text }: an exported file, offered through the share sheet
 
@@ -164,6 +173,20 @@ static NSString* const kSaveHandlerName = @"binderSave";   // { name, text }: an
 
 #pragma mark - WKNavigationDelegate
 
+// Only the app's own pages (its loopback server) load here, use the camera or send script messages.
+- (BOOL)isAppScheme:(NSString*)scheme host:(NSString*)host port:(NSInteger)port {
+    return self.serverURL && [scheme isEqualToString:self.serverURL.scheme] && [host isEqualToString:self.serverURL.host] &&
+           port == self.serverURL.port.integerValue;
+}
+
+- (void)webView:(WKWebView*)webView
+    decidePolicyForNavigationAction:(WKNavigationAction*)action
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL* url = action.request.URL;
+    BOOL ours = [self isAppScheme:url.scheme host:url.host port:url.port.integerValue];
+    decisionHandler(ours ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
 - (void)webView:(WKWebView*)webView didFinishNavigation:(WKNavigation*)navigation {
     self.loadingOverlay.hidden = YES;
 }
@@ -185,7 +208,8 @@ static NSString* const kSaveHandlerName = @"binderSave";   // { name, text }: an
                           initiatedByFrame:(WKFrameInfo*)frame
                                       type:(WKMediaCaptureType)type
                            decisionHandler:(void (^)(WKPermissionDecision))decisionHandler API_AVAILABLE(ios(15.0)) {
-    decisionHandler(WKPermissionDecisionGrant);
+    BOOL ours = [self isAppScheme:origin.protocol host:origin.host port:origin.port];
+    decisionHandler(ours ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
 }
 
 #pragma mark - WKScriptMessageHandler
@@ -209,13 +233,15 @@ static NSString* const kSaveHandlerName = @"binderSave";   // { name, text }: an
 }
 
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message {
+    WKSecurityOrigin* from = message.frameInfo.securityOrigin;
+    if (![self isAppScheme:from.protocol host:from.host port:from.port]) return;
     if ([message.name isEqualToString:kSaveHandlerName]) {
         if ([message.body isKindOfClass:[NSDictionary class]]) [self saveExport:(NSDictionary*)message.body];
         return;
     }
     if (![message.name isEqualToString:kOpenHandlerName] || ![message.body isKindOfClass:[NSString class]]) return;
     NSString* urlString = (NSString*)message.body;
-    BOOL allowed = [urlString hasPrefix:kReleasesPrefix];
+    BOOL allowed = [urlString hasPrefix:kReleasesPrefix] && !HasDotSegments(urlString);
     for (NSString* prefix in ShopPrefixes()) if ([urlString hasPrefix:prefix]) allowed = YES;
     if (!allowed || urlString.length > 400) return;
     NSURL* url = [NSURL URLWithString:urlString];

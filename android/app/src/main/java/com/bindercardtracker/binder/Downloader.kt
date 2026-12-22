@@ -23,6 +23,8 @@ object Downloader {
 
     @JvmStatic
     fun download(url: String, dest: String, timeoutSeconds: Int): Int {
+        // https only (HttpURLConnection doesn't follow a redirect that leaves https)
+        require(url.startsWith("https://")) { "refusing to download over an unencrypted connection" }
         val file = File(dest)
         file.parentFile?.mkdirs()
         val conn = URL(url).openConnection() as HttpURLConnection

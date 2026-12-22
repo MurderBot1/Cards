@@ -212,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                     val hasCamera = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) ==
                         PackageManager.PERMISSION_GRANTED
                     val videoResources = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
-                    if (hasCamera && videoResources.isNotEmpty()) {
+                    if (hasCamera && videoResources.isNotEmpty() && isAppOrigin(request.origin)) {
                         request.grant(videoResources.toTypedArray())
                     } else {
                         request.deny()
@@ -222,6 +222,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            // Only the app's own pages load here: any other page would get the BinderAndroid bridge. Outside pages open
+            // through openExternal (the system browser).
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                !isAppOrigin(request.url)
+
             override fun onPageFinished(view: WebView, url: String) {
                 loadingOverlay.visibility = View.GONE
             }
@@ -238,6 +243,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Whether an address is served by this app's own loopback server. */
+    private fun isAppOrigin(uri: Uri): Boolean {
+        val app = Uri.parse(serverUrl)
+        return uri.scheme == app.scheme && uri.host == app.host && uri.port == app.port
+    }
+
+    /** "." and ".." segments (also as %2e) are resolved by the browser, which would escape the release pages. */
+    private fun hasDotSegments(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if ("%2f" in path || "%5c" in path) return true
+        return path.replace("%2e", ".").split('/').any { it == "." || it == ".." }
     }
 
     private fun loadWhenReady() {
@@ -301,7 +319,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openExternal(url: String): Boolean {
             // this project's releases (the update banner) and the shop's pages (see SHOP_PREFIXES)
-            if (!(url.startsWith(RELEASES_PREFIX) || SHOP_PREFIXES.any { url.startsWith(it) }) || url.length > 400) return false
+            val release = url.startsWith(RELEASES_PREFIX) && !hasDotSegments(url)
+            if (!(release || SHOP_PREFIXES.any { url.startsWith(it) }) || url.length > 400) return false
             return try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 true
