@@ -74,6 +74,8 @@ test('back from paying before the money shows: a spinner, a Confirming chip and 
     path: '/?web=1&checkout=success&order=ord_abc123',
     routes: {
       '**/api/shop/orders/sync': { order: { id: 'ord_abc123', status: 'pending', totalCents: 100, groups: [] } },
+      '**/api/shop/orders': { orders: [] },
+      '**/api/shop/sales': { sales: [] },
     },
   });
   await page.waitForSelector('.confirm-spinner');
