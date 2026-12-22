@@ -202,7 +202,17 @@ int main() {
         for (int i = 0; i < 200 && !server.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         const std::string base = "http://127.0.0.1:" + std::to_string(port);
 
-        cardfetch::CurlTransport curl;
+        // https only, unless a test asks for the local plain-http server
+        {
+            bool refused = false;
+            try {
+                cardfetch::CurlTransport().get(base + "/json", 5);
+            } catch (const cardfetch::Error&) {
+                refused = true;
+            }
+            CHECK(refused);
+        }
+        cardfetch::CurlTransport curl(cardfetch::kUserAgent, /*allow_http=*/true);
 
         // the headers the APIs require, and a normal body
         auto r = curl.get(base + "/json", 5);

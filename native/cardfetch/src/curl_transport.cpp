@@ -56,10 +56,19 @@ int report_size(void* user, curl_off_t dltotal, curl_off_t, curl_off_t, curl_off
 }
 
 // Shared by both entry points: the URL, redirects, the stall/connect timeouts and the default headers.
-void configure(Easy& e, const std::string& url, int timeout_seconds, const std::string& user_agent) {
+void configure(Easy& e, const std::string& url, int timeout_seconds, const std::string& user_agent, bool allow_http) {
     curl_easy_setopt(e.h, CURLOPT_URL, url.c_str());
     curl_easy_setopt(e.h, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(e.h, CURLOPT_MAXREDIRS, 10L);
+    // https only, for the address given and for every redirect: no downgrade, no file:// or other schemes
+#if LIBCURL_VERSION_NUM >= 0x075500
+    curl_easy_setopt(e.h, CURLOPT_PROTOCOLS_STR, allow_http ? "http,https" : "https");
+    curl_easy_setopt(e.h, CURLOPT_REDIR_PROTOCOLS_STR, allow_http ? "http,https" : "https");
+#else
+    const long protocols = allow_http ? (CURLPROTO_HTTP | CURLPROTO_HTTPS) : CURLPROTO_HTTPS;
+    curl_easy_setopt(e.h, CURLOPT_PROTOCOLS, protocols);
+    curl_easy_setopt(e.h, CURLOPT_REDIR_PROTOCOLS, protocols);
+#endif
     curl_easy_setopt(e.h, CURLOPT_CONNECTTIMEOUT, static_cast<long>(timeout_seconds));
     // not CURLOPT_TIMEOUT: that bounds the *whole* transfer, which would cut off the multi-hundred-MB bulk files.
     // Abort instead when fewer than 1 byte/s arrives for `timeout_seconds`.
@@ -74,11 +83,14 @@ void configure(Easy& e, const std::string& url, int timeout_seconds, const std::
 
 }  // namespace
 
-CurlTransport::CurlTransport(std::string user_agent) : user_agent_(std::move(user_agent)) { global_init(); }
+CurlTransport::CurlTransport(std::string user_agent, bool allow_http)
+    : user_agent_(std::move(user_agent)), allow_http_(allow_http) {
+    global_init();
+}
 
 Response CurlTransport::get(const std::string& url, int timeout_seconds) {
     Easy e;
-    configure(e, url, timeout_seconds, user_agent_);
+    configure(e, url, timeout_seconds, user_agent_, allow_http_);
     Response r;
     curl_easy_setopt(e.h, CURLOPT_WRITEFUNCTION, write_to_string);
     curl_easy_setopt(e.h, CURLOPT_WRITEDATA, &r.body);
@@ -90,7 +102,7 @@ Response CurlTransport::get(const std::string& url, int timeout_seconds) {
 
 long CurlTransport::get_to_file(const std::string& url, int timeout_seconds, const fs::path& dest) {
     Easy e;
-    configure(e, url, timeout_seconds, user_agent_);
+    configure(e, url, timeout_seconds, user_agent_, allow_http_);
     if (dest.has_parent_path()) fs::create_directories(dest.parent_path());
     std::ofstream out(dest, std::ios::binary | std::ios::trunc);
     if (!out) throw Error("could not write " + dest.u8string());

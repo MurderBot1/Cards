@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "cardcatalog/catalog.hpp"
 #include "cardfetch/fetch.hpp"
@@ -24,6 +25,8 @@ struct Sources {
     // "{id}" is replaced by the set id
     std::string pokemon_set = "https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/cards/en/{id}.json";
     std::string ygoprodeck = "https://db.ygoprodeck.com/api/v7/cardinfo.php";
+    // Card pictures are only kept from these hosts, over https (the builder downloads them and the apps load them).
+    std::vector<std::string> image_hosts = {"cards.scryfall.io", "images.pokemontcg.io", "images.scrydex.com", "images.ygoprodeck.com"};
 };
 
 struct Stats {

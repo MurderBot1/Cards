@@ -2,6 +2,8 @@
 
 #include <zlib.h>
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 
@@ -37,12 +39,20 @@ void write_atomically(const fs::path& dest, const std::string& data) {
     throw Error("HTTP " + std::to_string(status) + " for " + url);
 }
 
+// A cache key becomes a file name, and some are built from ids a remote catalog sent.
+void check_key(const std::string& key) {
+    const bool plain = !key.empty() && key[0] != '.' && key.find("..") == std::string::npos &&
+                       std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c) || c == '.' || c == '_' || c == '-'; });
+    if (!plain) throw Error("unsafe cache key: " + key);
+}
+
 }  // namespace
 
 Fetcher::Fetcher(Transport& transport, fs::path cache_dir, bool refresh_cache)
     : transport_(transport), cache_dir_(std::move(cache_dir)), refresh_(refresh_cache) {}
 
 json Fetcher::get_json(const std::string& url, const std::string& cache_key, int timeout_seconds) {
+    check_key(cache_key);
     fs::path cache_path = cache_dir_ / (cache_key + ".json");
     std::error_code ec;
     if (!refresh_ && fs::exists(cache_path, ec)) {
@@ -112,6 +122,7 @@ std::size_t for_each_gzip_line(const fs::path& file, const std::function<void(co
 
 std::size_t Fetcher::for_each_jsonl_gz(const std::string& url, const std::string& cache_key,
                                        const std::function<void(const json&)>& on_item, int timeout_seconds) {
+    check_key(cache_key);
     fs::path cache_path = cache_dir_ / (cache_key + ".jsonl.gz");
     std::error_code ec;
     if (refresh_ || !fs::exists(cache_path, ec)) {
