@@ -70,9 +70,8 @@ using json = nlohmann::json;
 struct RemoteAsset {
     long long id = 0;
     unsigned long long size = 0;
+    std::string digest;  // "sha256:<hex>", or "" when the release doesn't say
 };
-
-constexpr const char* kVersionFile = "catalog-version.txt";
 
 std::string slurp(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -81,9 +80,9 @@ std::string slurp(const fs::path& p) {
     return o.str();
 }
 
-std::map<std::string, long long> read_versions(const fs::path& data_dir) {
+std::map<std::string, long long> read_versions(const fs::path& data_dir, const Options& options) {
     std::map<std::string, long long> out;
-    std::istringstream in(slurp(data_dir / kVersionFile));
+    std::istringstream in(slurp(data_dir / fs::u8path(options.version_file)));
     std::string name;
     long long id = 0;
     while (in >> name >> id) out[name] = id;
@@ -91,13 +90,14 @@ std::map<std::string, long long> read_versions(const fs::path& data_dir) {
 }
 
 void write_versions(const fs::path& data_dir, const std::map<std::string, RemoteAsset>& remote, const Options& options) {
-    std::ofstream out(data_dir / kVersionFile, std::ios::trunc);
+    std::ofstream out(data_dir / fs::u8path(options.version_file), std::ios::trunc);
     for (const auto& name : options.catalog_files) out << name << ' ' << remote.at(name).id << '\n';
 }
 
 // The release's files by name. Fetched with get_to_file because some transports (Android's) only download to a file.
 std::map<std::string, RemoteAsset> list_remote(cardfetch::Transport& transport, const fs::path& data_dir, const Options& options) {
-    const fs::path tmp = data_dir / "assets-release.json.part";
+    // (named per version file: the catalog and the corner model are checked on separate threads)
+    const fs::path tmp = data_dir / fs::u8path(options.version_file + ".release.part");
     std::error_code ec;
     long status = transport.get_to_file(options.release_url, 30, tmp);
     if (!cardfetch::is_success(status)) {
@@ -112,7 +112,8 @@ std::map<std::string, RemoteAsset> list_remote(cardfetch::Transport& transport, 
         for (const auto& a : doc["assets"])
             if (a.contains("name") && a["name"].is_string() && a.contains("id") && a["id"].is_number_integer())
                 out[a["name"].get<std::string>()] = {a["id"].get<long long>(),
-                                                     a.contains("size") && a["size"].is_number_unsigned() ? a["size"].get<unsigned long long>() : 0ull};
+                                                     a.contains("size") && a["size"].is_number_unsigned() ? a["size"].get<unsigned long long>() : 0ull,
+                                                     a.contains("digest") && a["digest"].is_string() ? a["digest"].get<std::string>() : std::string()};
     return out;
 }
 
@@ -138,7 +139,7 @@ Refresh refresh_catalog(cardfetch::Transport& transport, const fs::path& data_di
         for (const auto& name : options.catalog_files)
             if (!remote.count(name)) return result;  // the release doesn't carry it: leave things as they are
 
-        const auto have = read_versions(data_dir);
+        const auto have = read_versions(data_dir, options);
         bool stale = false;
         for (const auto& name : options.catalog_files) {
             auto it = have.find(name);
@@ -148,6 +149,8 @@ Refresh refresh_catalog(cardfetch::Transport& transport, const fs::path& data_di
                 std::error_code ec;
                 auto size = fs::file_size(data_dir / fs::u8path(name), ec);
                 if (!ec && remote.at(name).size != 0 && size != remote.at(name).size) stale = true;
+                const std::string& digest = remote.at(name).digest;
+                if (options.sha256 && !digest.empty() && digest != "sha256:" + options.sha256(data_dir / fs::u8path(name))) stale = true;
             }
         }
         if (!stale) {
@@ -158,7 +161,7 @@ Refresh refresh_catalog(cardfetch::Transport& transport, const fs::path& data_di
             return result;
         }
 
-        say("a newer card catalog is available; downloading it");
+        say("a newer " + options.what + " is available; downloading it");
         for (const auto& name : options.catalog_files) {
             fs::path part = data_dir / fs::u8path(name);
             part += ".new";
@@ -196,10 +199,10 @@ Refresh refresh_catalog(cardfetch::Transport& transport, const fs::path& data_di
         for (const auto& m : moved) fs::remove(m.second, ec);
         write_versions(data_dir, remote, options);
         result.updated = true;
-        say("card catalog updated");
+        say(options.what + " updated");
     } catch (const std::exception& e) {
         drop_parts();
-        result.error = std::string("could not update the card catalog (") + e.what() + ")";
+        result.error = "could not update the " + options.what + " (" + e.what() + ")";
         say(result.error);
     }
     return result;

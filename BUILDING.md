@@ -125,7 +125,8 @@ download; see `native/cardnet/export/export_yolo.py`.
 There is also an optional **corner model**, `corner_detector.onnx` (a YOLOv8-pose network that gives the card's four corners, trained
 on synthetic renders; `native/cardnet/export/export_corner.py` exports it). It lives on the `Assets` release next to the catalog,
 but the app only downloads it when **Settings > Scanner > Detection > Corner detection** is turned on (`GET /api/detection` reports
-it, `POST /api/detection/corner-model` starts the download). Until the file is there, and whenever it finds no card, the scanner
+it, `POST /api/detection/corner-model` starts the download). While corner detection is on, each launch also checks for a newer
+upload and swaps it in once it passes the signed-list check (so sign the list after uploading a new one, as below). Until the file is there, and whenever it finds no card, the scanner
 uses card detection (the box detector, then contours).
 
 ## Packaging

@@ -152,8 +152,12 @@ bool App::is_running() const { return impl_->server.is_running(); }
 
 void App::warm_up_in_background() {
     // "Corner detection" was turned on but the model never finished downloading (no connection at the time, or the app was
-    // closed first): try again now. Until it is there the scanner uses card detection.
-    if (impl_->options.download_missing_data && impl_->models && impl_->store.detection_mode() == "corner") impl_->models->start_corner_model();
+    // closed first): try again now. Until it is there the scanner uses card detection. A model that is there is checked
+    // for a newer upload.
+    if (impl_->options.download_missing_data && impl_->models && impl_->store.detection_mode() == "corner") {
+        if (impl_->models->corner_model().installed) impl_->models->update_corner_model();
+        else impl_->models->start_corner_model();
+    }
     auto engine = impl_->engine;
     auto make_transport = impl_->options.make_transport;
 #ifdef BINDER_HAVE_CURL_TRANSPORT

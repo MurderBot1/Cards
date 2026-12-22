@@ -40,6 +40,11 @@ public:
     // download (no transport factory). The download runs on a detached thread that owns what it uses, so it may outlive this object.
     bool start_corner_model();
 
+    // Looks, on a detached thread, for a newer corner model than the one in the data directory and swaps it in; `installed`
+    // is called when it did. Until then, and if anything fails, the old one stays in use. Does nothing when there is no
+    // model yet (start_corner_model's job) or no way to download. `release_url` is where the Assets release lists its files.
+    void update_corner_model(std::string release_url = carddownload::Options{}.release_url);
+
 private:
     struct State;
     std::filesystem::path data_dir_;
