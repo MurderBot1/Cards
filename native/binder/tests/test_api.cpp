@@ -121,14 +121,14 @@ int main() {
         }
         CHECK_EQ(other.Post("/api/collections", body, "application/json")->status, 401);
         CHECK_EQ(other.Delete("/api/collections/x")->status, 401);
-        CHECK_EQ(other.Get("/api/collections", {{"Authorization", "Bearer " + std::string(64, '0')}})->status, 401);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Authorization", "Bearer " + std::string(64, '0')}})->status, 401);
         // a web page's cross-origin "simple request", a rebinding name, and a body no preflight guards
-        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}, {"Origin", "https://evil.example"}}, body, "application/json")->status, 403);
-        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}, {"Origin", "null"}}, body, "application/json")->status, 403);
-        CHECK_EQ(other.Get("/api/collections", {{"Authorization", auth}, {"Host", "attacker.example:" + std::to_string(port)}})->status, 403);
-        CHECK_EQ(other.Get("/", {{"Host", "attacker.example"}})->status, 403);
-        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}}, body, "text/plain")->status, 415);
-        CHECK_EQ(other.Post("/api/open-url", {{"Authorization", auth}}, "{}", "text/plain;charset=UTF-8")->status, 415);
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}, {"Origin", "https://evil.example"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}, {"Origin", "null"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Authorization", auth}, {"Host", "attacker.example:" + std::to_string(port)}})->status, 403);
+        CHECK_EQ(other.Get("/", httplib::Headers{{"Host", "attacker.example"}})->status, 403);
+        CHECK_EQ(other.Post("/api/collections", httplib::Headers{{"Authorization", auth}}, body, "text/plain")->status, 415);
+        CHECK_EQ(other.Post("/api/open-url", httplib::Headers{{"Authorization", auth}}, "{}", "text/plain;charset=UTF-8")->status, 415);
         CHECK(store.list_collections().body.empty());
 
         // opening the sign-in link sets the cookie the page then calls the API with
@@ -138,9 +138,9 @@ int main() {
         const std::string set = signed_in ? signed_in->get_header_value("Set-Cookie") : "";
         CHECK(set.find("HttpOnly") != std::string::npos && set.find("SameSite=Strict") != std::string::npos);
         const std::string cookie = "theme=dark; " + set.substr(0, set.find(';'));
-        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}})->status, 200);
-        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}, {"Origin", "http://" + host}})->status, 200);
-        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}, {"Origin", "http://127.0.0.1:1"}})->status, 403);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}, {"Origin", "http://" + host}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", httplib::Headers{{"Cookie", cookie}, {"Origin", "http://127.0.0.1:1"}})->status, 403);
     }
     const char* kJson = "application/json";
 
@@ -469,24 +469,24 @@ int main() {
     CHECK_EQ(parse(cli.Get("/api/card-back"))["image"], json(""));
 
     // ---- detect / scan: multipart upload plumbing
-    httplib::MultipartFormDataItems no_image = {{"game", "mtg", "", ""}};
+    httplib::UploadFormDataItems no_image = {{"game", "mtg", "", ""}};
     CHECK_EQ(cli.Post("/api/detect", no_image)->status, 400);
     CHECK_EQ(cli.Post("/api/scan", no_image)->status, 400);
 
-    httplib::MultipartFormDataItems frame = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}};
+    httplib::UploadFormDataItems frame = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}};
     auto det = cli.Post("/api/detect", frame);
     CHECK_EQ(det->status, 200);
     CHECK_EQ(engine.last_image, std::string("JPEGBYTES"));
     CHECK_EQ(parse(det)["bbox"].size(), static_cast<size_t>(4));
 
-    httplib::MultipartFormDataItems scan = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}, {"game", "pokemon", "", ""}};
+    httplib::UploadFormDataItems scan = {{"image", "JPEGBYTES", "f.jpg", "image/jpeg"}, {"game", "pokemon", "", ""}};
     auto scanned = cli.Post("/api/scan", scan);
     CHECK_EQ(scanned->status, 200);
     CHECK_EQ(parse(scanned)["name"], json("Lightning Bolt"));
     CHECK_EQ(engine.last_scan_game, std::string("pokemon"));
     CHECK_EQ(engine.last_min_blur, 90.0);  // minImageQuality was just set to "high"
 
-    httplib::MultipartFormDataItems bad_game = {{"image", "x", "f.jpg", "image/jpeg"}, {"game", "digimon", "", ""}};
+    httplib::UploadFormDataItems bad_game = {{"image", "x", "f.jpg", "image/jpeg"}, {"game", "digimon", "", ""}};
     cli.Post("/api/scan", bad_game);
     CHECK_EQ(engine.last_scan_game, std::string(""));  // unknown game isn't passed as a hint
 
@@ -494,7 +494,7 @@ int main() {
     cli.Post("/api/scan", scan);
     CHECK_EQ(engine.last_min_blur, 15.0);
 
-    httplib::MultipartFormDataItems blurry = {{"image", "blurry", "f.jpg", "image/jpeg"}};
+    httplib::UploadFormDataItems blurry = {{"image", "blurry", "f.jpg", "image/jpeg"}};
     CHECK_EQ(cli.Post("/api/scan", blurry)->status, 400);  // engine's status flows through unchanged
     CHECK_EQ(binder::min_blur_score_for("medium"), 40.0);
     CHECK_EQ(binder::min_blur_score_for("nonsense"), 40.0);

@@ -86,7 +86,7 @@ int main() {
         }
 
         // scanning with no usable image reports it, instead of anything crashing
-        httplib::MultipartFormDataItems junk = {{"image", "not an image", "x.jpg", "image/jpeg"}};
+        httplib::UploadFormDataItems junk = {{"image", "not an image", "x.jpg", "image/jpeg"}};
         auto scan = cli.Post("/api/scan", junk);
         CHECK(scan && scan->status == 400);
         CHECK(scan && json::parse(scan->body)["error"] == "Could not read that image");
@@ -117,7 +117,7 @@ int main() {
         std::thread serving([&] { again.serve(); });
         for (int i = 0; i < 200 && !again.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
         httplib::Client cli("127.0.0.1", port);
-        auto listed = cli.Get("/api/collections", {{"Authorization", "Bearer a-token-chosen-by-hand"}});
+        auto listed = cli.Get("/api/collections", httplib::Headers{{"Authorization", "Bearer a-token-chosen-by-hand"}});
         CHECK(listed && json::parse(listed->body).size() == 1);
         again.stop();
         serving.join();

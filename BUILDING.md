@@ -238,7 +238,7 @@ at `app/`), so `https://binder.<account>.workers.dev/` is a website version of B
   `data-app-only` in `index.html` is hidden.
 - Prices work as in the apps (`priceSources.js`).
 
-Previewing it locally: `cd cloudflare && npm install && npx wrangler dev --local`, then open `http://127.0.0.1:8787/?web=1`. The
+Previewing it locally (Node 22.19 or newer): `cd cloudflare && npm ci && npx wrangler dev --local`, then open `http://127.0.0.1:8787/?web=1`. The
 Worker deploys from `main` like any other change (nothing about it is in a release: it is not an app).
 
 ## Importing and exporting collections
