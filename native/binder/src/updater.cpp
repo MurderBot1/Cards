@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <fstream>
 #include <system_error>
 #include <thread>
 #include <vector>
@@ -61,6 +62,20 @@ bool split_update_url(const std::string& url, std::string& tag, std::string& nam
     name = rest.substr(slash + 1);
     if (!is_version_tag(tag)) return false;
     return std::any_of(std::begin(kUpdateFileNames), std::end(kUpdateFileNames), [&](const char* n) { return name == n; });
+}
+// A small release file (the manifest or its signature) as a string.
+std::string fetch_small(cardfetch::Transport& transport, const std::string& url, const fs::path& to) {
+    transport.on_download_size = nullptr;
+    long http = transport.get_to_file(url, 60, to);
+    std::string out;
+    std::error_code ec;
+    auto size = fs::file_size(to, ec);
+    if (cardfetch::is_success(http) && !ec && size <= 64 * 1024) {
+        std::ifstream in(to, std::ios::binary);
+        out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    fs::remove(to, ec);
+    return out;
 }
 }  // namespace
 
@@ -125,7 +140,7 @@ bool Updater::start_download(const std::string& url, const std::string& sha256, 
 
     std::string expected = sha256;
     std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char c) { return std::tolower(c); });
-    std::thread([state, url, expected] {
+    std::thread([state, url, expected, tag, name] {
         auto fail = [&](const std::string& message) {
             std::error_code ec;
             fs::remove(state->part_file, ec);
@@ -135,13 +150,27 @@ bool Updater::start_download(const std::string& url, const std::string& sha256, 
         };
         try {
             auto transport = state->hooks.make_transport();
+            // Signed builds take the expected digest from the manifest, never from the caller alone: whoever can replace
+            // a release asset also controls the digest GitHub publishes for it.
+            std::string signed_digest;
+            if (!state->hooks.public_keys.empty()) {
+                const std::string base = url.substr(0, url.rfind('/') + 1);
+                const std::string manifest = fetch_small(*transport, base + kUpdateManifestName, state->part_file);
+                const std::string signature = fetch_small(*transport, base + kUpdateSignatureName, state->part_file);
+                if (!verify_update_signature(state->hooks.public_keys, manifest, signature))
+                    return fail("the release isn't signed with this app's update key, so it wasn't installed");
+                signed_digest = manifest_sha256(manifest, tag, name);
+                if (signed_digest.empty()) return fail("the release's signed list doesn't cover this installer, so it wasn't installed");
+            }
             transport->on_download_size = [state](unsigned long long total) {
                 std::lock_guard<std::mutex> l(state->mu);
                 state->status.total = total;
             };
             long http = transport->get_to_file(url, 60, state->part_file);
             if (!cardfetch::is_success(http)) return fail("the download failed (HTTP " + std::to_string(http) + ")");
-            if (sha256_file_hex(state->part_file) != expected) return fail("the download didn't match its checksum, so it wasn't installed");
+            const std::string actual = sha256_file_hex(state->part_file);
+            if (actual != expected || (!signed_digest.empty() && actual != signed_digest))
+                return fail("the download didn't match its checksum, so it wasn't installed");
             std::error_code ec;
             fs::rename(state->part_file, state->final_file, ec);
             if (ec) return fail("couldn't save the download: " + ec.message());

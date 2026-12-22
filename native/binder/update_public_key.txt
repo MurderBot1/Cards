@@ -1,0 +1,5 @@
+# The public key(s) the app checks updates against (BUILDING.md, "Signed updates"). One key per line: the RSA modulus in
+# hex, as `openssl rsa -in update-signing.key -noout -modulus` prints it after "Modulus=". Lines starting with # are
+# ignored. While there is no key here, updates are checked against GitHub's SHA-256 only, as before. Don't add a line
+# before the UPDATE_SIGNING_KEY secret is set: the app would then refuse unsigned releases (and the release job fails).
+# Run scripts/setup-update-signing.sh to create a key and add it here.

@@ -249,6 +249,7 @@ int main() {
     int launched = 0, quit_calls = 0;
     fs::path launched_file;
     binder::Updater::Hooks update_hooks;
+    update_hooks.public_keys = {};  // the unsigned flow, whatever key this build was given (signing: test_update_signature)
     update_hooks.make_transport = [&] { return std::make_unique<FakeTransport>(installer); };
     update_hooks.launch = [&](const fs::path& file, std::string&) {
         ++launched;

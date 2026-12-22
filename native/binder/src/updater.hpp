@@ -1,5 +1,6 @@
 // In-app updates for the desktop builds: downloads the installer of a newer release into a scratch directory, checks it
-// against the SHA-256 digest GitHub publishes for the asset, and then hands it to the platform's installer, which
+// against the SHA-256 digest GitHub publishes for the asset and, in a build that has an update key, against the
+// release's signed manifest (update_signature.hpp), and then hands it to the platform's installer, which
 // replaces the running copy and starts the new one. The frontend (js/updates.js) drives it through /api/update/*.
 //
 // Android installs updates from Kotlin (Updater.kt, same status shape) and iOS can't install anything itself, so
@@ -11,8 +12,10 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "cardfetch/fetch.hpp"
+#include "update_signature.hpp"
 
 namespace binder {
 
@@ -36,6 +39,9 @@ public:
         std::function<bool(const std::filesystem::path& file, std::string& error)> launch;
         // Asked to close the app once the installer has been started.
         std::function<void()> quit;
+        // With any key here, an installer is only accepted if the release's manifest is signed by one of them and lists
+        // it for that version.
+        std::vector<std::string> public_keys = pinned_update_keys();
     };
 
     struct Status {
