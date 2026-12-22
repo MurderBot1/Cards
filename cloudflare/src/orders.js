@@ -26,6 +26,7 @@ import { ADMIN_RELEASED, BUYER_CONFIRMED, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, HOL
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, UNSCANNED_LABEL_SECONDS, feeCents, feePercent, labelCapCents, newId, nowSeconds } from './money.js';
 import { capturePayPalOrder, createPayPalOrder, paypalConfig, paypalOrderState, payoutToSeller, refundPayPalCapture } from './paypal.js';
+import { limited, takeHit } from './rateLimit.js';
 import { sellerBlocked } from './reports.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
 import { buyLabel, neverScanned, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking, voidLabel } from './shipping.js';
@@ -94,6 +95,8 @@ const quoteOut = (priced) => ({
 export async function onQuote({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Sign in to check out', 401);
+  const slow = await limited(env.DB, user.id, 'checkout:quote');
+  if (slow) return slow;
   const priced = await priceCart(env, user, (await readJson(request)) || {});
   if (priced.error) return fail(priced.error, priced.status);
   return json({ ...quoteOut(priced), payments: paymentsOut(env) });
@@ -122,6 +125,8 @@ const lineName = (l) => `${l.name}${l.set || l.set_code ? ` (${l.set || l.set_co
 export async function onCheckout({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Sign in to check out', 401);
+  const slow = await limited(env.DB, user.id, 'checkout:create');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const provider = body.provider === 'paypal' ? 'paypal' : 'stripe';
   if (provider === 'stripe' && !stripeConfig(env).configured) return fail(`Payments aren't available yet: ${stripeConfig(env).problem}`, 503);
@@ -346,6 +351,8 @@ async function ownOrder(env, user, orderId) {
 export async function onSync({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'order:sync');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const order = await ownOrder(env, user, body.orderId);
   if (!order) return fail('That order was not found', 404);
@@ -356,6 +363,8 @@ export async function onSync({ request, env }) {
 export async function onAbandon({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'order:sync');
+  if (slow) return slow;
   const body = (await readJson(request)) || {};
   const order = await ownOrder(env, user, body.orderId);
   if (!order) return fail('That order was not found', 404);
@@ -416,7 +425,8 @@ export async function onOrders({ request, env }) {
   // checkouts, so a payment that went through shows up now. Unpaid orders themselves are never shown.
   const at = nowSeconds();
   const open = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC LIMIT 3").bind(user.id, at).all()).results;
-  for (const o of open) await syncOrder(env, o);
+  // past the limit the list is still shown; the providers just aren't asked again
+  if (open.length && !(await takeHit(env.DB, user.id, 'order:sync'))) for (const o of open) await syncOrder(env, o);
   const rows = (await env.DB.prepare("SELECT * FROM orders WHERE buyer_id = ? AND status NOT IN ('cancelled', 'pending') ORDER BY created_at DESC LIMIT 50").bind(user.id).all()).results;
   const orders = await ordersOut(env, rows);
   return json({ orders });

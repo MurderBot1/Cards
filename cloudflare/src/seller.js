@@ -11,6 +11,7 @@
 import { fail, json, readJson, sessionUser } from './lib.js';
 import { cleanSeller } from './sellerInput.js';
 import { paypalConfig } from './paypal.js';
+import { limited } from './rateLimit.js';
 import { sellerBlocked } from './reports.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -106,6 +107,8 @@ export async function onSellerGet({ request, env }) {
 export async function onSellerSave({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:save');
+  if (slow) return slow;
   const { seller, error } = cleanSeller(await readJson(request));
   if (error) return fail(error, 400);
   const now = Date.now();
@@ -126,6 +129,8 @@ export async function onSellerSave({ request, env }) {
 export async function onSellerStripe({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:stripe');
+  if (slow) return slow;
   const row = await sellerRow(env.DB, user.id);
   if (!row) return fail('Register as a seller first', 404);
   const config = stripeConfig(env);
@@ -162,6 +167,8 @@ export async function onSellerStripe({ request, env }) {
 export async function onSellerDelete({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
+  const slow = await limited(env.DB, user.id, 'seller:delete');
+  if (slow) return slow;
   const row = await sellerRow(env.DB, user.id);
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM order_groups WHERE seller_id = ? AND status IN ('pending', 'awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(user.id).first();
   if (open && open.n > 0) return fail('You still have orders to ship or be paid for: finish those first', 409);

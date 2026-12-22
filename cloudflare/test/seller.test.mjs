@@ -87,6 +87,7 @@ function fakeDb() {
   const state = { sellers: new Map() };
   const run = (sql, a) => {
     if (sql.startsWith('CREATE') || sql.startsWith('DROP')) return [];
+    if (sql.includes('rate_hits')) return [];   // rate limits: abuse.test.mjs
     if (sql.includes('FROM sessions JOIN users')) return a[0] === 'julie-hash' ? [{ id: 1, username: 'julie', expires_at: 9e12 }] : a[0] === 'bob-hash' ? [{ id: 2, username: 'bob', expires_at: 9e12 }] : [];
     if (sql.startsWith('SELECT email FROM users')) return [{ email: a[0] === 1 ? 'julie@example.com' : 'bob@example.com' }];
     if (sql.startsWith('SELECT COUNT(*) AS n FROM order_groups')) return [{ n: 0 }];
@@ -110,7 +111,7 @@ function fakeDb() {
   };
   return {
     state,
-    prepare: (sql) => ({ bind: (...a) => ({ first: async () => run(sql, a)[0] ?? null, all: async () => ({ results: run(sql, a) }), run: async () => (run(sql, a), {}) }) }),
+    prepare: (sql) => ({ bind: (...a) => ({ first: async () => run(sql, a)[0] ?? null, all: async () => ({ results: run(sql, a) }), run: async () => (run(sql, a), { meta: { changes: 1 } }) }) }),
     batch: async () => [],
   };
 }

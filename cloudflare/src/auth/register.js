@@ -1,6 +1,7 @@
 import {
   checkEmail, checkPassword, checkUsername, clientIp, createSession, fail, hashPassword, json, now, readJson, rememberLogin,
 } from '../lib.js';
+import { limitedByIp } from '../rateLimit.js';
 
 // POST { username, email, password } -> 201 { username, token, expires_at }
 export async function onRequestPost({ request, env }) {
@@ -13,6 +14,9 @@ export async function onRequestPost({ request, env }) {
   if (problem) return fail(problem, 400);
 
   const usernameLower = username.toLowerCase();
+  // counted before the look-up and the slow password hash: limits scripted sign-ups and asking which names are taken
+  const slow = await limitedByIp(env.DB, clientIp(request), 'register');
+  if (slow) return slow;
   const taken = await env.DB.prepare('SELECT username_lower, email FROM users WHERE username_lower = ? OR email = ?')
     .bind(usernameLower, email)
     .first();

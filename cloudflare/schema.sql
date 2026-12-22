@@ -38,3 +38,6 @@ CREATE TABLE IF NOT EXISTS login_known (username_lower TEXT NOT NULL, ip TEXT NO
 CREATE TABLE IF NOT EXISTS order_ship_from (group_id TEXT PRIMARY KEY REFERENCES order_groups(id) ON DELETE CASCADE, legal_name TEXT NOT NULL, phone TEXT NOT NULL, addr_line1 TEXT NOT NULL, addr_line2 TEXT NOT NULL DEFAULT '', city TEXT NOT NULL, region TEXT NOT NULL, postal TEXT NOT NULL, country TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shipping_labels (transaction_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, status TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS shipping_labels_group ON shipping_labels(group_id);
+CREATE TABLE IF NOT EXISTS ip_hits (ip TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS ip_hits_lookup ON ip_hits(ip, action, at);
+CREATE INDEX IF NOT EXISTS ip_hits_age ON ip_hits(at);
