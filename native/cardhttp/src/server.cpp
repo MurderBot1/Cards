@@ -246,6 +246,10 @@ void Server::serve_directory(const std::string& url_prefix, const fs::path& dir)
     });
 }
 
+void Server::set_default_headers(const std::map<std::string, std::string>& headers) {
+    impl_->svr.set_default_headers(httplib::Headers(headers.begin(), headers.end()));
+}
+
 void Server::set_guard(const Guard& guard) { impl_->guard = guard; }
 
 void Server::on_access(std::function<void(const AccessLogEntry&)> callback) { impl_->access_cb = std::move(callback); }

@@ -52,3 +52,39 @@ test('signing in clears that address, and registering remembers it', async () =>
   await worker.fetch(new Request('https://binder.example/api/auth/register', { method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.20' }, body: JSON.stringify({ username: 'newbie', email: 'n@example.com', password: 'long enough' }) }), shop.env);
   assert.equal(shop.DB.sql("SELECT ip FROM login_known WHERE username_lower = 'newbie'")[0].ip, '198.51.100.20');
 });
+
+const DAY = 24 * 60 * 60;
+const signIn = async (shop) => (await (await worker.fetch(new Request('https://binder.example/api/auth/login', { method: 'POST', headers: { 'CF-Connecting-IP': '198.51.100.7' }, body: JSON.stringify({ username: 'julie', password: 'correct horse' }) }), shop.env)).json()).token;
+const asked = async (shop, method, path, token) => (await worker.fetch(new Request(`https://binder.example${path}`, { method, headers: { Authorization: `Bearer ${token}` } }), shop.env)).status;
+const age = (shop, days) => shop.DB.sql('UPDATE sessions SET created_at = created_at - ?, expires_at = expires_at - ?', days * DAY, days * DAY);
+const session = (shop) => shop.DB.sql('SELECT created_at, expires_at FROM sessions')[0];
+
+test('a session lasts while it is used, up to 30 days, and ends after 14 without use', async () => {
+  const shop = await setup();
+  shop.DB.sql('DELETE FROM sessions');   // (the shop's own test users)
+  const token = await signIn(shop);
+  assert.equal(session(shop).expires_at - session(shop).created_at, 14 * DAY);
+  age(shop, 10);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', token), 200);
+  assert.equal(session(shop).expires_at - session(shop).created_at, 24 * DAY, 'pushed back to 14 days from now');
+  age(shop, 10);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', token), 200);
+  assert.equal(session(shop).expires_at - session(shop).created_at, 30 * DAY, 'but never past 30');
+  age(shop, 11);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', token), 401);
+
+  shop.DB.sql('DELETE FROM sessions');
+  const unused = await signIn(shop);
+  shop.DB.sql('UPDATE sessions SET created_at = created_at - ?, expires_at = expires_at - ?', 15 * DAY, 15 * DAY);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', unused), 401);
+});
+
+test('signing out everywhere ends every session of the account, and needs a live one', async () => {
+  const shop = await setup();
+  const [phone, laptop] = [await signIn(shop), await signIn(shop)];
+  assert.equal(await asked(shop, 'POST', '/api/auth/logout-all', 'x'.repeat(43)), 401);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', phone), 200);
+  assert.equal(await asked(shop, 'POST', '/api/auth/logout-all', laptop), 200);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', phone), 401);
+  assert.equal(await asked(shop, 'GET', '/api/auth/me', laptop), 401);
+});

@@ -329,7 +329,8 @@ export async function handleCheckoutReturn() {
   }
   const result = params.get('checkout');
   const order = params.get('order');
-  if (!result || !order) return false;
+  // only the two returns the service makes, naming something shaped like an order id: anyone can write a link to this page
+  if (!order || (result !== 'success' && result !== 'cancel') || !/^ord_[A-Za-z0-9]{1,64}$/.test(order)) return false;
   try {
     const url = new URL(window.location.href);
     ['checkout', 'order', 'session_id', 'token', 'PayerID'].forEach((k) => url.searchParams.delete(k));
@@ -343,8 +344,13 @@ export async function handleCheckoutReturn() {
       if (synced.status === 'paid') placed = synced;
       else showToast('Your payment is still being confirmed. Check Orders in a moment.', 5000);
     } else {
-      await shopApi.abandonOrder(order);
-      showToast('Payment cancelled. You were not charged.', 4000);
+      // Look the order up first: the service only answers for this account's own orders, and only one still waiting to be
+      // paid is abandoned. A stale or made-up link changes nothing.
+      const { order: found } = await shopApi.syncOrder(order, false);
+      if (found.status !== 'pending') return true;
+      const { order: after } = await shopApi.abandonOrder(order);
+      if (after && after.status === 'paid') placed = after;
+      else showToast('Payment cancelled. You were not charged.', 4000);
     }
   } catch (err) {
     showToast(err.message || "Couldn't check on that payment", 4500);

@@ -1,5 +1,6 @@
 # Third-party dependencies shared by the modules, fetched once at configure
-# time (pinned). Macros rather than functions so the targets/variables
+# time (pinned). Every download carries a SHA-256, and sources from GitHub are named by commit, so what is built can't
+# change under us. To upgrade one, change the version or commit and put the new file's hash beside it. Macros rather than functions so the targets/variables
 # FetchContent creates land in the caller's scope.
 include(FetchContent)
 
@@ -12,7 +13,8 @@ endif()
 macro(binder_use_json)
     if(NOT TARGET nlohmann_json::nlohmann_json)
         FetchContent_Declare(nlohmann_json
-            URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
+            URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+            URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
         FetchContent_MakeAvailable(nlohmann_json)
     endif()
 endmacro()
@@ -25,8 +27,8 @@ macro(binder_use_httplib)
         set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
         set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
         FetchContent_Declare(httplib
-            GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-            GIT_TAG v0.18.7)
+            URL https://github.com/yhirose/cpp-httplib/archive/5814e121dfb5049f72a5c3956c3c8961b40da78b.tar.gz  # v0.18.7
+            URL_HASH SHA256=ead583a2d5926519c7dd2f59f7cc4668628578e82a63299ae6d12f007072ee09)
         FetchContent_MakeAvailable(httplib)
     endif()
 endmacro()
@@ -44,7 +46,8 @@ macro(binder_use_sqlite)
         endif()
         if(BINDER_STATIC_DEPS OR NOT SQLite3_FOUND)
             FetchContent_Declare(sqlite_amalgamation
-                URL https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip)
+                URL https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip
+                URL_HASH SHA256=712a7d09d2a22652fb06a49af516e051979a3984adb067da86760e60ed51a7f5)
             FetchContent_MakeAvailable(sqlite_amalgamation)
             add_library(binder_sqlite3 STATIC ${sqlite_amalgamation_SOURCE_DIR}/sqlite3.c)
             target_include_directories(binder_sqlite3 PUBLIC ${sqlite_amalgamation_SOURCE_DIR})
@@ -102,9 +105,8 @@ macro(binder_use_opencv)
             set(OPENCV_GENERATE_PKGCONFIG OFF CACHE BOOL "" FORCE)
             set(BUILD_PROTOBUF OFF CACHE BOOL "" FORCE)
             FetchContent_Declare(opencv
-                GIT_REPOSITORY https://github.com/opencv/opencv.git
-                GIT_TAG 4.10.0
-                GIT_SHALLOW TRUE)
+                URL https://github.com/opencv/opencv/archive/71d3237a093b60a27601c20e9ee6c3e52154e8b1.tar.gz  # 4.10.0
+                URL_HASH SHA256=4c7f5fb9c7e0b5fcac4363302212f11323509eccb3af0dd46783242b9bbc1da6)
             FetchContent_MakeAvailable(opencv)
             add_library(binder_opencv INTERFACE)
             target_link_libraries(binder_opencv INTERFACE opencv_core opencv_imgproc opencv_imgcodecs)
@@ -125,6 +127,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/OrtNuget.cmake)
 # Sets ONNXRUNTIME_ROOT_DIR (what cardnet's CMake looks for: <root>/include and <root>/lib).
 option(BINDER_WITH_ONNX "Build the ONNX Runtime-backed detector/OCR/embedder (downloads a prebuilt ONNX Runtime)" ON)
 set(BINDER_ONNXRUNTIME_VERSION "1.19.2" CACHE STRING "ONNX Runtime release to download")
+# (of that release: the NuGet package, used by desktop and iOS, and the Android AAR)
+set(BINDER_ONNXRUNTIME_NUPKG_SHA256 fa133c8fe6238445a0dd3e8447baa5c7d16f418caa8e576c7e253ba77b27b61b)
+set(BINDER_ONNXRUNTIME_AAR_SHA256 84737dd1fdb715f0ee695c0a9864f6949b66ecb4c46ca733bc9211bf0c2a7b5f)
 macro(binder_use_onnxruntime)
     if(NOT ONNXRUNTIME_ROOT_DIR AND NOT DEFINED ENV{ONNXRUNTIME_ROOT_DIR})
         if(ANDROID)
@@ -134,6 +139,7 @@ macro(binder_use_onnxruntime)
             # the same version of the AAR.)
             FetchContent_Declare(onnxruntime_android
                 URL https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${BINDER_ONNXRUNTIME_VERSION}/onnxruntime-android-${BINDER_ONNXRUNTIME_VERSION}.aar
+                URL_HASH SHA256=${BINDER_ONNXRUNTIME_AAR_SHA256}
                 DOWNLOAD_NAME onnxruntime-android.zip)  # so it's recognised as an archive and extracted
             FetchContent_MakeAvailable(onnxruntime_android)
             set(ONNXRUNTIME_ROOT_DIR "${CMAKE_BINARY_DIR}/onnxruntime-root")
@@ -142,16 +148,20 @@ macro(binder_use_onnxruntime)
             file(COPY "${onnxruntime_android_SOURCE_DIR}/jni/${ANDROID_ABI}/libonnxruntime.so"
                  DESTINATION "${ONNXRUNTIME_ROOT_DIR}/lib")
         elseif(IOS)
-            # ONNX Runtime's iOS release is the CocoaPods archive: onnxruntime.xcframework with a static
+            # The NuGet package (the one desktop uses) carries onnxruntime.xcframework, zipped, with a static
             # onnxruntime.framework per platform (device / simulator). Reshape the slice for the SDK being built
             # into the <root>/include + <root>/lib/libonnxruntime.a layout cardnet's CMake expects.
             FetchContent_Declare(onnxruntime_ios
-                URL https://download.onnxruntime.ai/pod-archive-onnxruntime-c-${BINDER_ONNXRUNTIME_VERSION}.zip)
+                URL https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${BINDER_ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${BINDER_ONNXRUNTIME_VERSION}.nupkg
+                URL_HASH SHA256=${BINDER_ONNXRUNTIME_NUPKG_SHA256}
+                DOWNLOAD_NAME microsoft.ml.onnxruntime.${BINDER_ONNXRUNTIME_VERSION}.zip)
             FetchContent_MakeAvailable(onnxruntime_ios)
-            file(GLOB _binder_ort_slices LIST_DIRECTORIES true "${onnxruntime_ios_SOURCE_DIR}/onnxruntime.xcframework/ios-*")
+            file(ARCHIVE_EXTRACT INPUT "${onnxruntime_ios_SOURCE_DIR}/runtimes/ios/native/onnxruntime.xcframework.zip"
+                 DESTINATION "${onnxruntime_ios_SOURCE_DIR}/ios")
+            file(GLOB _binder_ort_slices LIST_DIRECTORIES true "${onnxruntime_ios_SOURCE_DIR}/ios/onnxruntime.xcframework/ios-*")
             set(_binder_ort_framework "")
             foreach(_slice IN LISTS _binder_ort_slices)
-                if(IS_DIRECTORY "${_slice}/onnxruntime.framework")
+                if(IS_DIRECTORY "${_slice}/onnxruntime.framework" AND NOT _slice MATCHES "maccatalyst")
                     if(CMAKE_OSX_SYSROOT MATCHES "simulator")
                         if(_slice MATCHES "simulator")
                             set(_binder_ort_framework "${_slice}/onnxruntime.framework")
@@ -193,6 +203,7 @@ macro(binder_use_onnxruntime)
             # (saved under a .zip name so CMake unpacks it: a .nupkg is a zip)
             FetchContent_Declare(onnxruntime
                 URL https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${BINDER_ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${BINDER_ONNXRUNTIME_VERSION}.nupkg
+                URL_HASH SHA256=${BINDER_ONNXRUNTIME_NUPKG_SHA256}
                 DOWNLOAD_NAME microsoft.ml.onnxruntime.${BINDER_ONNXRUNTIME_VERSION}.zip)
             FetchContent_MakeAvailable(onnxruntime)
             set(ONNXRUNTIME_ROOT_DIR "${CMAKE_BINARY_DIR}/onnxruntime-root")
@@ -215,10 +226,17 @@ macro(binder_use_webview)
         set(WEBVIEW_BUILD_STATIC_LIBRARY ON CACHE BOOL "" FORCE)
         set(WEBVIEW_ENABLE_CHECKS OFF CACHE BOOL "" FORCE)
         set(WEBVIEW_ENABLE_PACKAGING OFF CACHE BOOL "" FORCE)
+        if(WIN32)
+            # webview downloads the WebView2 headers itself, unchecked; declaring them first (the first declaration wins)
+            # adds the hash. The version is the one this webview release asks for (its cmake/webview.cmake).
+            FetchContent_Declare(microsoft_web_webview2
+                URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1150.38
+                URL_HASH SHA256=921c004bd1764b585496b2eb3eec0a59a9a98e698246f1d9a3f1c08d1d84ebd5
+                DOWNLOAD_NAME microsoft.web.webview2.zip)
+        endif()
         FetchContent_Declare(webview
-            GIT_REPOSITORY https://github.com/webview/webview.git
-            GIT_TAG 0.12.0
-            GIT_SHALLOW TRUE)
+            URL https://github.com/webview/webview/archive/3ab4b5d722438fc8a13e6ca830c5e2372d19a01d.tar.gz  # 0.12.0
+            URL_HASH SHA256=3668dca249ce182803fe886c9c9e8e27d2c278a52a647198b947ed9d415019d5)
         FetchContent_MakeAvailable(webview)
     endif()
 endmacro()
@@ -233,6 +251,7 @@ macro(binder_fetch_zlib_and_curl)
     if(NOT TARGET ZLIB::ZLIB)
         # (SOURCE_SUBDIR pointing nowhere: download the sources but don't add zlib's own CMake project)
         FetchContent_Declare(zlib_src URL https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.xz
+            URL_HASH SHA256=38ef96b8dfe510d42707d9c781877914792541133e1870841463bfa73f883e32
             SOURCE_SUBDIR binder-no-cmake)
         FetchContent_MakeAvailable(zlib_src)
         set(_zlib_sources adler32.c compress.c crc32.c deflate.c gzclose.c gzlib.c gzread.c gzwrite.c infback.c
@@ -265,7 +284,8 @@ macro(binder_fetch_zlib_and_curl)
         set(CURL_ZLIB OFF CACHE STRING "" FORCE)
         set(CURL_BROTLI OFF CACHE STRING "" FORCE)
         set(CURL_ZSTD OFF CACHE STRING "" FORCE)
-        FetchContent_Declare(curl_src URL https://github.com/curl/curl/releases/download/curl-8_10_1/curl-8.10.1.tar.xz)
+        FetchContent_Declare(curl_src URL https://github.com/curl/curl/releases/download/curl-8_10_1/curl-8.10.1.tar.xz
+            URL_HASH SHA256=73a4b0e99596a09fa5924a4fb7e4b995a85fda0d18a2c02ab9cf134bebce04ee)
         FetchContent_MakeAvailable(curl_src)
         if(NOT TARGET CURL::libcurl)
             if(TARGET libcurl_static)

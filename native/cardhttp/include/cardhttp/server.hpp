@@ -67,6 +67,9 @@ public:
     // GET <url_path> -> one file.
     void serve_file(const std::string& url_path, const std::filesystem::path& file);
 
+    // Headers added to every response that doesn't set them itself. Set them before serving.
+    void set_default_headers(const std::map<std::string, std::string>& headers);
+
     // Refuses requests the guard doesn't let through, on every route and served file, and answers its sign-in
     // address. Set it before serving.
     void set_guard(const Guard& guard);
