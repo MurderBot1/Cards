@@ -116,6 +116,19 @@ export async function voidLabel(env, transactionId) {
 
 const getTrack = (env, carrier, trackingNumber) => shippoCall(env, 'GET', `/tracks/${encodeURIComponent(carrier)}/${encodeURIComponent(trackingNumber)}`);
 
+const scanned = (track) =>
+  [...((track && track.tracking_history) || []), track && track.tracking_status].filter((s) => s && s.status && s.status !== 'PRE_TRANSIT' && s.status !== 'UNKNOWN');
+
+/** True only when Shippo answers and shows that the carrier has never had the parcel. */
+export async function neverScanned(env, carrier, trackingNumber) {
+  if (!shippoConfigured(env)) return false;
+  try {
+    return scanned(await getTrack(env, carrier, trackingNumber)).length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** The carrier's latest status for a parcel: PRE_TRANSIT, TRANSIT, DELIVERED, RETURNED, FAILURE or UNKNOWN; null when unknown. */
 export async function trackingStatus(env, carrier, trackingNumber) {
   if (!shippoConfigured(env)) return null;
@@ -137,8 +150,7 @@ const postalKey = (postal, country) => {
  * scanned it after the buyer paid), 'wrong_destination', 'too_old', or 'unverified' when the carrier does not say enough.
  */
 export function checkTrack(track, { postal, country, paidAt }) {
-  const scans = [...((track && track.tracking_history) || []), track && track.tracking_status]
-    .filter((s) => s && s.status && s.status !== 'PRE_TRANSIT' && s.status !== 'UNKNOWN')
+  const scans = scanned(track)
     .map((s) => Date.parse(s.status_date) / 1000)
     .filter(Number.isFinite);
   const to = postalKey(track && track.address_to && track.address_to.zip, country);

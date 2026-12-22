@@ -16,18 +16,19 @@
 // The money: the buyer pays Binder (one Stripe payment for the whole cart; the card is typed on Stripe's page, with its own
 // "save my payment info" box). Binder holds it, and when a seller's parcel is DELIVERED (the carrier says so, or the buyer taps
 // "received", or 14 days pass on a hand-tracked order) it pays that seller the item price minus Binder's fee (and, when the seller
-// posted it themselves, the shipping the buyer paid). A parcel that is never shipped is refunded after 10 days.
+// posted it themselves, the shipping the buyer paid). A parcel that is never shipped is refunded after 10 days, as is one
+// with a Binder label that the carrier has not scanned 10 days after it was bought (the label is voided).
 // A hand-typed tracking number only counts when the carrier shows it going to the buyer's postal code and first scanned after
 // the payment (with Shippo on); new sellers wait a few days after delivery; holds.js lists what stops a payout.
 import { addressOf, buyerRow, saveAddress } from './buyer.js';
 import { loadCart } from './cart.js';
 import { ADMIN_RELEASED, BUYER_CONFIRMED, HOLD_NOT_RECEIVED, HOLD_SUSPENDED, HOLD_UNVERIFIED, fileOrderReport, isHeld } from './holds.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
-import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, feeCents, feePercent, labelCapCents, newId, nowSeconds } from './money.js';
+import { NEW_SELLER_BUYERS, NEW_SELLER_WAIT_SECONDS, MANUAL_RELEASE_SECONDS, ORDER_HOLD_SECONDS, UNSHIPPED_REFUND_SECONDS, UNSCANNED_LABEL_SECONDS, feeCents, feePercent, labelCapCents, newId, nowSeconds } from './money.js';
 import { capturePayPalOrder, createPayPalOrder, paypalConfig, paypalOrderState, payoutToSeller, refundPayPalCapture } from './paypal.js';
 import { sellerBlocked } from './reports.js';
 import { paymentsOut, sellerCanSell, sellerRow } from './seller.js';
-import { buyLabel, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking, voidLabel } from './shipping.js';
+import { buyLabel, neverScanned, quoteShipping, registerTracking, shippoCarrierToken, shippoConfigured, trackingLink, trackingStatus, verifyTracking, voidLabel } from './shipping.js';
 import { cleanShipTo, cleanTracking } from './shopInput.js';
 import { stripeCall, stripeConfig } from './stripe.js';
 
@@ -794,6 +795,12 @@ export async function runMaintenance(env) {
   for (const o of due) if (await refundCancelled(env, o.id)) report.retried++;
   const unshipped = (await env.DB.prepare("SELECT g.* FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.status = 'awaiting_shipment' AND o.paid_at < ? LIMIT 25").bind(at - UNSHIPPED_REFUND_SECONDS).all()).results;
   for (const g of unshipped) if ((await refundGroup(env, g, { reason: 'seller_never_shipped' })).ok) report.autoRefunded++;
+  // a label was bought (the sale reads 'shipped') but the parcel never reached the carrier: the buyer is not left waiting for ever
+  const unused = (await env.DB.prepare("SELECT g.* FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.status = 'shipped' AND g.tracking_mode = 'shippo' AND g.tracking_status IN ('', 'PRE_TRANSIT', 'UNKNOWN') AND g.shipped_at < ? AND o.flag != 'disputed' ORDER BY g.last_polled, g.shipped_at LIMIT 25").bind(at - UNSCANNED_LABEL_SECONDS).all()).results;
+  for (const g of unused) {
+    if (!(await neverScanned(env, g.carrier, g.tracking_number))) continue;
+    if ((await refundGroup(env, g, { reason: 'label_never_used' })).ok) report.autoRefunded++;
+  }
   const overdue = (await env.DB.prepare("SELECT * FROM order_groups WHERE status = 'shipped' AND release_at IS NOT NULL AND release_at < ? AND (hold & 15) = 0 LIMIT 25").bind(at).all()).results;
   for (const g of overdue) {
     if (shippoConfigured(env)) {   // the carriers can be asked: time alone does not pay for a number that shows nothing

@@ -34,6 +34,9 @@ export function newId(prefix) {
 export const NEW_SELLER_BUYERS = 3;
 export const NEW_SELLER_WAIT_SECONDS = 3 * 24 * 60 * 60;
 
+// A label bought through Binder that the carrier has not scanned after this long is given up on: the buyer gets their money back.
+export const UNSCANNED_LABEL_SECONDS = 10 * 24 * 3600;
+
 // Binder pays for labels: one may cost a little more than the shipping the buyer paid, never much more.
 const LABEL_MARGIN_CENTS = 200;
 const LABEL_MARGIN_PERCENT = 20;

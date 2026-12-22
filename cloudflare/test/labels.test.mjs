@@ -1,6 +1,7 @@
 // Labels are paid for by Binder: capped, bought from the quoted address, and voided when the sale is refunded.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { runMaintenance } from '../src/orders.js';
 import { ADDRESS, LISTING, createShop, fakeWorld } from './helpers/shopKit.mjs';
 
 const realFetch = globalThis.fetch;
@@ -48,4 +49,27 @@ test('refunding a sale with a label voids the label once', async () => {
   assert.equal(voids.length, 1);
   assert.match(voids[0].json.transaction, /^txn_/);
   assert.equal(shop.DB.sql('SELECT status FROM shipping_labels')[0].status, 'void_requested');
+});
+
+/** bob bought a label 11 days ago; Shippo now says `track` about it. */
+async function stale(track) {
+  const shop = await paid();
+  await shop.label();
+  shop.DB.sql('UPDATE order_groups SET shipped_at = shipped_at - ?', 11 * 86400);
+  shop.world.state.tracks.set(shop.DB.sql('SELECT tracking_number FROM order_groups')[0].tracking_number, track);
+  await runMaintenance(shop.env);
+  return shop;
+}
+
+test('a label the carrier never scanned is refunded and voided', async () => {
+  const shop = await stale('PRE_TRANSIT');
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'refunded');
+  assert.equal(shop.world.state.refunds.length, 1);
+  assert.equal(shop.world.find((c) => c.path === '/refunds/').length, 1);
+});
+
+test('a parcel the carrier has had is left alone', async () => {
+  const shop = await stale({ tracking_status: { status: 'UNKNOWN' }, tracking_history: [{ status: 'TRANSIT' }] });
+  assert.equal(shop.DB.sql('SELECT status FROM order_groups')[0].status, 'shipped');
+  assert.equal(shop.world.state.refunds.length, 0);
 });
