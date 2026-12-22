@@ -177,6 +177,7 @@ svg {
 @keyframes sheet-out { from { transform: none; opacity: 1; } to { transform: translateY(24px); opacity: 0; } }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px) scale(0.96); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
 @keyframes slide-in-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-left { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 @keyframes title-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.18) rotate(-6deg); } 100% { transform: scale(1); } }
 @keyframes menu-in { from { opacity: 0; transform: scale(0.96) translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -293,9 +294,13 @@ svg {
 .view.is-active { display: block; }
 .view.is-active[data-enter="push"] { animation: slide-in-right var(--dur-slow) var(--ease-out); }
 .view.is-active[data-enter="pop"] { animation: fade-in var(--dur) var(--ease-out); }
+/* between tabs, the page comes in from the side its tab is on */
+.view.is-active[data-enter="right"] { animation: slide-in-right var(--dur-slow) var(--ease-out); }
+.view.is-active[data-enter="left"] { animation: slide-in-left var(--dur-slow) var(--ease-out); }
 .subview { padding: 16px; }
 #subview-collection-detail:not(.hidden) { animation: slide-in-right var(--dur-slow) var(--ease-out); }
 #subview-collection-list:not(.hidden) { animation: fade-in var(--dur) var(--ease-out); }
+#subview-collection-list.is-back:not(.hidden) { animation: slide-in-left var(--dur-slow) var(--ease-out); }
 
 /* ===================================================================
    Empty states
@@ -1931,6 +1936,9 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .settings-row.is-active .settings-row-icon { background: var(--accent-glow); color: var(--accent-text); }
 .settings-group { display: none; margin-bottom: 0; }
 .settings-group.is-open { display: block; animation: slide-in-right var(--dur-slow) var(--ease-out); }
+@media (max-width: 720px) {   /* back from a settings page to the list */
+  .settings-scroll[data-mode="home"] .settings-home { animation: slide-in-left var(--dur-slow) var(--ease-out); }
+}
 .settings-group-title { font-size: var(--text-xl); font-weight: 700; letter-spacing: -0.02em; color: var(--text); margin: 0 0 18px; }
 @media (max-width: 720px) {
   .settings-group-title { display: none; }   /* the header already names the page */
@@ -2263,3 +2271,17 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .switch-row[aria-checked="true"] .switch::after { transform: translateX(18px); background: var(--on-accent); }
 .switch-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .share-public-address { font-size: var(--text-sm); color: var(--text-faint); overflow-wrap: anywhere; }
+
+/* ===================================================================
+   Leaving: overlays, the menu and the toast are hidden with `.hidden`, so
+   they stay drawn for as long as it takes to fade away. A browser that
+   can't transition `display` just hides them at once.
+=================================================================== */
+.overlay { transition: opacity var(--dur-fast) var(--ease-in-out), display var(--dur-fast) allow-discrete; }
+.overlay > .sheet { transition: transform var(--dur-fast) var(--ease-in-out); }
+.overlay.hidden { opacity: 0; pointer-events: none; }
+.overlay.hidden > .sheet { transform: translateY(24px); }
+.more-menu { transition: opacity var(--dur-fast) var(--ease-in-out), transform var(--dur-fast) var(--ease-in-out), display var(--dur-fast) allow-discrete; }
+.more-menu.hidden { opacity: 0; transform: scale(0.96) translateY(-4px); pointer-events: none; }
+.toast { transition: opacity var(--dur-fast) var(--ease-in-out), transform var(--dur-fast) var(--ease-in-out), display var(--dur-fast) allow-discrete; }
+.toast.hidden { opacity: 0; transform: translate(-50%, 12px); pointer-events: none; }

@@ -817,6 +817,15 @@ export function closeCollectionDetail() {
   gridEnter = true;
   els.detailSubview.classList.add('hidden');
   els.listSubview.classList.remove('hidden');
+  // the lists slide back in from the left; only for this return, not each time the tab is shown again
+  if (els.listSubview.closest('.view').classList.contains('is-active')) {
+    els.listSubview.classList.add('is-back');
+    els.listSubview.addEventListener('animationend', function done(e) {
+      if (e.target !== els.listSubview) return;
+      els.listSubview.classList.remove('is-back');
+      els.listSubview.removeEventListener('animationend', done);
+    });
+  }
   els.fab.classList.add('hidden');
   if (onNavigate) onNavigate({ inDetail: false, title: 'Collection', subtitle: '' });
 }

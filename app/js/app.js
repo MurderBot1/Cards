@@ -93,9 +93,12 @@ function showTab(tab) {
   activeTab = tab;
   if (tab !== 'cart') lastTab = tab;
 
-  // the cart is a page you go into: it slides in from the right and fades back out
+  // the cart is a page you go into: it slides in from the right and fades back out. Between tabs, the new page slides in
+  // from the side its tab is on.
+  const step = TAB_ORDER.indexOf(tab) - TAB_ORDER.indexOf(before);
+  const side = TAB_ORDER.includes(before) && TAB_ORDER.includes(tab) && step ? (step > 0 ? 'right' : 'left') : '';
   views.forEach((v) => {
-    v.dataset.enter = v.dataset.view === 'cart' ? 'push' : before === 'cart' ? 'pop' : '';
+    v.dataset.enter = v.dataset.view === 'cart' ? 'push' : before === 'cart' ? 'pop' : side;
     v.classList.toggle('is-active', v.dataset.view === tab);
   });
   tabButtons.forEach((b) => {
