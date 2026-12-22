@@ -18,14 +18,41 @@ export function json(body, status = 200, extra = {}) {
 }
 export const fail = (message, status, extra = {}) => json({ error: message }, status, extra);
 
-export async function readJson(request) {
+const MAX_BODY_BYTES = 256 * 1024;   // every form and action; only cloud sync asks for more
+
+/** The body as text, or null once it passes `maxBytes` (the rest is not read). */
+async function readText(request, maxBytes) {
+  if (Number(request.headers.get('Content-Length')) > maxBytes) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** The JSON object sent, null when it isn't one, or undefined when the body is larger than `maxBytes`. */
+export async function readJsonWithin(request, maxBytes) {
   try {
-    const body = await request.json();
+    const text = await readText(request, maxBytes);
+    if (text === null) return undefined;
+    const body = JSON.parse(text);
     return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
   } catch {
     return null;
   }
 }
+
+export const readJson = async (request) => (await readJsonWithin(request, MAX_BODY_BYTES)) || null;
 
 // ---- validation ------------------------------------------------------------------------------
 

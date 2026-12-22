@@ -15,6 +15,7 @@ export const LIMITS = {
   'seller:save': { max: 30, window: 3600, what: 'seller profile changes' },
   'seller:stripe': { max: 10, window: 3600, what: 'payout set-up attempts' },
   'seller:delete': { max: 5, window: 86400, what: 'seller profile removals' },
+  'cloud:sync': { max: 1200, window: 3600, what: 'syncs' },
   // by address, for what needs no account
   register: { max: 10, window: 3600, what: 'new accounts from here' },
 };

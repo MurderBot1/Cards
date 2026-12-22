@@ -16,6 +16,7 @@ import { cleanDoc } from './sync.js';
 import { fail, json, readJson, sessionUser } from './lib.js';
 
 export const MAX_SHARES_PER_USER = 100;
+export const MAX_PAGE_ROWS = 1000;   // anyone can open these pages, as often as they like
 const TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 const KIND_WORDS = { deck: 'Deck', tradelist: 'Trade list', wishlist: 'Wishlist' };
 const GAME_NAMES = { mtg: 'Magic: The Gathering', pokemon: 'Pokémon', yugioh: 'Yu-Gi-Oh!' };
@@ -133,7 +134,9 @@ export function renderSharePage(doc, owner = null) {
   const copies = cards.reduce((sum, c) => sum + Math.max(0, Math.floor(c.quantity)), 0);
   const kind = KIND_WORDS[doc.kind] || 'Collection';
   const count = `${cards.length.toLocaleString('en-US')} different card${cards.length === 1 ? '' : 's'} · ${copies.toLocaleString('en-US')} in total`;
-  const list = cards.length ? `<ul>${cards.map(cardRow).join('')}</ul>` : '<ul><li class="empty">Nothing in this list yet.</li></ul>';
+  const hidden = cards.length - MAX_PAGE_ROWS;
+  const more = hidden > 0 ? `<li class="empty">${hidden.toLocaleString('en-US')} more not shown.</li>` : '';
+  const list = cards.length ? `<ul>${cards.slice(0, MAX_PAGE_ROWS).map(cardRow).join('')}${more}</ul>` : '<ul><li class="empty">Nothing in this list yet.</li></ul>';
   // a public page is headed with whose it is ("Julie's wishlist"); a share link with the list's own name
   const heading = owner ? `${owner}’s ${kind.toLowerCase()}` : doc.name;
   return shell(
