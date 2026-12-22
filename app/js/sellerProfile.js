@@ -30,10 +30,10 @@ export function cleanSeller(body) {
   if (!body || typeof body !== 'object') return { error: 'Fill in the form' };
   const legalName = squash(body.legalName);
   if (legalName.length < 3 || legalName.length > 100 || !NAME_RE.test(legalName) || !/\S+ \S+/.test(legalName)) {
-    return { error: 'Enter your full legal name: first and last name, as on your ID' };
+    return { error: 'Enter your first and last name' };
   }
   const phone = cleanPhone(body.phone);
-  if (!phone) return { error: 'Enter a phone number (digits, with + for a country code)' };
+  if (!phone) return { error: 'Enter a phone number' };
 
   const a = body.address && typeof body.address === 'object' ? body.address : {};
   const line1 = squash(a.line1);
@@ -51,7 +51,7 @@ export function cleanSeller(body) {
 
   const payout = body.payout && typeof body.payout === 'object' ? body.payout : { kind: 'stripe' };
   const kind = payout.kind === undefined ? 'stripe' : payout.kind;
-  if (!PAYOUT_KINDS.includes(kind)) return { error: 'Pick how you want to be paid: bank or debit card, Venmo or PayPal' };
+  if (!PAYOUT_KINDS.includes(kind)) return { error: 'Pick how you want to be paid' };
   let ref = '';
   if (kind === 'venmo') {
     if (country !== 'US') return { error: 'Venmo is only available to sellers in the United States' };
@@ -64,6 +64,28 @@ export function cleanSeller(body) {
   }
   return { seller: { legalName, phone, address: { line1, line2, city, region, postal, country }, payout: { kind, ref } } };
 }
+
+// which box of the sheet each message is about (the input's id without "seller-"; a test holds this to the messages above)
+const ERROR_FIELDS = [
+  [/first and last name/, 'name'],
+  [/Venmo account uses|PayPal account/, 'payout-ref'],
+  [/phone number/, 'phone'],
+  [/second address line/, 'line2'],
+  [/street address/, 'line1'],
+  [/your city/, 'city'],
+  [/state, province/, 'region'],
+  [/postal or ZIP/, 'postal'],
+  [/country of your address/, 'country'],
+  [/how you want to be paid|Venmo is only/, 'payout'],
+];
+/** The box an error from cleanSeller (here or in the Worker) belongs under, or '' when it is about none of them. */
+export function errorField(message) {
+  const hit = ERROR_FIELDS.find(([pattern]) => pattern.test(message || ''));
+  return hit ? hit[1] : '';
+}
+
+/** Venmo and PayPal can't pay anyone until the service has PayPal switched on. */
+export const payoutOff = (kind, payments) => kind !== 'stripe' && !!payments && !payments.paypal;
 
 /** "United States" for "US" (the code when no name is known). `names` is an Intl.DisplayNames for regions, or null. */
 export function countryName(code, names) {
@@ -89,7 +111,7 @@ export function sellerStatus(seller, payments) {
   if (!seller) return { ready: false, headline: 'Not a seller yet', detail: '', needsStripe: false };
   if (seller.payout.kind !== 'stripe') {
     if (seller.ready) return { ready: true, headline: 'Ready to sell', detail: `You will be paid with ${payoutText(seller.payout)}.`, needsStripe: false };
-    return { ready: false, headline: 'Profile saved', detail: `${payoutText(seller.payout)} payouts are not switched on yet. Choose Stripe to start selling.`, needsStripe: false };
+    return { ready: false, headline: 'Profile saved', detail: `${payoutText(seller.payout)}: coming soon. Choose Stripe to sell.`, needsStripe: false };
   }
   if (seller.ready) return { ready: true, headline: 'Ready to sell', detail: 'Stripe will pay you to your bank account or debit card.', needsStripe: false };
   if (!payments || !payments.stripe) {

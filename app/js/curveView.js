@@ -15,11 +15,22 @@ function describe(column) {
   return CURVE_COLORS.filter((c) => column.byColor[c] > 0).map((c) => `${column.byColor[c]} ${COLOR_NAMES[c]}`).join(', ');
 }
 
+// the costs could not be fetched: grey bars where the curve would be, an offline mark and Retry
+function unavailableHtml() {
+  const bars = [30, 55, 90, 70, 45, 25].map((h) => `<span style="height:${h}%"></span>`).join('');
+  return `<div class="curve-offline">
+    <div class="curve-ghost" aria-hidden="true">${bars}</div>
+    <p class="curve-offline-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M5 12.5a10 10 0 015-2.7M14 9.8a10 10 0 015 2.7M8.5 16a5 5 0 017 0M12 19.5h.01M2 9a15 15 0 014-2.7M11 5.1A15 15 0 0122 9"/></svg><span>No mana costs</span></p>
+    <button class="btn btn-secondary btn-small" type="button" data-curve-retry aria-label="Retry looking up mana costs">Retry</button>
+  </div>`;
+}
+
 /** The HTML of a curve: `curve` comes from manaCurve(); `loading` says the card data is still being fetched. */
 export function curveHtml(curve, { loading = false } = {}) {
   if (curve.spells === 0) {
-    const waiting = curve.unknown > 0 ? (loading ? 'Looking up mana costs…' : 'Mana costs could not be looked up yet (are you online?). Try again later.') : 'No spells to show.';
-    return `<p class="field-hint">${waiting}</p>${curve.lands ? `<p class="field-hint">${plural(curve.lands, 'land')} (lands are not on the curve).</p>` : ''}`;
+    const lands = curve.lands ? `<p class="field-hint">${plural(curve.lands, 'land')} (lands are not on the curve).</p>` : '';
+    if (curve.unknown > 0 && !loading) return `${unavailableHtml()}${lands}`;
+    return `<p class="field-hint">${curve.unknown > 0 ? 'Looking up mana costs…' : 'No spells to show.'}</p>${lands}`;
   }
   const columns = curve.columns.map((column) => {
     const colored = CURVE_COLORS.filter((c) => column.byColor[c] > 0);

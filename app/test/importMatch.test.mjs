@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseCollectionCsv } from '../js/collectionCsv.js';
-import { buildCards, identifiersFor, matchMagicRows } from '../js/importMatch.js';
+import { buildCards, identifiersFor, matchMagicRows , isUnmatched } from '../js/importMatch.js';
 
 const ID1 = '11111111-1111-1111-1111-111111111111';
 const ID2 = '22222222-2222-2222-2222-222222222222';
@@ -89,4 +89,11 @@ test('building the cards to store', () => {
   assert.equal('uid' in cards[2], false, "an id from another game isn't kept");
   // a row with no game takes the one chosen
   assert.equal(buildCards(parseCollectionCsv('Name\nPikachu\n').rows, new Map(), 'pokemon')[0].game, 'pokemon');
+});
+
+test('only a Magic card with no catalog id and no picture counts as unmatched', () => {
+  assert.equal(isUnmatched({ game: 'mtg', name: 'Nope', image: '' }), true);
+  assert.equal(isUnmatched({ game: 'mtg', uid: 'mtg-x', image: '' }), false);
+  assert.equal(isUnmatched({ game: 'mtg', image: 'https://cards.scryfall.io/a.jpg' }), false);
+  assert.equal(isUnmatched({ game: 'pokemon', image: '' }), false);
 });

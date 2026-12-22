@@ -29,11 +29,13 @@ import { groupBySet } from './setGroups.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
+import { isUnmatched } from './importMatch.js';
+import { hideRing, ringAround, setRingProgress, showTick } from './scanRing.js';
 import { getSettings } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
 import { loadNotes, saveNotes, withNote, MAX_NOTE } from './listNotes.js';
 import { loadPinned, pinnedFirst, savePinned, togglePinned } from './pinnedLists.js';
-import { copiesSuffix } from './totalCopies.js';
+import { copiesSuffix, totalCopies } from './totalCopies.js';
 import { inStock, stockIds, stockText } from './shopStock.js';
 import { shopApi } from './shopApi.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
@@ -106,7 +108,6 @@ let detailCard = null; // card currently shown in the lightbox
 const els = {
   grid: document.getElementById('collection-grid'),
   detailEmptyTitle: document.getElementById('collection-detail-empty-title'),
-  detailEmptyText: document.getElementById('collection-detail-empty-text'),
   newTitle: document.getElementById('new-collection-title'),
   newHint: document.getElementById('new-collection-hint'),
   listSubview: document.getElementById('subview-collection-list'),
@@ -169,7 +170,6 @@ const els = {
   shareBtn: document.getElementById('share-collection-btn'),
   shareModal: document.getElementById('modal-share'),
   shareTitle: document.getElementById('share-title'),
-  shareIntro: document.getElementById('share-intro'),
   shareLinkBlock: document.getElementById('share-link-block'),
   shareLink: document.getElementById('share-link'),
   shareCopy: document.getElementById('share-copy'),
@@ -178,7 +178,7 @@ const els = {
   shareError: document.getElementById('share-error'),
   shareClose: document.getElementById('share-close'),
   sharePublicBlock: document.getElementById('share-public-block'),
-  sharePublicIntro: document.getElementById('share-public-intro'),
+  sharePublicAddress: document.getElementById('share-public-address'),
   sharePublicLink: document.getElementById('share-public-link'),
   sharePublicCopy: document.getElementById('share-public-copy'),
   sharePublicToggle: document.getElementById('share-public-toggle'),
@@ -221,7 +221,10 @@ const els = {
   scanSessionList: document.getElementById('scan-session-list'),
 
   confirmDeleteModal: document.getElementById('modal-confirm-delete'),
-  confirmDeleteText: document.getElementById('confirm-delete-text'),
+  confirmDeleteTitle: document.getElementById('confirm-delete-title'),
+  confirmDeleteThumbs: document.getElementById('confirm-delete-thumbs'),
+  confirmDeleteName: document.getElementById('confirm-delete-name'),
+  confirmDeleteCount: document.getElementById('confirm-delete-count'),
   confirmDeleteCancel: document.getElementById('confirm-delete-cancel'),
   confirmDeleteSubmit: document.getElementById('confirm-delete-submit'),
 
@@ -404,7 +407,9 @@ let shopStock = {};            // catalog id -> { fromCents, count }
 const stockAsked = new Set();  // catalog ids the shop was already asked about
 function stockBadge(card) {
   const text = card.uid ? stockText(shopStock[card.uid], formatPrice) : '';
-  return text ? `<span class="stock-badge" title="Sold by a Binder seller">${escapeHtml(text)}</span>` : '';
+  if (!text) return '';
+  // a shop tag and the price; "In shop" stays for screen readers
+  return `<span class="stock-badge" title="Sold by a Binder seller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/></svg><span class="sr-only">In shop </span>${escapeHtml(text.replace(/^In shop /, ''))}</span>`;
 }
 async function refreshStock() {
   if (!activeCollection || kindOf(activeCollection) !== 'wishlist') return;
@@ -542,7 +547,8 @@ function openNewCollectionModal() {
   els.newTitle.textContent = `New ${words.singular}`;
   els.newName.placeholder = words.placeholder;
   els.newHint.textContent = words.hint;
-  els.newHint.classList.remove('hidden');
+  els.newHint.classList.toggle('hidden', !words.hint);
+  document.getElementById('new-collection-games').classList.toggle('hidden', activeKind !== 'collection');
   els.newNameBlock.classList.remove('hidden');
   els.newCreateBtn.textContent = `Create ${words.singular}`;
   els.newName.value = '';
@@ -657,9 +663,17 @@ function applyDeckGame() {
 // -----------------------------------------------------------------
 // delete collection (with confirmation)
 // -----------------------------------------------------------------
-function openConfirmDelete(id, name) {
-  deleteTargetId = id;
-  els.confirmDeleteText.textContent = `Delete "${name}" and every card in it for good.`;
+function openConfirmDelete(list) {
+  deleteTargetId = list.id;
+  const count = totalCopies(list.cards);
+  const cards = `${count} card${count === 1 ? '' : 's'}`;
+  const covers = coverImages(list.cards);
+  els.confirmDeleteTitle.textContent = `Delete ${kindWords(kindOf(list)).singular}?`;
+  els.confirmDeleteThumbs.innerHTML = covers.map((src) => `<img src="${escapeHtml(src)}" alt="">`).join('');
+  els.confirmDeleteThumbs.classList.toggle('hidden', !covers.length);
+  els.confirmDeleteName.textContent = list.name;
+  els.confirmDeleteCount.textContent = cards;
+  els.confirmDeleteSubmit.textContent = count ? `Delete ${cards}` : 'Delete';
   els.confirmDeleteModal.classList.remove('hidden');
 }
 function closeConfirmDelete() {
@@ -756,7 +770,7 @@ async function duplicateActiveList() {
 document.getElementById('duplicate-collection-btn').addEventListener('click', duplicateActiveList);
 els.deleteCollectionBtn.addEventListener('click', () => {
   if (!activeCollection) return;
-  openConfirmDelete(activeCollection.id, activeCollection.name);
+  openConfirmDelete(activeCollection);
 });
 
 // -----------------------------------------------------------------
@@ -775,7 +789,8 @@ export async function openCollection(id) {
   els.fab.classList.remove('hidden');
   const words = kindWords(kindOf(activeCollection));
   els.detailEmptyTitle.textContent = words.listEmpty;
-  els.detailEmptyText.textContent = words.listEmptyText;
+  showEmptyActions(kindOf(activeCollection));
+  tipDeck = '';
   els.detailSearch.value = '';
   resetFilters();
   cardFilter.sort = loadListSorts(SORTS.map((x) => x.value))[activeCollection.id] || '';   // the order this list was left in
@@ -830,6 +845,7 @@ function renderCardList(filter) {
   document.getElementById('collection-rarities').textContent = rarityText;
   document.getElementById('collection-rarities').classList.toggle('hidden', !rarityText);
   els.ownCheckBtn.classList.toggle('hidden', !isDeckList);
+  updateTickTip(isDeckList, total);
   showListNote();
   document.getElementById('own-all-btn').classList.toggle('hidden', !isDeckList);
   if (isDeckList) document.getElementById('own-all-label').textContent = ownedAllMap(activeCollection.cards).allOwned ? 'Clear owned marks' : 'Mark all as owned';
@@ -868,6 +884,7 @@ function renderCardList(filter) {
           <span class="condition-badge" title="${escapeHtml(condition)}">${escapeHtml(CONDITION_ABBR[condition] || condition)}</span>
           ${card.foil === true ? '<span class="foil-badge" title="Foil">FOIL</span>' : ''}
           ${card.language && card.language !== 'English' ? `<span class="lang-badge" title="${escapeHtml(card.language)}">${escapeHtml(card.language)}</span>` : ''}
+          ${isUnmatched(card) ? '<span class="unmatched-badge" role="img" aria-label="Unmatched card" title="Unmatched card">?</span>' : ''}
           ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
           ${priceBadge(card)}
           ${stockBadge(card)}
@@ -1053,6 +1070,11 @@ function updateCurve() {
   const stats = deckStats(mainDeck, info, pricesEnabled() ? collectionValue(mainDeck) : null);
   els.curvePanel.innerHTML = deckStatsHtml(stats, { loading: infoLoading }) + curveHtml(manaCurve(mainDeck, info), { loading: infoLoading });
 }
+els.curvePanel.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-curve-retry]')) return;
+  infoAsked = '';
+  updateCurve();
+});
 els.curveToggle.addEventListener('click', () => {
   els.curveToggle.setAttribute('aria-expanded', String(!isOpen(els.curveToggle)));
   infoAsked = '';
@@ -1815,7 +1837,6 @@ function showShareLink(share) {
   els.shareLink.value = share ? share.url : '';
   els.shareLinkBlock.classList.toggle('hidden', !share);
   els.shareMake.classList.toggle('hidden', !!share);
-  els.shareIntro.classList.toggle('hidden', !!share);
 }
 function shareFailed(err) {
   els.shareError.textContent = err.message || 'Something went wrong';
@@ -1833,15 +1854,14 @@ function publicAddress(list) {
 }
 function showPublic(page) {
   publicPage = page;
-  const words = kindWords(kindOf(sharing));
   els.sharePublicBlock.classList.remove('hidden');
   els.sharePublicLink.classList.toggle('hidden', !page);
   els.sharePublicCopy.classList.toggle('hidden', !page);
   els.sharePublicLink.value = page ? page.url : '';
-  els.sharePublicToggle.textContent = page ? 'Stop being public' : 'Make it public';
-  els.sharePublicIntro.textContent = page
-    ? `Anyone can open this address, no link needed. It shows your username and your ${words.singular}, and follows it as it syncs.`
-    : `Put your ${words.singular} on a page anyone can open at ${publicAddress(sharing)}. That address shows your username. You can take it down any time.`;
+  els.sharePublicToggle.setAttribute('aria-checked', String(!!page));
+  // off: the address it would have; on: the address it has, in the box to copy from
+  els.sharePublicAddress.classList.toggle('hidden', !!page);
+  els.sharePublicAddress.textContent = publicAddress(sharing).replace(/^https?:\/\//, '');
 }
 async function changePublic() {
   if (!sharing) return;
@@ -2057,6 +2077,40 @@ els.fab.addEventListener('click', () => {
   if (IS_WEB) openSearchModal();
   else els.choiceModal.classList.remove('hidden');
 });
+// an empty list offers its way in: Scan and Search for a binder (the website only searches), Add cards for the others
+function showEmptyActions(kind) {
+  const binder = kind === 'collection';
+  els.detailEmpty.classList.toggle('is-binder', binder);
+  document.getElementById('empty-scan-btn').classList.toggle('hidden', !binder);
+  document.getElementById('empty-search-btn').classList.toggle('hidden', !binder);
+  document.getElementById('empty-add-btn').classList.toggle('hidden', binder);
+  document.getElementById('empty-extras-btn').classList.toggle('hidden', kind !== 'tradelist');
+}
+document.getElementById('empty-scan-btn').addEventListener('click', () => openScanModal());
+document.getElementById('empty-search-btn').addEventListener('click', () => openSearchModal());
+document.getElementById('empty-add-btn').addEventListener('click', () => els.fab.click());
+document.getElementById('empty-extras-btn').addEventListener('click', () => openTradeExtras(collections, reloadCollections));
+
+// a one-time callout on the tick button, when a deck seen empty gets its first card
+const TICK_TIP_KEY = 'binder_tick_tip_seen';
+let emptyDeck = '';   // the deck last drawn with no cards
+let tipDeck = '';     // the deck the callout is showing on
+const tickTip = document.getElementById('own-check-tip');
+function updateTickTip(isDeck, total) {
+  const id = activeCollection.id;
+  if (isDeck && total === 0) emptyDeck = id;
+  else if (isDeck && emptyDeck === id) {
+    let seen = false;
+    try { seen = localStorage.getItem(TICK_TIP_KEY) === '1'; localStorage.setItem(TICK_TIP_KEY, '1'); } catch (e) { /* shown again another time */ }
+    if (!seen) tipDeck = id;
+    emptyDeck = '';
+  }
+  tickTip.classList.toggle('hidden', !(isDeck && total > 0 && tipDeck === id));
+}
+const dismissTickTip = () => { tipDeck = ''; tickTip.classList.add('hidden'); };
+tickTip.addEventListener('click', dismissTickTip);
+els.ownCheckBtn.addEventListener('click', dismissTickTip);
+
 els.choiceCancelBtn.addEventListener('click', () => els.choiceModal.classList.add('hidden'));
 els.choiceModal.addEventListener('click', (e) => { if (e.target === els.choiceModal) els.choiceModal.classList.add('hidden'); });
 
@@ -2426,6 +2480,7 @@ function checkFrameForAutoCapture() {
     const swapped = noCardStreak === 0 && frameDifference(score.gray, capturedGray) > SWAP_DIFF_THRESHOLD;
     if (!gone && !swapped) {
       autoGoodStreak = 0;
+      setRingProgress(0);
       els.scanHint.textContent = 'Added — show the next card';
       els.scanNextBtn.classList.remove('hidden');
       return;
@@ -2447,22 +2502,26 @@ function checkFrameForAutoCapture() {
   // A sharp, bright frame is not enough: a blank wall is both. The live detector must have seen a card.
   if (cardStreak < CARD_FRAMES_TO_CAPTURE) {
     autoGoodStreak = 0;
+    setRingProgress(0);
     els.scanHint.textContent = 'Point the camera at a card';
     return;
   }
   if (sharpOk && brightnessOk) {
     autoGoodStreak++;
+    setRingProgress(autoGoodStreak / AUTO_CONSECUTIVE_GOOD_FRAMES);
     els.scanHint.textContent = autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES ? 'Got it — capturing…' : 'Good shot — hold still…';
     if (autoGoodStreak >= AUTO_CONSECUTIVE_GOOD_FRAMES) {
       performCapture();
     }
   } else {
     autoGoodStreak = 0;
+    setRingProgress(0);
     els.scanHint.textContent = brightnessOk ? 'Hold the card steady in view' : 'Improve lighting on the card';
   }
 }
 
 function clearBboxOverlay() {
+  hideRing();
   const canvas = els.scanBboxOverlay;
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -2559,6 +2618,10 @@ function drawLiveShape(detection, imageWidth, imageHeight) {
   }
   ctx.stroke();
   ctx.setLineDash([]);
+  const corners = detection.quad && detection.quad.length === 4
+    ? detection.quad
+    : [{ x: detection.bbox.x0, y: detection.bbox.y0 }, { x: detection.bbox.x1, y: detection.bbox.y1 }];
+  ringAround(corners.map((p) => _mapPoint(p.x, p.y, t)));
 }
 
 // -----------------------------------------------------------------
@@ -2676,6 +2739,7 @@ async function performCapture() {
     autoGoodStreak = 0;
     if (els.scanVideo.srcObject) startAutoDetect();
   } catch (err) {
+    setRingProgress(0);
     els.scanMeta.textContent = err.message || 'Could not identify that card — try again';
     els.scanHint.textContent = err.bbox ? 'Card detected — no match found' : 'Hold the card steady in view';
     capturingFrame = false;
@@ -2721,6 +2785,7 @@ async function addScannedCard(card, grayAtCapture) {
   els.scanHint.textContent = 'Added — show the next card';
   els.scanNextBtn.classList.remove('hidden');
   clearBboxOverlay();
+  showTick();
   els.scanFrame.classList.add('is-added');
   setTimeout(() => els.scanFrame.classList.remove('is-added'), 350);
   if (navigator.vibrate) navigator.vibrate(25);

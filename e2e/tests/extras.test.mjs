@@ -17,7 +17,9 @@ test('Trade extras lists spare copies and puts them on the tradelist', async () 
   await page.click('.tab-btn[data-tab="collection"]');
   await page.click('#trade-extras-btn');
   await page.waitForSelector('.extras-row');
-  assert.match(await page.textContent('.extras-row'), /Lightning Bolt.*2 spare/);
+  assert.match(await page.textContent('.extras-row'), /Lightning Bolt.*\+2.*2 spare \(have 6, keep 4\)/);
+  assert.equal(await page.locator('.extras-row .pip').count(), 4, 'a dot for each copy kept');
+  assert.equal(await page.locator('.sheet-body .stat-tile').count(), 2);
   await page.click('#extras-to-tradelist');
   await page.waitForSelector('.extras-row', { state: 'detached' });
   const traded = await page.evaluate(async () => {

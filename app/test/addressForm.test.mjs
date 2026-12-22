@@ -48,6 +48,7 @@ test('the dropdown rows: saved addresses first, then what the lookup found, and 
   assert.equal(suggestionRows(saved, found).note, '');
   assert.deepEqual(suggestionRows(saved, null), { rows: saved, note: '' }, 'nothing asked yet: just the saved ones, no words');
   assert.equal(suggestionRows([], { results: [], unavailable: true }).note, "Address suggestions aren't available right now: type the address in.", 'down is not the same as no match');
+  assert.equal(suggestionRows([], { results: [], unavailable: true }).down, true);
   assert.equal(suggestionRows([], { results: [] }).note, 'No matching address found: type it in.');
   assert.equal(suggestionRows(saved, { results: [], unavailable: true }).note, '', 'a saved address is still something to pick');
   const many = { results: Array.from({ length: 10 }, (_, i) => ({ line1: `${i} Road`, city: 'X', region: 'TX', postal: '1' })) };

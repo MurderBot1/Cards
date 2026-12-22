@@ -187,6 +187,7 @@ test('checkout: nothing is reserved, Stripe gets the lines and the save-card box
   assert.equal(sales.length, 1);
   assert.equal(sales[0].shipTo.line1, ADDRESS.line1);
   assert.equal(sales[0].canShip, true);
+  assert.deepEqual([sales[0].payoutWait, sales[0].releaseAt], [3 * 24 * 3600, null], 'a new seller: paid 3 days after delivery, no fixed date yet');
   assert.doesNotMatch(JSON.stringify(sales), /example\.com/);
   assert.equal((await shop.call('POST', '/api/shop/orders/sync', { orderId: res.data.orderId }, 'carol')).status, 404);
 });

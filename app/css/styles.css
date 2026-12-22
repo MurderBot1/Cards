@@ -953,13 +953,7 @@ svg {
 .scan-torch svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 .scan-torch[aria-pressed="true"] { background: #FACC15; color: #1A1A2E; }
 .scan-torch[aria-pressed="true"] svg { fill: currentColor; }
-.scan-auto-note {
-  font-size: 0.72rem;
-  color: var(--text-dim);
-  text-align: center;
-  margin-top: 10px;
-  line-height: 1.4;
-}
+.scan-auto-note { justify-content: center; margin-top: 10px; }
 .scan-hint {
   position: absolute;
   bottom: 14px;
@@ -2024,7 +2018,25 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .pill[data-tone="go"] { background: rgba(90, 160, 255, 0.16); color: #7db4ff; }
 .pill[data-tone="done"] { background: rgba(76, 195, 138, 0.16); color: var(--success); }
 .pill[data-tone="bad"] { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
-.pill[data-tone="hold"] { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
+.pill[data-tone="hold"] { background: rgba(255, 140, 50, 0.16); color: var(--warn); }
+
+/* ---- selling, cart and orders: icons and states in place of sentences ---- */
+:root { --warn: #FF9438; }
+:root[data-theme="light"] { --warn: #A84B00; }
+.mini-icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sheet-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.sheet-title-row .sheet-title { margin-bottom: 0; }
+.private-chip { gap: 5px; white-space: nowrap; }
+.field-input.is-invalid, .segmented.is-invalid { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.sheet--seller .field-hint--error { margin: -2px 0 8px; }
+.segmented button:disabled { opacity: 0.5; cursor: default; }
+.soon-tag { display: inline-block; padding: 1px 5px; border-radius: 999px; border: 1px solid currentColor; font-size: 0.6rem; font-weight: 600; text-transform: uppercase; }
+.pay-btn { flex-wrap: nowrap; }
+.confirm-spinner { margin: 0 auto 8px; }
+.steps li.is-hold { color: var(--warn); font-weight: 600; }
+.steps li.is-hold::before { background: var(--warn); }
+.steps-note { margin: -4px 0 8px; text-align: center; font-size: var(--text-xs); color: var(--warn); }
+.payout-when { font-weight: 600; }
 
 .placed { text-align: center; padding: 8px 4px 4px; }
 .placed h2 { font-size: 1.4rem; margin: 10px 0 4px; animation: rise-in var(--dur-slow) var(--ease-out) 380ms backwards; }
@@ -2159,3 +2171,97 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
   #print-page .print-qty { display: inline-block; min-width: 2em; font-weight: 700; }
   #print-page .print-set { color: #666; font-size: 10pt; }
 }
+
+/* ---- shown rather than written: empty lists, spare copies, account switch, mana curve offline ---- */
+#collection-detail-empty { padding: 40px 8px; }
+#collection-detail-empty.is-binder .empty-icon { display: none; }
+.empty-stage { display: grid; width: 100%; max-width: 420px; margin-top: 10px; }
+.empty-stage > * { grid-area: 1 / 1; }
+.ghost-grid { display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ghost-card { aspect-ratio: 5 / 7; border: 1.5px dashed var(--border-strong); border-radius: 8px; opacity: 0.6; }
+.is-binder .ghost-grid { display: grid; }
+.empty-actions { align-self: center; justify-self: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.empty-actions .btn { flex: 0 0 auto; width: auto; }
+.empty-big { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 120px; min-height: 100px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 650; cursor: pointer; box-shadow: var(--shadow-card); }
+.empty-big:hover { background: var(--surface-3); }
+.empty-big svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.empty-big.hidden { display: none; }
+.deck-tools { position: relative; }
+.tick-tip { position: absolute; top: calc(100% + 8px); left: 0; z-index: 15; width: max-content; max-width: 240px; padding: 8px 12px; border: 0; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
+.tick-tip::before { content: ''; position: absolute; top: -5px; left: 16px; border: 5px solid transparent; border-top: 0; border-bottom-color: var(--accent); }
+.tick-tip.hidden { display: none; }
+.stock-badge svg { width: 0.95em; height: 0.95em; margin-right: 3px; vertical-align: -0.12em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; }
+.game-icons { display: flex; justify-content: space-around; gap: 8px; margin-top: 12px; }
+.game-icons.hidden { display: none; }
+.game-icons-item { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-dim); }
+.game-icon { width: 34px; height: 34px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.game-icon--mtg { stroke: #E8B24D; }
+.game-icon--pokemon { stroke: #F2A33C; }
+.game-icon--yugioh { stroke: #7A5CFF; }
+.extras-key { display: flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-dim); }
+.extras-row .extras-count { display: flex; align-items: center; gap: 8px; }
+.pips { display: inline-flex; align-items: center; gap: 3px; }
+.pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
+.merge-graphic { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 14px 0; }
+.merge-account { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 6px; }
+.merge-account svg { width: 36px; height: 36px; }
+.merge-graphic svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.merge-name { max-width: 100%; font-weight: 600; font-size: var(--text-sm); overflow-wrap: anywhere; text-align: center; }
+.merge-move { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-dim); }
+.merge-move svg { width: 28px; height: 28px; }
+.curve-offline { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 8px; }
+.curve-ghost { display: flex; align-items: flex-end; gap: 8px; width: 100%; height: 70px; }
+.curve-ghost span { flex: 1; border-radius: 4px 4px 0 0; background: var(--surface-3); }
+.curve-offline-note { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-sm); color: var(--text-dim); }
+.curve-offline-note svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.curve-offline .btn { width: auto; }
+.address-manual { margin-left: 6px; padding: 1px 8px; }
+.address-manual.hidden { display: none; }
+/* (a narrow phone: the badges go onto another line rather than under the quantity buttons) */
+.card-row--owned .card-meta { flex-wrap: wrap; }
+/* chips that stand in for a sentence (import, scan, share) */
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; list-style: none; padding: 0; margin: 10px 0 0; }
+.chip-row.scan-auto-note { margin-top: 10px; }
+.chip--icon { gap: 6px; }
+.chip--icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.chip--warn { border: 1px solid var(--gold); background: transparent; color: var(--gold); min-height: 32px; cursor: pointer; font-family: inherit; }
+.chip--warn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.unmatched-badge { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; border: 1px solid var(--gold); color: var(--gold); font-size: 0.7rem; font-weight: 700; vertical-align: middle; }
+
+/* import: tap the card name column */
+.import-columns-title { margin: 14px 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.import-columns-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.import-columns-table { border-collapse: collapse; width: 100%; font-size: var(--text-xs); }
+.import-columns-table th, .import-columns-table td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.import-columns-table td { padding: 6px 10px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.import-columns-table tr:last-child td { border-bottom: none; }
+.import-columns-table th button { display: block; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.import-columns-table th button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.import-columns-table .is-name, .import-columns-table .is-name button { background: var(--accent-glow); color: var(--accent-text); }
+.import-header-check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--text-sm); color: var(--text-dim); }
+#modal-import.is-done :is(.import-apps, #import-file, label[for="import-file"], .import-paste, #import-new-group, #import-game-group, #import-columns, #import-cancel) { display: none; }
+
+/* bulk scan: the ring that fills while the card is held steady, then the tick */
+.scan-ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.scan-ring-fill { fill: none; stroke: #4ADE80; stroke-width: 5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset 0.5s linear; }
+.scan-tick { position: absolute; top: 50%; left: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; display: grid; place-items: center; border-radius: 50%; background: #4ADE80; color: #06210F; pointer-events: none; animation: pop var(--dur-slow) var(--ease-spring); }
+.scan-tick svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* delete a list: what is about to go */
+.delete-preview { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.delete-thumbs { display: flex; justify-content: center; gap: 6px; margin-bottom: 6px; }
+.delete-thumbs img { width: 52px; aspect-ratio: 5 / 7; object-fit: cover; border-radius: 4px; background: var(--surface-3); }
+.delete-name { font-weight: 650; overflow-wrap: anywhere; }
+.delete-count { font-size: var(--text-sm); color: var(--text-dim); }
+.delete-warning { text-align: center; }
+
+/* share: the public page switch */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.switch-row:disabled { opacity: 0.5; cursor: default; }
+.switch-row .share-public-title { margin: 0; }
+.switch { position: relative; flex-shrink: 0; width: 44px; height: 26px; border-radius: 13px; background: var(--surface-3); border: 1px solid var(--border-strong); transition: background-color var(--dur) var(--ease-out); }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform var(--dur) var(--ease-out); }
+.switch-row[aria-checked="true"] .switch { background: var(--accent); border-color: var(--accent); }
+.switch-row[aria-checked="true"] .switch::after { transform: translateX(18px); background: var(--on-accent); }
+.switch-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.share-public-address { font-size: var(--text-sm); color: var(--text-faint); overflow-wrap: anywhere; }

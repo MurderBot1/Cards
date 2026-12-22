@@ -142,6 +142,7 @@
         </div>
         <div class="deck-tools">
           <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
+          <button class="tick-tip hidden" id="own-check-tip" type="button" aria-label="Tip: the tick button marks cards you own. Dismiss">Mark cards you own <span aria-hidden="true">&times;</span></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-hand-btn" type="button" aria-label="Sample hand" title="Sample hand"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="14" rx="1.5" transform="rotate(-10 8 13)"/><rect x="11" y="5" width="10" height="14" rx="1.5" transform="rotate(8 16 12)"/></svg></button>
           <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
@@ -225,7 +226,15 @@
             <svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg>
           </div>
           <h2 id="collection-detail-empty-title">This binder is empty</h2>
-          <p id="collection-detail-empty-text">Tap + to add cards.</p>
+          <div class="empty-stage">
+            <div class="ghost-grid" aria-hidden="true"><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span><span class="ghost-card"></span></div>
+            <div class="empty-actions">
+              <button class="empty-big" type="button" id="empty-scan-btn" data-app-only><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 011-1h3M20 8V5a1 1 0 00-1-1h-3M4 16v3a1 1 0 001 1h3M20 16v3a1 1 0 01-1 1h-3"/><rect x="7" y="9" width="10" height="6" rx="1"/></svg><span>Scan</span></button>
+              <button class="empty-big" type="button" id="empty-search-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><span>Search</span></button>
+              <button class="btn btn-primary" type="button" id="empty-add-btn">Add cards</button>
+              <button class="btn btn-secondary" type="button" id="empty-extras-btn">From my extras</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -527,7 +536,12 @@
       <label class="field-label" for="new-collection-name">Name</label>
       <input class="field-input" id="new-collection-name" type="text" placeholder="e.g. Modern Deck Staples" maxlength="40">
     </div>
-    <p class="field-hint" id="new-collection-hint">Magic, Pok&eacute;mon and Yu-Gi-Oh! cards all fit.</p>
+    <p class="field-hint hidden" id="new-collection-hint"></p>
+    <div class="game-icons hidden" id="new-collection-games" role="list" aria-label="Games a collection can hold">
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--mtg" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M12 8l3.5 4-3.5 4-3.5-4z"/></svg><span>Magic</span></span>
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--pokemon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 12a3.5 3.5 0 107 0 3.5 3.5 0 10-7 0M8.5 12h7"/></svg><span>Pok&eacute;mon</span></span>
+      <span class="game-icons-item" role="listitem"><svg class="game-icon game-icon--yugioh" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M12 8l4 7H8z"/></svg><span>Yu-Gi-Oh!</span></span>
+    </div>
     <div id="new-deck-fields" class="hidden">
       <p class="field-label" id="new-deck-game-label">Game</p>
       <div class="segmented segmented--game" id="new-deck-game" role="tablist" aria-labelledby="new-deck-game-label">
@@ -550,7 +564,10 @@
   <div class="sheet">
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="import-title">Import cards</h2>
-    <p class="field-hint">Moxfield, Deckbox, ManaBox, TCGplayer, Archidekt, Delver Lens and Binder&rsquo;s own export (CSV).</p>
+    <ul class="chip-row import-apps" aria-label="Reads CSV files from">
+      <li class="chip">Moxfield</li><li class="chip">Deckbox</li><li class="chip">ManaBox</li><li class="chip">TCGplayer</li>
+      <li class="chip">Archidekt</li><li class="chip">Delver Lens</li><li class="chip">Binder</li><li class="chip chip--accent">CSV</li>
+    </ul>
     <label class="field-label" for="import-file">File</label>
     <input class="field-input" id="import-file" type="file" accept=".csv,.txt,text/csv,text/plain">
     <details class="import-paste">
@@ -569,7 +586,13 @@
         <button data-value="yugioh" role="tab" aria-selected="false">Yu-Gi-Oh!</button>
       </div>
     </div>
+    <div class="hidden" id="import-columns">
+      <p class="import-columns-title" id="import-columns-title">Tap the card name column</p>
+      <div class="import-columns-scroll" id="import-columns-table"></div>
+      <label class="import-header-check"><input type="checkbox" id="import-has-header" checked> First row is headings</label>
+    </div>
     <p class="field-hint" id="import-summary"></p>
+    <div class="chip-row hidden" id="import-result" aria-live="polite"></div>
     <div class="import-preview hidden" id="import-preview" aria-live="polite"></div>
     <p class="field-hint field-hint--error hidden" id="import-error"></p>
     <progress class="setup-bar hidden" id="import-bar" max="1" value="0"></progress>
@@ -646,13 +669,16 @@
       <video id="scan-video" autoplay playsinline muted></video>
       <img id="scan-frozen-frame" class="scan-frozen-frame hidden" alt="">
       <canvas id="scan-bbox-overlay"></canvas>
+      <!-- fills around the card while it is held steady, then a tick (scanRing.js) -->
+      <svg class="scan-ring hidden" id="scan-ring" aria-hidden="true"><rect class="scan-ring-fill" pathLength="100" rx="14"/></svg>
+      <div class="scan-tick hidden" id="scan-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <!-- the phone's flashlight, for scanning in the dark; shown only when the camera has one (torch.js) -->
       <button class="scan-torch hidden" id="scan-torch" type="button" aria-pressed="false" aria-label="Flashlight" title="Flashlight">
         <svg viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></svg>
       </button>
       <p class="scan-hint" id="scan-hint">Hold the card steady in view</p>
     </div>
-    <p class="scan-auto-note">Bulk scan &mdash; hold a card steady and it's added automatically. Then show the next one.</p>
+    <p class="chip-row scan-auto-note"><span class="chip chip--icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>Auto-add</span></p>
     <button class="link-btn hidden" id="scan-next-btn" type="button">Scan next card now</button>
     <p class="scan-meta" id="scan-meta"></p>
     <!-- the cards scanned this session: the newest one shows under the camera, and the rest are behind a handle you
@@ -685,11 +711,11 @@
 <div class="overlay hidden" id="modal-sync-owner">
   <div class="sheet sheet--compact">
     <div class="sheet-handle"></div>
-    <h2 class="sheet-title">Add this device's collections?</h2>
-    <p class="field-hint" id="sync-owner-text"></p>
+    <h2 class="sheet-title">Add to this account?</h2>
+    <div class="merge-graphic" id="sync-owner-graphic" role="img"></div>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="sync-owner-cancel">Sign out</button>
-      <button class="btn btn-primary" id="sync-owner-merge">Add them</button>
+      <button class="btn btn-secondary" id="sync-owner-cancel">Cancel sign-in</button>
+      <button class="btn btn-primary" id="sync-owner-merge">Add to this account</button>
     </div>
   </div>
 </div>
@@ -698,8 +724,13 @@
 <div class="overlay hidden" id="modal-confirm-delete">
   <div class="sheet sheet--compact">
     <div class="sheet-handle"></div>
-    <h2 class="sheet-title">Delete collection?</h2>
-    <p class="field-hint" id="confirm-delete-text">This deletes the collection and every card in it for good.</p>
+    <h2 class="sheet-title" id="confirm-delete-title">Delete collection?</h2>
+    <div class="delete-preview">
+      <span class="delete-thumbs" id="confirm-delete-thumbs" aria-hidden="true"></span>
+      <p class="delete-name" id="confirm-delete-name"></p>
+      <p class="delete-count" id="confirm-delete-count"></p>
+    </div>
+    <p class="field-hint delete-warning">Can&rsquo;t be undone.</p>
     <div class="sheet-actions">
       <button class="btn btn-secondary" id="confirm-delete-cancel">Cancel</button>
       <button class="btn btn-danger" id="confirm-delete-submit">Delete</button>
@@ -786,7 +817,10 @@
   <div class="sheet">
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="share-title">Share this list</h2>
-    <p class="field-hint" id="share-intro">Anyone with the link can view this list. They can&rsquo;t edit it or see your account.</p>
+    <ul class="chip-row" id="share-intro" aria-label="What a link shares">
+      <li class="chip chip--icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>View only</li>
+      <li class="chip chip--icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>No account details</li>
+    </ul>
     <div id="share-link-block" class="hidden">
       <label class="field-label" for="share-link">Link</label>
       <input class="field-input" id="share-link" type="text" readonly>
@@ -799,13 +833,16 @@
       </div>
     </div>
     <div class="share-public hidden" id="share-public-block">
-      <h3 class="share-public-title">Public page</h3>
-      <p class="field-hint" id="share-public-intro"></p>
+      <button class="switch-row" id="share-public-toggle" type="button" role="switch" aria-checked="false">
+        <span class="share-public-title">Public page</span>
+        <span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="share-public-address" id="share-public-address"></p>
       <input class="field-input hidden" id="share-public-link" type="text" readonly>
       <div class="sheet-actions">
         <button class="btn btn-secondary hidden" id="share-public-copy" type="button">Copy address</button>
-        <button class="btn btn-secondary" id="share-public-toggle" type="button">Make it public</button>
       </div>
+      <p class="chip-row"><span class="chip chip--icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>Shows your username</span></p>
     </div>
     <p class="field-hint field-hint--error hidden" id="share-error"></p>
     <div class="sheet-actions">
@@ -836,10 +873,12 @@
 <div class="overlay hidden" id="modal-seller">
   <div class="sheet sheet--seller">
     <div class="sheet-handle"></div>
-    <h2 class="sheet-title" id="seller-sheet-title">Register to sell</h2>
-    <p class="field-hint">Only you see these. Bank and card numbers are never entered here.</p>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title" id="seller-sheet-title">Register to sell</h2>
+      <span class="chip private-chip" title="Only you see these details"><svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>Private<span class="sr-only">: only you see these details</span></span>
+    </div>
     <label class="field-label" for="seller-name">Full legal name</label>
-    <input class="field-input" id="seller-name" type="text" autocomplete="name" placeholder="As on your ID" maxlength="100">
+    <input class="field-input" id="seller-name" type="text" autocomplete="name" placeholder="First and last, as on your ID" maxlength="100">
     <label class="field-label" for="seller-phone">Phone number</label>
     <input class="field-input" id="seller-phone" type="tel" autocomplete="tel" placeholder="+1 555 123 4567" maxlength="30">
     <label class="field-label" for="seller-line1">Address</label>

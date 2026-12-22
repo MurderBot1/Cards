@@ -29,10 +29,10 @@ export function cleanSeller(body) {
   if (!body || typeof body !== 'object') return { error: 'Fill in the form' };
   const legalName = squash(body.legalName);
   if (legalName.length < 3 || legalName.length > 100 || !NAME_RE.test(legalName) || !/\S+ \S+/.test(legalName)) {
-    return { error: 'Enter your full legal name: first and last name, as on your ID' };
+    return { error: 'Enter your first and last name' };
   }
   const phone = cleanPhone(body.phone);
-  if (!phone) return { error: 'Enter a phone number (digits, with + for a country code)' };
+  if (!phone) return { error: 'Enter a phone number' };
 
   const a = body.address && typeof body.address === 'object' ? body.address : {};
   const line1 = squash(a.line1);
@@ -50,7 +50,7 @@ export function cleanSeller(body) {
 
   const payout = body.payout && typeof body.payout === 'object' ? body.payout : { kind: 'stripe' };
   const kind = payout.kind === undefined ? 'stripe' : payout.kind;
-  if (!PAYOUT_KINDS.includes(kind)) return { error: 'Pick how you want to be paid: bank or debit card, Venmo or PayPal' };
+  if (!PAYOUT_KINDS.includes(kind)) return { error: 'Pick how you want to be paid' };
   let ref = '';
   if (kind === 'venmo') {
     if (country !== 'US') return { error: 'Venmo is only available to sellers in the United States' };

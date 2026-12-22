@@ -11,9 +11,10 @@ import { accountRequest } from './api.js';
 import { getSession } from './session.js';
 import { IS_WEB } from './env.js';
 import { showToast } from './ui.js';
+import { shopApi } from './shopApi.js';
 import { openExternal } from './updates.js';
 import { abandonTab, reserveTab, showInTab } from './links.js';
-import { SELLER_COUNTRIES, cleanSeller, countryName, sellerStatus } from './sellerProfile.js';
+import { SELLER_COUNTRIES, cleanSeller, countryName, errorField, payoutOff, sellerStatus } from './sellerProfile.js';
 import { openMyListings } from './listingsView.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,9 +114,14 @@ export function refreshShop() {
 
 // ---- the registration sheet ---------------------------------------------------------------------------------------
 
-function setPayout(kind) {
+function setPayout(wanted) {
+  const kind = payoutOff(wanted, payments) ? 'stripe' : wanted;
   payoutKind = kind;
   els.payout.querySelectorAll('button').forEach((b) => {
+    const off = payoutOff(b.dataset.value, payments);
+    b.disabled = off;
+    b.querySelector('.soon-tag')?.remove();
+    if (off) b.insertAdjacentHTML('beforeend', ' <span class="soon-tag">Soon</span>');
     b.classList.toggle('is-selected', b.dataset.value === kind);
     b.setAttribute('aria-selected', String(b.dataset.value === kind));
   });
@@ -145,9 +151,25 @@ function fillCountries() {
   }
 }
 
+/** Shows the message under the box it is about, and marks that box; one about no box goes above the buttons. */
 function showError(message) {
+  els.modal.querySelectorAll('.is-invalid').forEach((el) => {
+    el.classList.remove('is-invalid');
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-describedby');
+  });
   els.error.textContent = message;
   els.error.classList.toggle('hidden', !message);
+  const field = message ? $(`seller-${errorField(message)}`) : null;
+  if (!field) {
+    els.save.parentElement.before(els.error);
+    return;
+  }
+  field.classList.add('is-invalid');
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', els.error.id);
+  (field.closest('.seller-row') || field).after(els.error);
+  if (field.focus) field.focus();
 }
 
 function openSheet() {
@@ -215,11 +237,19 @@ async function save() {
   }
 }
 
-function remove() {
+async function remove() {
+  els.remove.disabled = true;
+  let live = null;   // how many listings are for sale now, when the service can say
+  try {
+    const { listings } = await shopApi.myListings();
+    live = listings.filter((l) => l.status === 'active' && l.quantity > 0).length;
+  } catch (e) { /* the words below do without the number */ }
+  els.remove.disabled = false;
+  const listings = `${live} listing${live === 1 ? '' : 's'}`;
   askPassword({
     title: 'Remove your seller profile',
-    text: 'Your listings come down and your seller details are deleted.',
-    confirmLabel: 'Remove it',
+    text: live === null ? 'Listings come down. Seller details are deleted.' : `${live ? `${listings} for sale now. ` : 'Nothing is for sale now. '}Seller details are deleted.`,
+    confirmLabel: live ? `Remove ${listings}` : 'Remove profile',
     onConfirm: async (password) => {
       await accountRequest('/seller/delete', { token: getSession().token, body: { password } });
       seller = null;
