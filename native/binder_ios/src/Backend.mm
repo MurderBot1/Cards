@@ -35,12 +35,14 @@ std::filesystem::path frontend_dir() {
     return std::filesystem::path(NSBundle.mainBundle.bundlePath.UTF8String) / "frontend";
 }
 
-// The catalog and models are large and can be downloaded again, so keep them out of iCloud/iTunes backups.
-void exclude_from_backup(const std::filesystem::path& dir) {
+// Whether iCloud/iTunes backups skip `dir` (and everything in it).
+void set_excluded_from_backup(const std::filesystem::path& dir, bool excluded) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:dir.c_str()] isDirectory:YES];
-    [url setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    NSError* error = nil;
+    if (![url setResourceValue:(excluded ? @YES : @NO) forKey:NSURLIsExcludedFromBackupKey error:&error])
+        NSLog(@"[Binder] could not set the backup flag: %@", error.localizedDescription);
 }
 
 void log_line(const std::string& message) { NSLog(@"[Binder] %s", message.c_str()); }
@@ -66,8 +68,13 @@ int start_backend(bool download_now) {
         // The catalog isn't in the app: fetch it on first launch through NSURLSession (there is no libcurl on iOS).
         app_options.download_missing_data = download_now;
         app_options.make_transport = [] { return std::make_unique<UrlSessionTransport>(); };
+        const std::filesystem::path downloaded = app_options.paths.data_dir;
         auto app = std::make_unique<binder::App>(std::move(app_options));
-        exclude_from_backup(user_data_dir());
+        // The catalog and models are large and can be downloaded again, so only their directory is left out of
+        // backups. The collections (db.json, beside it) are backed up; earlier versions excluded the whole directory,
+        // so that flag is cleared here.
+        set_excluded_from_backup(user_data_dir(), false);
+        set_excluded_from_backup(downloaded, true);
 
         // the same port every launch, so the page keeps its origin and with it its localStorage (sign-in, settings)
         int bound = app->bind_preferred_port("127.0.0.1", binder::kMobilePort);
