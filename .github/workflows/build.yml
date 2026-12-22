@@ -43,7 +43,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: find
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,15 +72,20 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Frontend unit tests
         run: node --test app/test/*.test.mjs
 
+      # (the Node version wrangler 4 needs, see cloudflare/package.json)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
       - name: Account service tests
         working-directory: cloudflare
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
 
   # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
@@ -90,7 +95,7 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Browser tests (Playwright)
         working-directory: e2e
@@ -110,7 +115,7 @@ jobs:
     if: needs.reuse.outputs.skip != 'true'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install C++ build dependencies
         run: |
@@ -143,17 +148,17 @@ jobs:
     if: github.event_name != 'create' || github.event.ref_type == 'branch'
     steps:
       # (this job runs third-party Python: leave no token behind in the checkout, and pin everything it downloads)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: cache
         with:
           path: models
           key: models-${{ hashFiles('native/cardnet/export/*.py', 'native/cardnet/export/requirements.txt', 'native/cardnet/assets/en_dict.txt') }}-v2
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           python-version: "3.11"
@@ -205,7 +210,7 @@ jobs:
           PY
           ls -l models
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: models
           path: models
@@ -227,14 +232,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: src
           persist-credentials: false
           sparse-checkout: |
             scripts
             native/binder
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: models
@@ -261,7 +266,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: models
@@ -288,7 +293,7 @@ jobs:
     runs-on: windows-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -305,12 +310,12 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: windows-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -361,7 +366,7 @@ jobs:
           Start-Sleep -Seconds 3
           Stop-Process -Name binder -Force -ErrorAction SilentlyContinue   # a silent install starts the app
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-windows
           path: Binder-windows-setup.exe
@@ -373,7 +378,7 @@ jobs:
     runs-on: macos-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -390,12 +395,12 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: macos-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -436,7 +441,7 @@ jobs:
           test -f /tmp/binder-dmg/Binder.app/Contents/Resources/frontend/index.html
           hdiutil detach /tmp/binder-dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-macos-arm64
           path: Binder-macos-arm64.dmg
@@ -449,7 +454,7 @@ jobs:
     runs-on: ubuntu-22.04
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -466,7 +471,7 @@ jobs:
 
       # Shipped as the app's data/ (the app copies it into the user's data directory on first launch). Must be in
       # place before CMake configures, which is when the install rules look at that folder.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
@@ -476,7 +481,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: linux-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -512,7 +517,7 @@ jobs:
           test -f /usr/share/applications/binder.desktop
           /usr/bin/binder --help
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-linux
           path: Binder-linux-amd64.deb
@@ -524,7 +529,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The version this build reports to the app (js/version.js), so it can tell when a newer release exists. A
       # release run (a v* tag, or a manual run with a version) stamps that version; everything else says "dev",
@@ -539,7 +544,7 @@ jobs:
           echo "BINDER_VERSION=${RELEASE_VERSION}" >> "$GITHUB_ENV"
           cat app/js/version.js
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
@@ -548,17 +553,17 @@ jobs:
       # package list includes the legacy "tools" package, which sdkmanager
       # no longer has, so install nothing extra and just accept licenses
       # (Gradle/AGP downloads the platform + build-tools it needs).
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: ""
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # (no gradle-version: the build uses the wrapper committed in android/, which pins Gradle and its checksum, and
+      # android/gradle/verification-metadata.xml pins every dependency)
 
       # The native backend is built by CMake through the NDK, once per ABI; OpenCV is by far the slow part, and
       # the CMake build directories hold it, so cache them.
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: android/app/.cxx
           key: android-cxx-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -571,8 +576,8 @@ jobs:
         # failed whole builds and releases several times; the limit clears within a minute or two, so try again a few times.
         run: |
           for attempt in 1 2 3 4 5; do
-            gradle assembleRelease && exit 0
-            echo "::warning::gradle assembleRelease failed (attempt ${attempt} of 5)"
+            ./gradlew assembleRelease && exit 0
+            echo "::warning::gradlew assembleRelease failed (attempt ${attempt} of 5)"
             [ "${attempt}" -lt 5 ] && sleep $((attempt * 60))
           done
           exit 1
@@ -582,7 +587,7 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk Binder-android-debug.apk
         working-directory: android
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-android-debug
           path: android/Binder-android-debug.apk
@@ -599,7 +604,7 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.android.result == 'success' && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || (github.event_name == 'workflow_dispatch' && inputs.version != '')) }}
     environment: android-signing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Binder-android-debug
           path: unsigned
@@ -624,7 +629,7 @@ jobs:
           rm "${RUNNER_TEMP}/binder.keystore"
           "${apksigner}" verify --print-certs signed/Binder-android-debug.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-android-signed
           path: signed/Binder-android-debug.apk
@@ -639,7 +644,7 @@ jobs:
     runs-on: macos-latest
     if: ${{ !failure() && !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Stamp the app version
         shell: bash
@@ -659,12 +664,12 @@ jobs:
           echo "IOS_BUILD=${IOS_BUILD}" >> "$GITHUB_ENV"
 
       # Shipped inside the app as data/ (the models), copied to the app's data directory on first launch.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: models
           path: native/binder/packaging/bundled_data
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .deps
           key: ios-deps-${{ hashFiles('native/cmake/Deps.cmake') }}
@@ -692,7 +697,7 @@ jobs:
           zip -qry Binder-ios-unsigned.ipa Payload
           ls -l Binder-ios-unsigned.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Binder-ios-unsigned
           path: Binder-ios-unsigned.ipa
@@ -730,7 +735,7 @@ jobs:
       attestations: write
     steps:
       # only the signing script and the public key
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: src
           persist-credentials: false
@@ -738,7 +743,7 @@ jobs:
             scripts
             native/binder
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts  # one folder per artifact
 
@@ -776,7 +781,7 @@ jobs:
       # Records which workflow run built each file (`gh attestation verify <file> --repo <owner>/<repo>`). Extra evidence
       # only, so a problem with the attestation service doesn't stop a release.
       - name: Attest the release files
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         continue-on-error: true
         with:
           subject-path: release/*
@@ -829,8 +834,10 @@ jobs:
     steps:
       - name: Work out which release this run published
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}  # through env, never pasted into the script
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${{ inputs.version }}"
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${VERSION}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then tag="${GITHUB_REF_NAME}"
           else tag=latest; fi
           echo "TAG=${tag}" >> "$GITHUB_ENV"
@@ -910,7 +917,7 @@ jobs:
 
       - name: Android - install, launch, check for a crash
         if: matrix.name == 'Android'
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           arch: x86_64

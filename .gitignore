@@ -26,3 +26,8 @@ android/app/src/main/assets/frontend
 
 # The private half of the update signing key (scripts/setup-update-signing.sh)
 update-signing.key
+
+# Local Wrangler secrets (the Worker's variables for `wrangler dev`)
+.dev.vars*
+.env
+.env.*

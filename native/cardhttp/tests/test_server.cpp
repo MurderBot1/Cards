@@ -93,14 +93,14 @@ int main() {
 
     // ---- multipart upload (binary-safe) + form fields
     std::string blob("\x89PNG\0\1\2\xff", 8);
-    httplib::MultipartFormDataItems items = {
+    httplib::UploadFormDataItems items = {
         {"image", blob, "card.png", "image/png"},
         {"game", "mtg", "", ""},
     };
     r = cli.Post("/api/upload", items);
     CHECK(r && r->status == 200);
     if (r) CHECK_EQ(r->body, std::string("card.png|image/png|8|mtg"));
-    httplib::MultipartFormDataItems no_file = {{"game", "mtg", "", ""}};
+    httplib::UploadFormDataItems no_file = {{"game", "mtg", "", ""}};
     r = cli.Post("/api/upload", no_file);
     CHECK(r && r->status == 400);
 

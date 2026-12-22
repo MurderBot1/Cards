@@ -34,11 +34,24 @@ server can serve them.
 
 1. Install the Android SDK (Android Studio, or the command-line tools) and JDK 17. The Android Gradle Plugin downloads
    the NDK and CMake 3.22 it needs.
-2. `cd android && gradle assembleRelease` (the variant CI ships; `assembleDebug` also works) (or open `android/` in Android Studio). The first build compiles OpenCV for each
+2. `cd android && ./gradlew assembleRelease` (`gradlew.bat` on Windows; the variant CI ships; `assembleDebug` also works) (or open `android/` in Android Studio). The first build compiles OpenCV for each
    ABI (`arm64-v8a` and `x86_64`), which takes a while; later builds reuse it.
 3. `minSdk` is 24 (the NDK-side minimum for ONNX Runtime and `std::filesystem`); `compileSdk`/`targetSdk` are 34.
 
 That gives an app that launches, shows the collection UI and lets you browse/add/edit cards. Scanning needs a catalog.
+
+## Dependency verification
+
+The wrapper pins the Gradle version and its checksum, and `gradle/verification-metadata.xml` pins the SHA-256 of every
+plugin and library, so a build fails on anything that isn't listed. After changing a dependency or plugin version,
+regenerate it and review the diff:
+
+```
+cd android && ./gradlew --write-verification-metadata sha256 assembleRelease assembleDebug
+```
+
+Gradle only records the `aapt2` jar for the system it runs on. When the Android Gradle Plugin version changes, also add the
+`linux` (CI), `osx` and `windows` jars of the new `com.android.tools.build:aapt2` version from Google Maven.
 
 ## The card catalog and models
 

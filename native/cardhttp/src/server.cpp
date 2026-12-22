@@ -93,13 +93,10 @@ Request convert(const httplib::Request& h, const std::vector<std::string>& names
         r.headers.emplace(std::move(name), hd.second);
     }
     for (size_t i = 0; i < names.size() && i + 1 < h.matches.size(); ++i) r.params[names[i]] = h.matches[i + 1];
-    // httplib reports every multipart part in `files`; the text fields are the ones with no filename.
-    for (const auto& f : h.files) {
-        if (f.second.filename.empty())
-            r.form.emplace(f.first, f.second.content);
-        else
-            r.files.emplace(f.first, UploadedFile{f.second.filename, f.second.content_type, f.second.content});
-    }
+    // httplib keeps a multipart body's text fields (the parts with no filename) apart from its files.
+    for (const auto& f : h.form.fields) r.form.emplace(f.first, f.second.content);
+    for (const auto& f : h.form.files)
+        r.files.emplace(f.first, UploadedFile{f.second.filename, f.second.content_type, f.second.content});
     return r;
 }
 

@@ -4,6 +4,11 @@
 # FetchContent creates land in the caller's scope.
 include(FetchContent)
 
+# cpp-httplib needs the Windows 10 API; MinGW's headers don't declare it unless asked to (MSVC's do).
+if(MINGW)
+    add_compile_definitions(_WIN32_WINNT=0x0A00)
+endif()
+
 # Downloaded archives get the time they were extracted at, not the time stored in them (the CMake >= 3.24
 # default, set via policy so older CMake — Android Gradle plugins ship 3.22 — doesn't see an unknown keyword).
 if(POLICY CMP0135)
@@ -26,9 +31,11 @@ macro(binder_use_httplib)
         set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
         set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
         set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
+        set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "" FORCE)
+        set(HTTPLIB_USE_NON_BLOCKING_GETADDRINFO OFF CACHE BOOL "" FORCE)  # nothing here looks up host names with it
         FetchContent_Declare(httplib
-            URL https://github.com/yhirose/cpp-httplib/archive/5814e121dfb5049f72a5c3956c3c8961b40da78b.tar.gz  # v0.18.7
-            URL_HASH SHA256=ead583a2d5926519c7dd2f59f7cc4668628578e82a63299ae6d12f007072ee09)
+            GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
+            GIT_TAG 573302761d94ac186b892938e112fec4e337f6da)  # v0.72.0
         FetchContent_MakeAvailable(httplib)
     endif()
 endmacro()
@@ -46,8 +53,8 @@ macro(binder_use_sqlite)
         endif()
         if(BINDER_STATIC_DEPS OR NOT SQLite3_FOUND)
             FetchContent_Declare(sqlite_amalgamation
-                URL https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip
-                URL_HASH SHA256=712a7d09d2a22652fb06a49af516e051979a3984adb067da86760e60ed51a7f5)
+                URL https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip
+                URL_HASH SHA256=c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782)
             FetchContent_MakeAvailable(sqlite_amalgamation)
             add_library(binder_sqlite3 STATIC ${sqlite_amalgamation_SOURCE_DIR}/sqlite3.c)
             target_include_directories(binder_sqlite3 PUBLIC ${sqlite_amalgamation_SOURCE_DIR})
@@ -281,12 +288,13 @@ macro(binder_fetch_zlib_and_curl)
         set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
         set(CURL_USE_LIBSSH OFF CACHE BOOL "" FORCE)
         set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
+        set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)  # HTTP/1.1 only, whatever the build machine has installed
         set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
         set(CURL_ZLIB OFF CACHE STRING "" FORCE)
         set(CURL_BROTLI OFF CACHE STRING "" FORCE)
         set(CURL_ZSTD OFF CACHE STRING "" FORCE)
-        FetchContent_Declare(curl_src URL https://github.com/curl/curl/releases/download/curl-8_10_1/curl-8.10.1.tar.xz
-            URL_HASH SHA256=73a4b0e99596a09fa5924a4fb7e4b995a85fda0d18a2c02ab9cf134bebce04ee)
+        FetchContent_Declare(curl_src URL https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz
+            URL_HASH SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174)
         FetchContent_MakeAvailable(curl_src)
         if(NOT TARGET CURL::libcurl)
             if(TARGET libcurl_static)
