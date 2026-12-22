@@ -163,7 +163,7 @@ export async function onSellerDelete({ request, env }) {
   const user = await sessionUser(env.DB, request);
   if (!user) return fail('Not signed in', 401);
   const row = await sellerRow(env.DB, user.id);
-  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM order_groups WHERE seller_id = ? AND status IN ('pending', 'awaiting_shipment', 'shipped', 'delivered')").bind(user.id).first();
+  const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM order_groups WHERE seller_id = ? AND status IN ('pending', 'awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(user.id).first();
   if (open && open.n > 0) return fail('You still have orders to ship or be paid for: finish those first', 409);
   await env.DB.prepare("UPDATE listings SET status = 'removed', updated_at = ? WHERE seller_id = ?").bind(Math.floor(Date.now() / 1000), user.id).run();
   let stripe = 'none';

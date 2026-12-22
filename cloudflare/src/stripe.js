@@ -40,6 +40,7 @@ export async function stripeCall(env, method, path, params = null, { idempotency
   if (!config.configured) {
     const err = new Error(`Payments aren't available yet: ${config.problem}`);
     err.status = 503;
+    err.notSent = true;
     throw err;
   }
   const headers = { Authorization: `Bearer ${env.STRIPE_SECRET_KEY.trim()}` };
@@ -69,6 +70,7 @@ export async function stripeCall(env, method, path, params = null, { idempotency
     const err = new Error((data && data.error && data.error.message) || `Stripe answered ${res.status}`);
     err.status = res.status >= 500 ? 502 : 400;
     err.stripeStatus = res.status;
+    err.stripeType = data && data.error && data.error.type;
     throw err;
   }
   return data;
