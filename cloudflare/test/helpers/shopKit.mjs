@@ -104,8 +104,8 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
         if (!session) return reply(404, { error: { message: 'No such session' } });
         if (sm[2] && method === 'POST') { session.status = 'expired'; return reply(200, { id: session.id, status: 'expired' }); }
         if (method === 'GET') {
-          const paid = session.status === 'complete';
-          return reply(200, { id: session.id, status: paid ? 'complete' : session.status, payment_status: paid ? 'paid' : 'unpaid', metadata: session.metadata, payment_intent: paid ? { id: `pi_${session.id}`, latest_charge: `ch_${session.id}` } : null });
+          const paid = session.status === 'complete' && !session.delayed;
+          return reply(200, { id: session.id, status: paid ? 'complete' : session.status, payment_status: paid ? 'paid' : 'unpaid', metadata: session.metadata, payment_intent: paid ? { id: `pi_${session.id}`, latest_charge: `ch_${session.id}` } : session.delayed ? { id: `pi_${session.id}`, status: session.delayed } : null });
         }
       }
       if (/^\/v1\/customers\/[^/]+\/payment_methods$/.test(p) && method === 'GET') return reply(200, { data: state.methods });
@@ -138,6 +138,13 @@ export function fakeWorld({ shippoRates = [{ amount: '4.00', provider: 'USPS', s
       const p = u.pathname;
       if (p === '/v1/oauth2/token') return reply(200, { access_token: 'pp_token' });
       if (p === '/v2/checkout/orders' && method === 'POST') { const id = uid('PPORDER'); state.paypalOrders.set(id, { json }); return reply(200, { id, links: [{ rel: 'payer-action', href: `https://www.sandbox.paypal.com/checkoutnow?token=${id}` }] }); }
+      const gm = /^\/v2\/checkout\/orders\/([^/]+)$/.exec(p);
+      if (gm && method === 'GET') {
+        const order = state.paypalOrders.get(gm[1]);
+        if (!order) return reply(404, { message: 'No such order' });
+        const captures = order.capture ? [{ id: `CAP_${gm[1]}`, status: order.capture }] : [];
+        return reply(200, { id: gm[1], status: order.capture ? 'COMPLETED' : order.approved ? 'APPROVED' : 'PAYER_ACTION_REQUIRED', purchase_units: [{ payments: { captures } }] });
+      }
       const cm = /^\/v2\/checkout\/orders\/([^/]+)\/capture$/.exec(p);
       if (cm) { const order = state.paypalOrders.get(cm[1]); if (!order || !order.approved) return reply(422, { message: 'Not approved' }); return reply(200, { status: 'COMPLETED', purchase_units: [{ payments: { captures: [{ id: `CAP_${cm[1]}`, status: 'COMPLETED' }] } }] }); }
       if (/^\/v2\/payments\/captures\/[^/]+\/refund$/.test(p)) { state.paypalRefunds.push(json); return reply(200, { id: uid('PPREFUND') }); }

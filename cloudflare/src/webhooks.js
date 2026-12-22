@@ -6,7 +6,7 @@
 // Everything is safe to receive twice: Stripe retries, and the buyer's return to the app may have got there first.
 import { json } from './lib.js';
 import { nowSeconds } from './money.js';
-import { applyTracking, syncOrder } from './orders.js';
+import { applyTracking, checkOrder, providerForgot } from './orders.js';
 
 const encoder = new TextEncoder();
 
@@ -58,7 +58,17 @@ export async function onStripeWebhook({ request, env }) {
   if (event.type.startsWith('checkout.session.')) {
     const orderId = (obj.metadata && obj.metadata.order_id) || obj.client_reference_id;
     const order = orderId ? await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first() : null;
-    if (order) await syncOrder(env, order);   // asks Stripe itself, so a forged or stale body can change nothing
+    if (order) {
+      try {
+        await checkOrder(env, order);   // asks Stripe itself, so a forged or stale body can change nothing
+      } catch (err) {
+        // not remembered, and an error answer: Stripe sends the event again
+        if (!providerForgot(err)) {
+          console.error(`webhook ${event.type} for ${order.id}: ${err.message}`);
+          return json({ error: 'Could not check the payment, send it again' }, 503);
+        }
+      }
+    }
   } else if (event.type === 'charge.refunded') {
     const order = await orderForPayment(env.DB, obj.payment_intent);
     if (order && obj.refunded === true && order.status === 'paid') {
