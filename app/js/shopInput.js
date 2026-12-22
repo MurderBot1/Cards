@@ -12,7 +12,7 @@ export const SHIP_TO_COUNTRIES = ['US'];  // shipping labels and rates are US-do
 
 // The only places a card picture may come from (the catalog's sources). Any other address would let a seller see who looks at
 // a listing, or change the picture afterwards.
-export const IMAGE_HOSTS = ['cards.scryfall.io', 'images.pokemontcg.io', 'images.ygoprodeck.com'];
+export const IMAGE_HOSTS = ['cards.scryfall.io', 'images.pokemontcg.io', 'images.scrydex.com', 'images.ygoprodeck.com'];
 
 /** The picture's address when it is https on one of IMAGE_HOSTS, else ''. */
 export function cardImage(raw) {
