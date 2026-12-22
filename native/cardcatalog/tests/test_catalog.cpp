@@ -9,6 +9,8 @@
 #include <thread>
 
 #include "cardcatalog/catalog.hpp"
+#include <fstream>
+
 #include "cardtest.hpp"
 
 namespace fs = std::filesystem;
@@ -280,6 +282,37 @@ int main() {
     }
     CHECK(threw);
     CHECK(!fs::exists(tmp.path() / "nope.sqlite3"));  // and it didn't create one
+
+    // ---- a downloaded file is only accepted when it holds the catalog and nothing else
+    {
+        cardtest::TempDir dl;
+        auto make = [&](const char* name, const char* extra) {
+            const auto path = dl.path() / name;
+            { cardcatalog::Writer w(path); }
+            sqlite3* db = nullptr;
+            CHECK_EQ(sqlite3_open(path.u8string().c_str(), &db), SQLITE_OK);
+            CHECK_EQ(sqlite3_exec(db, extra, nullptr, nullptr, nullptr), SQLITE_OK);
+            sqlite3_close(db);
+            return path;
+        };
+        auto accepted = [](const fs::path& path) {
+            try {
+                cardcatalog::check_catalog(path);
+                return true;
+            } catch (const cardcatalog::Error&) {
+                return false;
+            }
+        };
+        CHECK(accepted(make("good.sqlite3", "ANALYZE")));
+        CHECK(!fs::exists(dl.path() / "good.sqlite3-wal") && !fs::exists(dl.path() / "good.sqlite3-shm"));
+        CHECK(!accepted(make("trigger.sqlite3", "CREATE TRIGGER t AFTER INSERT ON cards BEGIN DELETE FROM cards; END")));
+        CHECK(!accepted(make("view.sqlite3", "CREATE VIEW v AS SELECT 1")));
+        CHECK(!accepted(make("table.sqlite3", "CREATE TABLE extra(x)")));
+        CHECK(!accepted(make("columns.sqlite3", "DROP TABLE cards; CREATE TABLE cards(uid TEXT)")));
+        CHECK(!accepted(dl.path() / "missing.sqlite3"));
+        std::ofstream(dl.path() / "junk.sqlite3", std::ios::binary) << std::string(4096, 'j');
+        CHECK(!accepted(dl.path() / "junk.sqlite3"));
+    }
 
     return cardtest::finish("cardcatalog");
 }

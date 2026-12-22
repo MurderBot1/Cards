@@ -3,9 +3,9 @@ find_package(Threads REQUIRED)
 # The API: every endpoint js/api.js expects, as a function that registers
 # routes on a cardhttp::Server. A library (not just part of main) so the tests
 # can drive it end to end over real HTTP.
-add_library(binder_api STATIC src/api.cpp src/open_url.cpp src/sha256.cpp src/updater.cpp src/update_signature.cpp src/save_file.cpp src/model_download.cpp)
+add_library(binder_api STATIC src/api.cpp src/open_url.cpp src/sha256.cpp src/updater.cpp src/update_signature.cpp src/save_file.cpp src/model_download.cpp src/asset_check.cpp)
 target_include_directories(binder_api PUBLIC src)
-target_link_libraries(binder_api PUBLIC cardhttp cardstore cardauth cardscan cardlog carddownload)
+target_link_libraries(binder_api PUBLIC cardhttp cardstore cardauth cardscan cardlog carddownload cardcatalog cardvec_core)
 # The public key(s) updates are verified against (BUILDING.md, "Signed updates"); none = updates aren't signature-checked.
 set(_key_file "${CMAKE_CURRENT_SOURCE_DIR}/update_public_key.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_key_file}")

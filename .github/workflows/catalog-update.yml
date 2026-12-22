@@ -15,9 +15,9 @@ concurrency:
   group: catalog-update
   cancel-in-progress: false
 
-# Two jobs, because the first one runs other people's code (PyPI packages, torch.hub, the model weights) and whatever
-# lands on the Assets release is downloaded by every install: it only gets to read. The second holds the write token and
-# runs nothing but `gh release upload`.
+# Separate jobs, because the first one runs other people's code (PyPI packages, torch.hub, the model weights) and
+# whatever lands on the Assets release is downloaded by every install: it only gets to read. The others hold the write
+# token (one also the signing key) and run only our signing script and `gh release upload`.
 permissions:
   contents: read
 
@@ -70,6 +70,13 @@ jobs:
           sqlite3 "$DATA/cards.sqlite3" 'select count(*) from cards' | tee before.txt
           ls -l "$DATA"
 
+      # A catalog someone replaced must not be built on and then signed as ours.
+      - name: Check it against the signed list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash scripts/assets-release.sh verify "$DATA/cards.sqlite3" "$DATA/card-vectors.cvi"
+
       # Resumable, so a run that hits the time limit still keeps what it finished (the index is written before the
       # catalog rows that point into it). --refresh-cache: a fresh runner has no cache, this just makes that explicit.
       - name: Add the new cards
@@ -115,9 +122,41 @@ jobs:
           retention-days: 1
           compression-level: 1
 
+  # Before the upload: the new list accepts both the old and the new files, so there is no moment when apps with an
+  # update key refuse what is on the release. Nothing is signed while no key is configured.
+  sign:
+    name: Sign the catalog list
+    needs: update
+    if: needs.update.outputs.added != '0'
+    runs-on: ubuntu-22.04
+    environment: update-signing
+    concurrency:
+      group: assets-manifest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalog
+          path: catalog-data
+      - name: Sign and upload the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash src/scripts/assets-release.sh publish catalog-data/cards.sqlite3 catalog-data/card-vectors.cvi
+
   upload:
     name: Re-upload the catalog
-    needs: update
+    needs: [update, sign]
     if: needs.update.outputs.added != '0'
     runs-on: ubuntu-22.04
     permissions:

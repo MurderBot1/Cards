@@ -5,6 +5,7 @@
 #include <map>
 #include <thread>
 
+#include "asset_check.hpp"
 #include "cardtest.hpp"
 #include "sha256.hpp"
 #include "update_signature.hpp"
@@ -39,6 +40,25 @@ const std::string kSignatureHex =
     "55fe51dc37173944d01aee2d29ed5f517819576bc524cbe00464d92c0ec2a30112efec9af1e520710f2eb0a9527e8815"
     "c99ccaf639b2357ace2f6054b4201d7d129aa494766b5268e607d08eb0eee11f1649d7ca9acfbb17aa0b6bdb5dd0bee1"
     "4fe6aabc7ac10f4c6ac1c4ff5289917e489ced800ff5d9ce33dec3dcd2dae069a5f8cdbc4c643674480a106b780c056f";
+
+// Another throwaway pair, and the list scripts/sign-assets-manifest.sh signed with it for a file holding "ONNX-BYTES".
+const std::string kAssetsKey =
+    "99785ABCE740D7EA9BB2C66B4FEAC8F0B8F615FFDBCB8ACFD9E78CD434EE07E77CAA9E263AE6282CCDA4143C4AA75426"
+    "9531B17E27C3086D89C47B19FB452E0EA34A990C7BF2574D381D56AF8F782BA2CB3CA9551C4D79BE950E17D3489FE4D1"
+    "E4F7F3041BC83247E5AF81A6DE2AFD8CB080C9FAEBEF7A970A335F8D44E1FB732034433DEE2129AE7B6267D0F9AFE893"
+    "859EC49674CFC495E249F59B40326A7EC6BB50265158123F85044F649E958F9617D5CB34842A4633ED0E7D6F4BFBC45A"
+    "5C19F12C2324EDEDC8893547BB33F04BB558D817717A5A4E6D01A1BA2E5AFD90CDDCDDAADC83198455C8E6A574A28C0E"
+    "7F755ECA99AFF4F46080B5EDE069E169";
+const std::string kAssetsManifest =
+    "binder-assets 1\n"
+    "7f4585928b750e2552d46a1512922a1924d5e9a12322229b4dd62dde12548ad7  corner_detector.onnx\n";
+const std::string kAssetsSignatureHex =
+    "24cae3bb28290c00c73e0311ab663787ea1b9153e821ab790272b647b031982200d761986baef4f4c778f2ceedc9ab7d"
+    "853b930c19ecda1de23899394f66c1afd6fcd218d27ada014c555b4c3a0673f4f57ada7a6559375954c83d08678813fb"
+    "53652541795abdff618a8885f2d74b55f8db4c79fb5b2a8fbc15d9c8b06ce72fe930bde7cb7e92785610b09febe1a9ed"
+    "8ab2c63d5e9e5cae9586f4e9afd5d1f70e2eb769c6e4f38d89f367817461135b7ce2a8d0d768e573c8b79dcfe7e67d5f"
+    "fbc2e56eb09c543bd7f722e5f5201353c566a783a74e3988c0cebf3baa70f85f2b6d2e5a2169c824405716a2d787ef0b"
+    "4af7f7ed846296379c4f78649edc1af9";
 
 std::string unhex(const std::string& hex) {
     std::string out;
@@ -128,6 +148,63 @@ int main() {
     unsigned_release.erase("update-manifest.txt.sig");
     CHECK(rejected(unsigned_release, "v1.0.8").find("signed") != std::string::npos);
     CHECK(rejected(release, "v9.0.0").find("signed list") != std::string::npos);  // an old release passed off as a newer one
+
+    // ---- files from the Assets release: only what its signed list names is installed
+    {
+        const std::string url = "https://github.com/MurderBot1/Cards/releases/download/Assets/";
+        std::map<std::string, std::string> assets = {{"corner_detector.onnx", "ONNX-BYTES"},
+                                                     {"assets-manifest.txt", kAssetsManifest},
+                                                     {"assets-manifest.txt.sig", unhex(kAssetsSignatureHex)}};
+        carddownload::Options options;
+        options.files = {"corner_detector.onnx"};
+        int n = 0;
+        auto fetch = [&](const std::map<std::string, std::string>& files, const std::vector<std::string>& pinned) {
+            const fs::path data = tmp.path() / ("assets" + std::to_string(++n));
+            ReleaseTransport transport(files);
+            options.verify = binder::asset_verifier(url, pinned);
+            const auto result = carddownload::download_missing(transport, data, options);
+            CHECK_EQ(fs::exists(data / "corner_detector.onnx"), result.ok);
+            CHECK(!fs::exists(data / "corner_detector.onnx.part"));
+            return result.error;
+        };
+        CHECK_EQ(fetch(assets, {kAssetsKey}), std::string());
+        auto swapped = assets;
+        swapped["corner_detector.onnx"] = "replaced";
+        CHECK(fetch(swapped, {kAssetsKey}).find("signed list of files") != std::string::npos);
+        swapped["assets-manifest.txt"] = "binder-assets 1\n" + binder::sha256_hex("replaced") + "  corner_detector.onnx\n";
+        CHECK(fetch(swapped, {kAssetsKey}).find("isn't signed") != std::string::npos);
+        auto missing = assets;
+        missing.erase("assets-manifest.txt.sig");
+        CHECK(fetch(missing, {kAssetsKey}).find("isn't signed") != std::string::npos);
+        // with no key configured, downloads work as before
+        CHECK_EQ(fetch({{"corner_detector.onnx", "anything"}}, {}), std::string());
+        CHECK(binder::assets_manifest_lists("binder-assets 1\n" + digest + "  a\n", "a", digest));
+        CHECK(!binder::assets_manifest_lists("binder-update 1\n" + digest + "  a\n", "a", digest));
+        CHECK(!binder::assets_manifest_lists("binder-assets 1\n" + digest + "  a\n", "b", digest));
+    }
+
+    // ---- the catalog files must be what they claim even without a key, and a bad upload leaves the old pair
+    {
+        const fs::path data = tmp.path() / "catalog";
+        fs::create_directories(data);
+        std::ofstream(data / "cards.sqlite3", std::ios::binary) << "old catalog";
+        std::ofstream(data / "card-vectors.cvi", std::ios::binary) << "old index";
+        const std::string url = "http://x/Assets/";
+        ReleaseTransport transport({{"release", R"({"assets":[{"name":"cards.sqlite3","id":1,"size":1},{"name":"card-vectors.cvi","id":2,"size":1}]})"},
+                                    {"cards.sqlite3", "not a database"},
+                                    {"card-vectors.cvi", "not an index"}});
+        carddownload::Options options;
+        options.base_url = url;
+        options.release_url = url + "release";
+        options.verify = binder::asset_verifier(url, {});
+        bool replaced = false;
+        options.before_replace = [&] { replaced = true; };
+        const auto refresh = carddownload::refresh_catalog(transport, data, options);
+        CHECK(!refresh.updated && !refresh.error.empty() && !replaced);
+        CHECK_EQ(fs::file_size(data / "cards.sqlite3"), static_cast<std::uintmax_t>(11));
+        CHECK_EQ(fs::file_size(data / "card-vectors.cvi"), static_cast<std::uintmax_t>(9));
+        CHECK(!fs::exists(data / "cards.sqlite3.new"));
+    }
 
     // a build without a key behaves as before: the digest is all there is
     CHECK_EQ(download(dir, {{"Binder-linux-amd64.deb", installer}}, "v1.0.8", {}).state, std::string("ready"));

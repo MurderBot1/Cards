@@ -534,7 +534,22 @@ Things to keep in mind:
 - The release job also records a build provenance attestation (`gh attestation verify <file> --repo MurderBot1/Cards`).
   GitHub's "immutable releases" setting is worth considering, but **don't enable it yet**: the rolling `latest` release is
   deleted and recreated under the same tag on every push to `main`, and an immutable release's tag can't be reused.
-- The card catalog and scanner models on the `Assets` release are not covered by this signature.
+- The card catalog and scanner models on the `Assets` release have a signed list of their own
+  (`assets-manifest.txt`, same key). Apps with the public key install a download only if the list names it. The
+  workflows keep it up to date (`scripts/assets-release.sh`), but **you must sign what is there once, after step 3 and
+  before cutting the first release with the key** (the release job checks this and fails otherwise). In an empty folder,
+  with `gh` logged in and the key file at hand:
+
+  ```sh
+  gh release download Assets --repo MurderBot1/Cards          # only files you trust: you are signing them
+  rm -f assets-manifest.txt*
+  UPDATE_SIGNING_KEY="$(cat /path/to/update-signing.key)" /path/to/Cards/scripts/sign-assets-manifest.sh sign . \
+    cards.sqlite3 card-vectors.cvi *.onnx ocr_dict.txt
+  gh release upload Assets assets-manifest.txt assets-manifest.txt.sig --repo MurderBot1/Cards --clobber
+  ```
+
+  Sign it the same way after uploading a file by hand (the corner model): keep the existing two list files in the
+  folder then, and name only the new file.
 
 **Android updates need a fixed signing key.** Android installs a new APK over an old one only if both were signed with the
 same key, and a CI runner invents a new debug key every time, so without one the banner's download fails with "App not

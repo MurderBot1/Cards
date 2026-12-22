@@ -212,13 +212,49 @@ jobs:
           if-no-files-found: error
 
   # The Android app downloads its scanner models from the "Assets" release on first run (next to the card catalog;
-  # desktop and iOS ship them inside the app). This keeps those four files there: it only uploads a file whose size
-  # differs from what is already published, and never touches cards.sqlite3 / card-vectors.cvi.
-  publish-models:
-    name: Publish scanner models
+  # desktop and iOS ship them inside the app). The next two jobs keep those four files there. Apps with an update key
+  # only install files on that release's signed list, so it is signed first (BUILDING.md, "Signed updates"): only from
+  # main, as the signing key's environment is limited to main and v* tags.
+  sign-models:
+    name: Sign the model list
     needs: [models]
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    environment: update-signing
+    concurrency:
+      group: assets-manifest
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            native/binder
+      - uses: actions/download-artifact@v4
+        with:
+          name: models
+          path: models
+      - name: Sign and upload the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash src/scripts/assets-release.sh publish models/dinov2_vits14.onnx models/ocr_det.onnx models/ocr_rec.onnx models/ocr_dict.txt
+
+  # Uploads only a model that differs from what is already published, and never touches cards.sqlite3 /
+  # card-vectors.cvi. (A manual publish_models run from another branch skips the signing above, so apps with a key
+  # refuse a changed model until main has published it.)
+  publish-models:
+    name: Publish scanner models
+    needs: [models, sign-models]
+    runs-on: ubuntu-latest
+    if: ${{ !failure() && !cancelled() && needs.models.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.publish_models))) }}
+    # Protect this environment (required reviewers, main only) to gate what every install downloads.
+    environment: publish-assets
     permissions:
       contents: write
     env:
@@ -232,10 +268,10 @@ jobs:
       - name: Upload what changed
         run: |
           for f in dinov2_vits14.onnx ocr_det.onnx ocr_rec.onnx ocr_dict.txt; do
-            new=$(stat -c %s "models/$f")
-            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.size")
-            if [ "$new" = "$old" ]; then echo "$f unchanged ($new bytes)"; continue; fi
-            echo "$f: ${old:-none} -> $new bytes"
+            new="sha256:$(sha256sum < "models/$f" | cut -c1-64)"
+            old=$(gh api "repos/${GH_REPO}/releases/tags/Assets" --jq ".assets[]|select(.name==\"$f\")|.digest")
+            if [ "$new" = "$old" ]; then echo "$f unchanged"; continue; fi
+            echo "$f: ${old:-none} -> $new"
             gh release upload Assets "models/$f" --clobber
           done
 
@@ -695,6 +731,15 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           TAG: ${{ inputs.version || github.ref_name }}
         run: bash src/scripts/sign-update-manifest.sh release "$TAG"
+
+      # Apps with a key also refuse catalog and model downloads that aren't on the Assets release's signed list, so a
+      # release is not published before that list covers what is there.
+      - name: Check the Assets release is signed
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash src/scripts/assets-release.sh verify-release
 
       # Records which workflow run built each file (`gh attestation verify <file> --repo <owner>/<repo>`). Extra evidence
       # only, so a problem with the attestation service doesn't stop a release.

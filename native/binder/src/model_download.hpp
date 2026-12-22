@@ -28,7 +28,8 @@ public:
 
     // `installed` is called (on the download thread) once the file has landed, so the engine can load it. `base_url` must end in '/'.
     ModelDownloads(std::filesystem::path data_dir, MakeTransport make_transport, std::function<void()> installed = {},
-                   std::function<void(const std::string&)> log = {}, std::string base_url = carddownload::kDefaultBaseUrl);
+                   std::function<void(const std::string&)> log = {}, std::string base_url = carddownload::kDefaultBaseUrl,
+                   carddownload::Verify verify = {});
 
     Status corner_model() const;
 
@@ -46,6 +47,7 @@ private:
     std::function<void()> installed_;
     std::function<void(const std::string&)> log_;
     std::string base_url_;
+    carddownload::Verify verify_;
     std::shared_ptr<State> state_;
 };
 
