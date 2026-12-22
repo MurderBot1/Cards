@@ -69,7 +69,8 @@ int start_backend(bool download_now) {
         auto app = std::make_unique<binder::App>(std::move(app_options));
         exclude_from_backup(user_data_dir());
 
-        int bound = app->bind_any_port("127.0.0.1");
+        // the same port every launch, so the page keeps its origin and with it its localStorage (sign-in, settings)
+        int bound = app->bind_preferred_port("127.0.0.1", binder::kMobilePort);
         if (bound <= 0) {
             log_line("could not listen on 127.0.0.1");
             return -1;

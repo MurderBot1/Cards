@@ -139,6 +139,33 @@ int main() {
         CHECK(next.bind("127.0.0.1", leaked_port));
     }
 
+    // the phone apps' stable port: the same one launch after launch, another one while something else has it, and the
+    // sign-in cookie still required either way
+    {
+        binder::AppOptions options;
+        options.paths = make_paths(user_data);
+        int wanted;
+        {
+            binder::App probe(options);
+            wanted = probe.bind_any_port("127.0.0.1");
+        }
+        for (int launch = 0; launch < 2; ++launch) {
+            binder::App app(options);
+            CHECK_EQ(app.bind_preferred_port("127.0.0.1", wanted), wanted);
+            std::thread serving([&] { app.serve(); });
+            for (int i = 0; i < 200 && !app.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            httplib::Client cli("127.0.0.1", wanted);
+            auto anonymous = cli.Get("/api/collections");
+            CHECK(anonymous && anonymous->status == 401);
+
+            binder::App second(options);  // the port is taken: still comes up, elsewhere
+            int other = second.bind_preferred_port("127.0.0.1", wanted);
+            CHECK(other > 0 && other != wanted);
+            app.stop();
+            serving.join();
+        }
+    }
+
     // an app whose catalog doesn't exist yet still starts: search is empty, scan says the catalog isn't built
     {
         fs::path fresh = tmp.path() / "fresh";

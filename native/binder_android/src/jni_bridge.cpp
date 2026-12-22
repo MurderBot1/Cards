@@ -89,7 +89,8 @@ void log_error(const std::string& message) { __android_log_print(ANDROID_LOG_ERR
 
 extern "C" {
 
-// Starts the backend (once; later calls return the port it's already on). `port` <= 0 picks a free one.
+// Starts the backend (once; later calls return the port it's already on). `port` <= 0 asks for binder::kMobilePort, so
+// the page keeps its origin (and so its localStorage) from one launch to the next, and takes any free one if that's taken.
 // Returns the port it's serving on, or -1 on failure (the reason is in logcat under the tag "Binder").
 // `download_now` false holds the catalog download back (the setup screen says it's waiting for Wi-Fi) until
 // NativeBackend.startDownload() is called.
@@ -125,7 +126,8 @@ JNIEXPORT jint JNICALL Java_com_bindercardtracker_binder_NativeBackend_start(JNI
         }
         auto app = std::make_unique<binder::App>(std::move(app_options));
 
-        int bound = port > 0 ? (app->bind("127.0.0.1", port) ? port : -1) : app->bind_any_port("127.0.0.1");
+        int bound = port > 0 ? (app->bind("127.0.0.1", port) ? port : -1)
+                             : app->bind_preferred_port("127.0.0.1", binder::kMobilePort);
         if (bound <= 0) {
             log_error("could not listen on 127.0.0.1:" + std::to_string(port));
             return -1;

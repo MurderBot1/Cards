@@ -128,6 +128,9 @@ App::~App() = default;
 
 bool App::bind(const std::string& host, int port) { return impl_->server.bind(host, port); }
 int App::bind_any_port(const std::string& host) { return impl_->server.bind_any_port(host); }
+int App::bind_preferred_port(const std::string& host, int preferred) {
+    return bind(host, preferred) ? preferred : bind_any_port(host);
+}
 std::string App::sign_in_url(const std::string& base) const { return base + "/?token=" + impl_->ctx.api_token; }
 bool App::serve() { return impl_->server.listen_after_bind(); }
 void App::stop() { impl_->server.stop(); }
