@@ -29,7 +29,7 @@ export async function onReview({ request, env }) {
   const groupId = typeof body.groupId === 'string' ? body.groupId : '';
   const group = await env.DB.prepare('SELECT g.id, g.seller_id, g.status, g.refunded_cents, o.buyer_id FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?').bind(groupId).first();
   if (!group || group.buyer_id !== user.id) return fail('That order was not found', 404);
-  if (!['delivered', 'paid_out'].includes(group.status)) return fail('You can review a seller once the order has arrived', 409);
+  if (!['delivered', 'paying', 'paid_out'].includes(group.status)) return fail('You can review a seller once the order has arrived', 409);
   if (group.refunded_cents > 0) return fail("A refunded order can't be reviewed", 409);
   const res = await env.DB
     .prepare('INSERT OR IGNORE INTO reviews (group_id, seller_id, buyer_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, ?)')

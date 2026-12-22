@@ -64,20 +64,25 @@ export async function onStripeWebhook({ request, env }) {
     if (order && obj.refunded === true && order.status === 'paid') {
       // refunded in full from the Stripe dashboard: every part that was not already refunded is settled as refunded
       const open = (await env.DB.prepare("SELECT id, status, items_cents, shipping_cents, refunded_cents FROM order_groups WHERE order_id = ? AND status NOT IN ('refunded', 'cancelled')").bind(order.id).all()).results;
+      let busy = false;
       for (const g of open) {
-        await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, updated_at = ? WHERE id = ?").bind(g.items_cents + g.shipping_cents, at, g.id).run();
+        // money is moving for this part right now: leave it, and have Stripe send the event again
+        if (g.status === 'paying' || g.status === 'refunding') { busy = true; continue; }
+        const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, updated_at = ? WHERE id = ? AND status = ?").bind(g.items_cents + g.shipping_cents, at, g.id, g.status).run();
+        if (settled.meta.changes !== 1) { busy = true; continue; }
         if (g.status === 'awaiting_shipment') {
           const lines = (await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(g.id).all()).results;
           for (const l of lines) await env.DB.prepare('UPDATE listings SET quantity = quantity + ? WHERE id = ?').bind(l.qty, l.listing_id).run();
         }
       }
+      if (busy) return json({ error: 'Busy, send it again' }, 409);
       await env.DB.prepare("UPDATE orders SET status = 'refunded', updated_at = ? WHERE id = ?").bind(at, order.id).run();
     }
   } else if (event.type === 'charge.dispute.created') {
     const order = await orderForPayment(env.DB, obj.payment_intent);
     if (order) {
       await env.DB.prepare("UPDATE orders SET flag = 'disputed', updated_at = ? WHERE id = ?").bind(at, order.id).run();
-      await env.DB.prepare("UPDATE order_groups SET hold = 1 WHERE order_id = ? AND status IN ('awaiting_shipment', 'shipped', 'delivered')").bind(order.id).run();
+      await env.DB.prepare("UPDATE order_groups SET hold = 1 WHERE order_id = ? AND status IN ('awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(order.id).run();
     }
   }
   await remember(env.DB, event.id, 'stripe', event.type);

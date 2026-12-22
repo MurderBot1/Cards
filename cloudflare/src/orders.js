@@ -316,7 +316,9 @@ async function ordersOut(env, orders) {
   }));
 }
 
-function groupOut(g, lines, { forBuyer }) {
+function groupOut(row, lines, { forBuyer }) {
+  // 'paying' and 'refunding' are internal claims held while money moves: the apps only know the settled names
+  const g = { ...row, status: row.status === 'paying' ? 'delivered' : row.status === 'refunding' ? 'refunded' : row.status };
   return {
     id: g.id, seller: g.username, status: g.status, itemsCents: g.items_cents, shippingCents: g.shipping_cents, cardCount: g.card_count,
     shipMode: g.ship_mode, shipService: g.ship_service, carrier: g.carrier, trackingNumber: g.tracking_number,
@@ -377,28 +379,67 @@ async function refundMoney(env, order, cents, key, groupId) {
   return stripeCall(env, 'POST', '/v1/refunds', { payment_intent: order.payment_ref, amount: cents, reason: 'requested_by_customer', metadata: { order_id: order.id, group_id: groupId || '' } }, { idempotencyKey: key });
 }
 
+// Moving money for a group: the group is first claimed ('refunding' or 'paying') with a guarded UPDATE, so only one refund or
+// payout can ever be in flight for it. A call that certainly moved nothing gives the claim back; when we can't know (timeout,
+// 5xx, the Worker dying) the claim stays, and the hourly sweep repeats the same call with the same idempotency key.
+const CLAIM_RETRY_AFTER_SECONDS = 10 * 60;
+const CLAIM_RETRY_UNTIL_SECONDS = 23 * 3600;    // Stripe forgets idempotency keys after 24 hours: older claims are left for the owner
+
+/** True when the provider certainly did nothing: payments are off, or it turned the request down. */
+function definitelyRefused(err) {
+  if (err.notSent) return true;
+  const s = err.providerStatus || err.stripeStatus;
+  return s >= 400 && s < 500 && s !== 409 && s !== 429 && err.stripeType !== 'idempotency_error';
+}
+
+/** The status a 'refunding' group was claimed from (each step leaves its own timestamp). */
+function statusBeforeClaim(g) {
+  if (g.paid_out_at) return 'paid_out';
+  if (g.delivered_at) return 'delivered';
+  if (g.shipped_at) return 'shipped';
+  return 'awaiting_shipment';
+}
+
+async function claimGroup(db, id, from, to, extra = '') {
+  const res = await db.prepare(`UPDATE order_groups SET status = ?, updated_at = ? WHERE id = ? AND status = ?${extra}`).bind(to, nowSeconds(), id, from).run();
+  return res.meta.changes === 1;
+}
+
 /**
  * Refunds one seller's part of an order to the buyer (the items and the shipping). If the seller was already paid, that transfer is
- * reversed first. Cards that never shipped go back on sale. Returns { ok } or { error }.
+ * reversed first. Cards that never shipped go back on sale. Returns { ok } or { error, conflict? }.
  */
 export async function refundGroup(env, group, { reason }) {
   const order = await orderRow(env.DB, group.order_id);
   if (!order || order.status !== 'paid') return { error: 'That order has not been paid' };
   if (['refunded', 'cancelled', 'pending'].includes(group.status)) return { error: 'That part of the order is already settled' };
+  if (group.status === 'refunding' || group.status === 'paying') return { error: 'A payment for this order is still being processed: try again shortly', conflict: true };
+  if (group.items_cents + group.shipping_cents - group.refunded_cents <= 0) return { error: 'There is nothing left to refund' };
+  if (group.status === 'paid_out' && !group.payout_ref.startsWith('tr_')) return { error: "This seller was already paid through PayPal and that can't be taken back: contact them" };
+  if (!(await claimGroup(env.DB, group.id, group.status, 'refunding'))) return { error: 'That order just changed: refresh and try again', conflict: true };
+  return finishRefund(env, order, group, group.status, reason);
+}
+
+/** Moves the money for a group this caller has claimed as 'refunding' and settles it. `from` is the status it was claimed from. */
+async function finishRefund(env, order, group, from, reason) {
   const cents = group.items_cents + group.shipping_cents - group.refunded_cents;
-  if (cents <= 0) return { error: 'There is nothing left to refund' };
+  let reversed = false;
   try {
-    if (group.status === 'paid_out') {
-      if (!group.payout_ref.startsWith('tr_')) return { error: "This seller was already paid through PayPal and that can't be taken back: contact them" };
-      await stripeCall(env, 'POST', `/v1/transfers/${encodeURIComponent(group.payout_ref)}/reversals`, { amount: group.payout_cents, metadata: { group_id: group.id, reason } }, { idempotencyKey: `binder-reverse-${group.id}` });
+    if (from === 'paid_out') {
+      // the same parameters every time (no reason in them), so a repeat replays under the same idempotency key
+      await stripeCall(env, 'POST', `/v1/transfers/${encodeURIComponent(group.payout_ref)}/reversals`, { amount: group.payout_cents, metadata: { group_id: group.id } }, { idempotencyKey: `binder-reverse-${group.id}` });
+      reversed = true;
     }
     await refundMoney(env, order, cents, `binder-refund-${group.id}`, group.id);
   } catch (err) {
+    if (definitelyRefused(err)) await claimGroup(env.DB, group.id, 'refunding', from);
+    else console.error(`refund of ${group.id} (${reason}) left as 'refunding': ${err.message}${reversed ? ' (transfer already reversed)' : ''}`);
     return { error: err.message || "The refund didn't go through" };
   }
   const at = nowSeconds();
-  await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ?").bind(cents, at, group.id).run();
-  if (group.status === 'awaiting_shipment') {
+  const settled = await env.DB.prepare("UPDATE order_groups SET status = 'refunded', refunded_cents = ?, hold = 0, updated_at = ? WHERE id = ? AND status = 'refunding'").bind(cents, at, group.id).run();
+  if (settled.meta.changes !== 1) return { ok: true };   // somebody else settled it (and restocked)
+  if (from === 'awaiting_shipment') {
     const lines = await env.DB.prepare('SELECT listing_id, qty FROM order_lines WHERE group_id = ?').bind(group.id).all();
     for (const l of lines.results) await env.DB.prepare("UPDATE listings SET quantity = quantity + ?, status = CASE WHEN status = 'sold' THEN 'active' ELSE status END, updated_at = ? WHERE id = ?").bind(l.qty, at, l.listing_id).run();
   }
@@ -422,7 +463,7 @@ export async function onBuyerCancel({ request, env }) {
   if (!group) return fail('That order was not found', 404);
   if (group.status !== 'awaiting_shipment') return fail("It has already shipped, so it can't be cancelled: ask the seller for a refund", 409);
   const done = await refundGroup(env, group, { reason: 'buyer_cancelled' });
-  return done.error ? fail(done.error, 502) : json({ ok: true });
+  return done.error ? fail(done.error, done.conflict ? 409 : 502) : json({ ok: true });
 }
 
 export async function onSellerRefund({ request, env }) {
@@ -502,34 +543,61 @@ export async function onReceived({ request, env }) {
   const group = await myGroup(env, ((await readJson(request)) || {}).groupId, 'buyer', user.id);
   if (!group) return fail('That order was not found', 404);
   if (group.status !== 'shipped') return fail('That order has not shipped yet', 409);
-  await markDelivered(env, group, 'buyer');
+  const done = await markDelivered(env, group, 'buyer');
+  if (!done.changed) return fail('That order just changed: refresh and check it', 409);   // e.g. the seller refunded it just now
   return json({ ok: true });
 }
 
+const groupForPayout = (db, groupId) => db.prepare('SELECT g.*, o.charge_ref, o.payment_ref, o.provider, o.flag, o.id AS oid FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?').bind(groupId).first();
+
 /** Pays the seller for a delivered group. Safe to call again: a payment that went through is never repeated. */
 export async function releasePayout(env, groupId) {
-  const group = await env.DB.prepare('SELECT g.*, o.charge_ref, o.payment_ref, o.provider, o.flag, o.id AS oid FROM order_groups g JOIN orders o ON o.id = g.order_id WHERE g.id = ?').bind(groupId).first();
+  const group = await groupForPayout(env.DB, groupId);
   if (!group || group.status !== 'delivered') return { paid: false };
   if (group.hold || group.flag === 'disputed') return { paid: false, reason: 'on hold' };
-  const seller = await sellerRow(env.DB, group.seller_id);
+  if (!(await claimGroup(env.DB, group.id, 'delivered', 'paying', ' AND hold = 0'))) return { paid: false };
+  return finishPayout(env, group);
+}
+
+/** Pays the seller for a group this caller has claimed as 'paying'. `resume`: an earlier attempt's outcome is unknown. */
+async function finishPayout(env, group, { resume = false } = {}) {
   const cents = payoutFor(group);
   let ref = 'none';
+  let kind = '';
   try {
     if (cents > 0) {
-      if (!seller) throw new Error('The seller profile is gone');
-      if (seller.payout_kind === 'stripe') {
-        if (!seller.stripe_account) throw new Error('The seller has no Stripe account');
+      const seller = await sellerRow(env.DB, group.seller_id);
+      const cannot = (message) => Object.assign(new Error(message), { notSent: true });
+      if (!seller) throw cannot('The seller profile is gone');
+      kind = seller.payout_kind;
+      if (kind === 'stripe') {
+        if (!seller.stripe_account) throw cannot('The seller has no Stripe account');
         const transfer = await stripeCall(env, 'POST', '/v1/transfers', { amount: cents, currency: 'usd', destination: seller.stripe_account, transfer_group: group.oid, source_transaction: group.provider === 'stripe' && group.charge_ref ? group.charge_ref : undefined, metadata: { order_id: group.oid, group_id: group.id } }, { idempotencyKey: `binder-payout-${group.id}` });
         ref = transfer.id;
       } else {
-        ref = (await payoutToSeller(env, { groupId: group.id, kind: seller.payout_kind, ref: seller.payout_ref, cents, note: 'Binder sale' })) || 'paypal';
+        ref = (await payoutToSeller(env, { groupId: group.id, kind, ref: seller.payout_ref, cents, note: 'Binder sale' })) || 'paypal';
       }
     }
   } catch (err) {
+    // PayPal turns a repeated batch down, so on a repeat its "no" doesn't mean the first attempt failed
+    if (definitelyRefused(err) && !(resume && kind !== 'stripe')) await claimGroup(env.DB, group.id, 'paying', 'delivered');
+    else console.error(`payout of ${group.id} left as 'paying': ${err.message}`);
     return { paid: false, reason: err.message || 'payout failed' };
   }
-  await env.DB.prepare("UPDATE order_groups SET status = 'paid_out', payout_cents = ?, payout_ref = ?, paid_out_at = ?, updated_at = ? WHERE id = ? AND status = 'delivered'").bind(cents, ref, nowSeconds(), nowSeconds(), group.id).run();
+  await env.DB.prepare("UPDATE order_groups SET status = 'paid_out', payout_cents = ?, payout_ref = ?, paid_out_at = ?, updated_at = ? WHERE id = ? AND status = 'paying'").bind(cents, ref, nowSeconds(), nowSeconds(), group.id).run();
   return { paid: true, cents };
+}
+
+/** Repeats money calls whose outcome was never learned (see the claim notes above). */
+async function resumeClaims(env, at) {
+  const stuck = (await env.DB.prepare("SELECT id, status FROM order_groups WHERE status IN ('paying', 'refunding') AND updated_at < ? AND updated_at > ? ORDER BY updated_at LIMIT 10").bind(at - CLAIM_RETRY_AFTER_SECONDS, at - CLAIM_RETRY_UNTIL_SECONDS).all()).results;
+  for (const s of stuck) {
+    const group = await groupForPayout(env.DB, s.id);
+    if (!group || group.status !== s.status) continue;
+    if (group.status === 'paying' && (group.hold || group.flag === 'disputed')) continue;   // never pay into a dispute
+    if (group.status === 'paying') await finishPayout(env, group, { resume: true });
+    else await finishRefund(env, await orderRow(env.DB, group.order_id), group, statusBeforeClaim(group), 'retry');
+  }
 }
 
 /** A carrier update for a shipped group: delivered pays the seller; a parcel coming back puts the payout on hold. */
@@ -550,6 +618,7 @@ export async function applyTracking(env, group, status) {
 export async function runMaintenance(env) {
   const at = nowSeconds();
   const report = { expired: 0, autoRefunded: 0, autoReleased: 0, polled: 0, retried: 0 };
+  await resumeClaims(env, at);
   const stale = (await env.DB.prepare("SELECT * FROM orders WHERE status = 'pending' AND expires_at < ? LIMIT 50").bind(at).all()).results;
   for (const order of stale) {
     const fresh = await syncOrder(env, order);

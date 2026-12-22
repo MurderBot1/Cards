@@ -41,8 +41,9 @@ async function accessToken(env, config) {
 /** Calls PayPal. Throws an Error with `.status` and a message that is safe to show. */
 export async function paypalCall(env, method, path, body = null, { requestId } = {}) {
   const config = paypalConfig(env);
-  if (!config.configured) throw failure(`Payments aren't available yet: ${config.problem}`, 503);
-  const token = await accessToken(env, config);
+  if (!config.configured) throw Object.assign(failure(`Payments aren't available yet: ${config.problem}`, 503), { notSent: true });
+  // without a token the request itself is never sent
+  const token = await accessToken(env, config).catch((err) => { throw Object.assign(err, { notSent: true }); });
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   if (requestId) headers['PayPal-Request-Id'] = requestId;
   let res;
@@ -52,7 +53,7 @@ export async function paypalCall(env, method, path, body = null, { requestId } =
     throw failure("Couldn't reach PayPal, try again in a moment", 502);
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw failure((data && (data.message || (data.details && data.details[0] && data.details[0].description))) || `PayPal answered ${res.status}`, res.status >= 500 ? 502 : 400);
+  if (!res.ok) throw Object.assign(failure((data && (data.message || (data.details && data.details[0] && data.details[0].description))) || `PayPal answered ${res.status}`, res.status >= 500 ? 502 : 400), { providerStatus: res.status });
   return data;
 }
 
