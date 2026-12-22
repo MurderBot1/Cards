@@ -499,7 +499,8 @@ int main() {
             {"mtg-d2", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-front.jpg"},
             {"mtg-d2~back", "mtg", dfc, "SOI", "Shadows over Innistrad", "69", "common", "", "http://example/d2-back.jpg"},
         };
-        const fs::path db = tmp.path() / "dfc.sqlite3";
+        const fs::path db = tmp.path() / "dfc" / "cards.sqlite3";   // its own folder: the name cache sits beside the catalog
+        fs::create_directories(db.parent_path());
         {
             cardcatalog::Writer w(db);
             w.upsert_cards(cards);
