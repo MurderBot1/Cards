@@ -77,10 +77,15 @@ jobs:
       - name: Frontend unit tests
         run: node --test app/test/*.test.mjs
 
+      # (the Node version wrangler 4 needs, see cloudflare/package.json)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
       - name: Account service tests
         working-directory: cloudflare
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npm test
 
   # The web app in a real browser (cart, checkout, shop filters, commander), against stubbed network answers (e2e/).
@@ -515,8 +520,8 @@ jobs:
           packages: ""
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-        with:
-          gradle-version: "8.9"
+      # (no gradle-version: the build uses the wrapper committed in android/, which pins Gradle and its checksum, and
+      # android/gradle/verification-metadata.xml pins every dependency)
 
       # The native backend is built by CMake through the NDK, once per ABI; OpenCV is by far the slow part, and
       # the CMake build directories hold it, so cache them.
@@ -558,8 +563,8 @@ jobs:
         # failed whole builds and releases several times; the limit clears within a minute or two, so try again a few times.
         run: |
           for attempt in 1 2 3 4 5; do
-            gradle assembleRelease && exit 0
-            echo "::warning::gradle assembleRelease failed (attempt ${attempt} of 5)"
+            ./gradlew assembleRelease && exit 0
+            echo "::warning::gradlew assembleRelease failed (attempt ${attempt} of 5)"
             [ "${attempt}" -lt 5 ] && sleep $((attempt * 60))
           done
           exit 1
@@ -752,8 +757,10 @@ jobs:
     steps:
       - name: Work out which release this run published
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}  # through env, never pasted into the script
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${{ inputs.version }}"
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then tag="${VERSION}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then tag="${GITHUB_REF_NAME}"
           else tag=latest; fi
           echo "TAG=${tag}" >> "$GITHUB_ENV"
