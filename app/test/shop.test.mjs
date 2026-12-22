@@ -145,6 +145,20 @@ test('a reserved tab is sent to the page, or the fallback is used when there is 
   assert.equal(closed, 1);
 });
 
+test('only https addresses are opened', async () => {
+  const { isSafeUrl, showInTab, goToPayment } = await import('../js/links.js');
+  assert.equal(isSafeUrl('https://checkout.stripe.com/c/pay'), true);
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'http://example.com', '//example.com', '/relative', '', undefined]) {
+    assert.equal(isSafeUrl(bad), false, String(bad));
+  }
+  let closed = 0;
+  const fell = [];
+  const tab = { closed: false, location: { href: 'about:blank' }, close: () => { closed++; } };
+  assert.equal(showInTab(tab, 'javascript:alert(1)', (u) => fell.push(u)), false);
+  assert.deepEqual([tab.location.href, closed, fell], ['about:blank', 1, []]);
+  assert.throws(() => goToPayment('javascript:alert(1)'), /secure link/);
+});
+
 test('statusTone picks the pill colour and progressSteps links filled steps', () => {
   const g = (o) => ({ status: 'awaiting_shipment', ...o });
   assert.equal(statusTone(g()), 'wait');
