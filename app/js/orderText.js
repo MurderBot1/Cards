@@ -48,14 +48,24 @@ export function statusTone(group) {
   return { awaiting_shipment: 'wait', shipped: 'go', delivered: 'done', paid_out: 'done', refunded: 'bad', cancelled: 'bad' }[group.status] || 'wait';
 }
 
-/** The steps of an order for a progress strip: [{ label, done, linked }], `linked` when the line to the next step is filled too. */
-export function progressSteps(group) {
-  const rank = { awaiting_shipment: 1, shipped: 2, delivered: 3, paid_out: 3 }[group.status];
+/**
+ * The steps of an order for a progress tracker: [{ label, done, linked, hold }], `linked` when the line to the next step is filled
+ * too. A seller's tracker ends with "Paid out". A held or reported parcel shows one amber step ("On hold" / "Under review") where
+ * it is stuck.
+ */
+export function progressSteps(group, { seller = false } = {}) {
+  const rank = { awaiting_shipment: 1, shipped: 2, delivered: 3, paid_out: 4 }[group.status];
   if (rank === undefined) return [];   // refunded or cancelled: no progress to show
-  const steps = [{ label: 'Paid', done: rank >= 1 }, { label: 'Shipped', done: rank >= 2 }, { label: 'Delivered', done: rank >= 3 }];
+  const labels = seller ? ['Paid', 'Shipped', 'Delivered', 'Paid out'] : ['Paid', 'Shipped', 'Delivered'];
+  const steps = labels.map((label, i) => ({ label, done: rank > i, hold: false }));
+  // for the buyer, a hold on a parcel that was delivered is about the seller's money only, unless they reported it
+  const stuck = group.status !== 'paid_out' && (group.disputed || (group.hold && (seller || group.status !== 'delivered')));
+  if (stuck) {
+    const at = Math.min(rank, steps.length - 1);
+    steps[at] = { label: group.disputed ? 'Under review' : 'On hold', done: false, hold: true };
+  }
   return steps.map((step, i) => ({ ...step, linked: step.done && !!steps[i + 1] && steps[i + 1].done }));
 }
-
 
 /** The overall words for an order. */
 export function orderStatusText(order) {
@@ -73,15 +83,22 @@ export function dateText(seconds) {
   return new Date(seconds * 1000).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-/** What the seller should do next, in words: for the sale cards. */
-export function sellerNextStep(group) {
-  if (group.status === 'awaiting_shipment') return 'Ship this order and add the tracking. You are paid on delivery.';
-  if (group.status === 'shipped' && group.hold) return 'Shipped, but the payout is on hold while Binder checks it.';
-  if (group.status === 'shipped') return group.trackingMode === 'manual'
-    ? 'Shipped. You are paid once the carrier or the buyer confirms delivery, or after 14 days. New sellers wait a few days more.'
-    : 'Shipped. You are paid when the carrier reports it delivered.';
-  if (group.status === 'delivered') return group.hold ? 'Delivered, but the payout is on hold.' : 'Delivered: your payout is being sent.';
-  if (group.status === 'paid_out') return 'Paid out.';
-  if (group.status === 'refunded') return 'Refunded to the buyer.';
-  return '';
+/**
+ * When the seller's money moves, as the account service will really do it (cloudflare/src/orders.js). A date is given only when
+ * the service sends what it takes: `payoutWait` (the new-seller wait after delivery, in seconds; 0 for none) with `deliveredAt`,
+ * or with `releaseAt` (when a hand-tracked parcel counts as delivered at the latest).
+ */
+export function payoutLine(group, now = Date.now() / 1000) {
+  if (group.status === 'refunded') return 'Refunded to the buyer';
+  if (group.status === 'cancelled') return 'Cancelled';
+  if (group.status === 'paid_out') return group.paidOutAt ? `Paid out ${dateText(group.paidOutAt)}` : 'Paid out';
+  if (group.hold || group.disputed) return 'Payout on hold';
+  const wait = group.payoutWait;
+  if (group.status === 'delivered') {
+    return wait && group.deliveredAt + wait > now ? `Expected payout ${dateText(group.deliveredAt + wait)}` : 'Payout pending';
+  }
+  if (group.status === 'shipped' && group.trackingMode === 'manual' && wait !== undefined && group.releaseAt > now) {
+    return `Expected payout by ${dateText(group.releaseAt + wait)}`;
+  }
+  return wait ? `Payout ${Math.round(wait / 86400)} days after delivery` : 'Payout on delivery';
 }

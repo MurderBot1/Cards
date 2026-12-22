@@ -41,11 +41,11 @@ test('registration input: a good form is cleaned (spaces squashed, country upper
 test('registration input: each thing that is missing or wrong says what to fix', () => {
   const cases = [
     [null, /Fill in the form/],
-    [withChange({ legalName: 'Julie' }), /full legal name/],
-    [withChange({ legalName: '' }), /full legal name/],
-    [withChange({ legalName: 'J1 M2' }), /full legal name/],
-    [withChange({ legalName: '<b>Julie</b> McRidland' }), /full legal name/],
-    [withChange({ legalName: 'x'.repeat(101) + ' y' }), /full legal name/],
+    [withChange({ legalName: 'Julie' }), /first and last name/],
+    [withChange({ legalName: '' }), /first and last name/],
+    [withChange({ legalName: 'J1 M2' }), /first and last name/],
+    [withChange({ legalName: '<b>Julie</b> McRidland' }), /first and last name/],
+    [withChange({ legalName: 'x'.repeat(101) + ' y' }), /first and last name/],
     [withChange({ phone: '123' }), /phone number/],
     [withAddress({ line1: '' }), /street address/],
     [withAddress({ line2: 'x'.repeat(101) }), /second address line/],

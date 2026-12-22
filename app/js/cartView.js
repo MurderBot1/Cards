@@ -225,9 +225,11 @@ function quoteHtml(quote) {
   return `
     ${groups}
     <div class="cart-total"><span>Total</span><strong>${usd(quote.totalCents)}</strong></div>
-    ${problems}
-    <p class="field-hint">You pay on Stripe's secure page, where you can also save your card.</p>`;
+    ${problems}`;
 }
+
+const LOCK_ICON = '<svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+const EXTERNAL_ICON = '<svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>';
 
 /** The two-step header of the checkout sheet: step 1 is the address, step 2 the review and payment. */
 const stepsHeader = (current) => `
@@ -288,7 +290,7 @@ export async function openCheckout(cartSheet) {
       </div>
       ${quoteHtml(quote)}
       <div class="sheet-actions sheet-actions--stack">
-        <button class="btn btn-primary" type="button" data-pay="stripe" ${blocked || !payments.stripe ? 'disabled' : ''}>Pay ${usd(quote.totalCents)}</button>
+        <button class="btn btn-primary pay-btn" type="button" data-pay="stripe" title="Opens Stripe\u2019s secure payment page" ${blocked || !payments.stripe ? 'disabled' : ''}>${LOCK_ICON}<span>Pay ${usd(quote.totalCents)} on Stripe</span>${EXTERNAL_ICON}</button>
         ${payments.paypal ? `<button class="btn btn-secondary" type="button" data-pay="paypal" ${blocked ? 'disabled' : ''}>PayPal or Venmo</button>` : ''}
       </div>
       ${!payments.stripe ? `<p class="field-hint field-hint--error">${escapeHtml(payments.stripeProblem || "Payments aren't switched on yet")}</p>` : ''}`;
@@ -338,11 +340,14 @@ export async function handleCheckoutReturn() {
   } catch (e) { /* the address stays as it was */ }
   if (!getSession()) return true;
   let placed = null;
+  let confirming = false;
+  const paypalApproved = !!(params.get('PayerID') || params.get('token'));
   try {
     if (result === 'success') {
-      const { order: synced } = await shopApi.syncOrder(order, !!(params.get('PayerID') || params.get('token')));
+      const { order: synced } = await shopApi.syncOrder(order, paypalApproved);
       if (synced.status === 'paid') placed = synced;
-      else showToast('Your payment is still being confirmed. Check Orders in a moment.', 5000);
+      else if (synced.status === 'pending') confirming = true;
+      else showToast('Order cancelled. Any payment is refunded.', 5000);
     } else {
       // Look the order up first: the service only answers for this account's own orders, and only one still waiting to be
       // paid is abandoned. A stale or made-up link changes nothing.
@@ -357,9 +362,48 @@ export async function handleCheckoutReturn() {
   }
   await refreshCart();
   if (placed) { showOrderPlaced(placed); return true; }
+  if (confirming) { showConfirming(order, paypalApproved); return true; }
   // cancelled: the cart still holds everything, so go back to it; otherwise look at the orders
   window.dispatchEvent(new CustomEvent('binder:goto', { detail: result === 'success' ? { tab: 'settings', section: 'orders' } : { tab: 'cart' } }));
   return true;
+}
+
+const CONFIRM_TRIES = 5;
+const CONFIRM_WAIT_MS = 4000;
+
+/** Paid, but the provider has not said so yet: a spinner that asks again a few times while it stays open. */
+function showConfirming(orderId, paypalApproved) {
+  let timer = null;
+  let open = true;
+  let tries = 0;
+  const sheet = openSheet({ title: '', onClose: () => { open = false; clearTimeout(timer); } });
+  sheet.body.innerHTML = `
+    <div class="placed" role="status">
+      <div class="setup-spinner confirm-spinner" aria-hidden="true"></div>
+      <h2>Payment</h2>
+      <p class="placed-sub"><span class="chip chip--accent">Confirming</span></p>
+      <div class="sheet-actions sheet-actions--stack"><button class="btn btn-primary" type="button" data-act="orders">View orders</button></div>
+    </div>`;
+  sheet.body.querySelector('[data-act="orders"]').addEventListener('click', () => {
+    sheet.close();
+    window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'settings', section: 'orders' } }));
+  });
+  const ask = async () => {
+    let order = null;
+    try { ({ order } = await shopApi.syncOrder(orderId, paypalApproved)); } catch (e) { /* asked again below */ }
+    if (!open) return;
+    if (order && order.status !== 'pending') {
+      sheet.close();
+      await refreshCart();
+      if (order.status === 'paid') showOrderPlaced(order);
+      else showToast('Order cancelled. Any payment is refunded.', 5000);
+    } else if (++tries < CONFIRM_TRIES) {
+      timer = setTimeout(ask, CONFIRM_WAIT_MS);
+    } else {
+      sheet.body.querySelector('.confirm-spinner').remove();   // no longer asking: don't look as if it is
+    }
+  };
+  timer = setTimeout(ask, CONFIRM_WAIT_MS);
 }
 
 /** The moment after paying: an animated tick, what was bought, and where to go next. */

@@ -446,11 +446,14 @@ async function salesFor(env, sellerId, groupId) {
     .all()).results;
   if (!groups.length) return [];
   const marks = groups.map(() => '?').join(',');
+  const isNew = await newSeller(env.DB, sellerId);   // a new seller is paid a few days after delivery, not at once
   const lines = (await env.DB.prepare(`SELECT * FROM order_lines WHERE group_id IN (${marks})`).bind(...groups.map((g) => g.id)).all()).results;
   return groups.map((g) => ({
     ...groupOut({ ...g, username: g.username }, lines.filter((l) => l.group_id === g.id), { forBuyer: false }),
     buyer: g.username,
     shipTo: { name: g.ship_name, phone: g.ship_phone, line1: g.ship_line1, line2: g.ship_line2, city: g.ship_city, region: g.ship_region, postal: g.ship_postal, country: g.ship_country },
+    // for the payout date the app shows: the wait releasePayout applies, and when a hand-tracked parcel is paid at the latest
+    payoutWait: isNew && !(g.hold & (BUYER_CONFIRMED | ADMIN_RELEASED)) ? NEW_SELLER_WAIT_SECONDS : 0, releaseAt: g.release_at,
     orderId: g.oid, paidAt: g.paid_at, canShip: g.status === 'awaiting_shipment', canRefund: ['awaiting_shipment', 'shipped', 'delivered', 'paid_out'].includes(g.status) && g.refunded_cents === 0,
   }));
 }

@@ -2024,7 +2024,25 @@ select.field-input option, select.field-input optgroup { background: var(--surfa
 .pill[data-tone="go"] { background: rgba(90, 160, 255, 0.16); color: #7db4ff; }
 .pill[data-tone="done"] { background: rgba(76, 195, 138, 0.16); color: var(--success); }
 .pill[data-tone="bad"] { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
-.pill[data-tone="hold"] { background: rgba(255, 107, 107, 0.16); color: var(--danger); }
+.pill[data-tone="hold"] { background: rgba(255, 140, 50, 0.16); color: var(--warn); }
+
+/* ---- selling, cart and orders: icons and states in place of sentences ---- */
+:root { --warn: #FF9438; }
+:root[data-theme="light"] { --warn: #A84B00; }
+.mini-icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sheet-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.sheet-title-row .sheet-title { margin-bottom: 0; }
+.private-chip { gap: 5px; white-space: nowrap; }
+.field-input.is-invalid, .segmented.is-invalid { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.sheet--seller .field-hint--error { margin: -2px 0 8px; }
+.segmented button:disabled { opacity: 0.5; cursor: default; }
+.soon-tag { display: inline-block; padding: 1px 5px; border-radius: 999px; border: 1px solid currentColor; font-size: 0.6rem; font-weight: 600; text-transform: uppercase; }
+.pay-btn { flex-wrap: nowrap; }
+.confirm-spinner { margin: 0 auto 8px; }
+.steps li.is-hold { color: var(--warn); font-weight: 600; }
+.steps li.is-hold::before { background: var(--warn); }
+.steps-note { margin: -4px 0 8px; text-align: center; font-size: var(--text-xs); color: var(--warn); }
+.payout-when { font-weight: 600; }
 
 .placed { text-align: center; padding: 8px 4px 4px; }
 .placed h2 { font-size: 1.4rem; margin: 10px 0 4px; animation: rise-in var(--dur-slow) var(--ease-out) 380ms backwards; }

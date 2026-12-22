@@ -836,10 +836,12 @@
 <div class="overlay hidden" id="modal-seller">
   <div class="sheet sheet--seller">
     <div class="sheet-handle"></div>
-    <h2 class="sheet-title" id="seller-sheet-title">Register to sell</h2>
-    <p class="field-hint">Only you see these. Bank and card numbers are never entered here.</p>
+    <div class="sheet-title-row">
+      <h2 class="sheet-title" id="seller-sheet-title">Register to sell</h2>
+      <span class="chip private-chip" title="Only you see these details"><svg class="mini-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>Private<span class="sr-only">: only you see these details</span></span>
+    </div>
     <label class="field-label" for="seller-name">Full legal name</label>
-    <input class="field-input" id="seller-name" type="text" autocomplete="name" placeholder="As on your ID" maxlength="100">
+    <input class="field-input" id="seller-name" type="text" autocomplete="name" placeholder="First and last, as on your ID" maxlength="100">
     <label class="field-label" for="seller-phone">Phone number</label>
     <input class="field-input" id="seller-phone" type="tel" autocomplete="tel" placeholder="+1 555 123 4567" maxlength="30">
     <label class="field-label" for="seller-line1">Address</label>
