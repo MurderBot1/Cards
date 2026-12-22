@@ -82,7 +82,7 @@ export async function onStripeWebhook({ request, env }) {
     const order = await orderForPayment(env.DB, obj.payment_intent);
     if (order) {
       await env.DB.prepare("UPDATE orders SET flag = 'disputed', updated_at = ? WHERE id = ?").bind(at, order.id).run();
-      await env.DB.prepare("UPDATE order_groups SET hold = 1 WHERE order_id = ? AND status IN ('awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(order.id).run();
+      await env.DB.prepare("UPDATE order_groups SET hold = hold | 1 WHERE order_id = ? AND status IN ('awaiting_shipment', 'shipped', 'delivered', 'paying', 'refunding')").bind(order.id).run();
     }
   }
   await remember(env.DB, event.id, 'stripe', event.type);
@@ -97,7 +97,7 @@ export async function onShippoWebhook({ request, env }) {
   const data = event && event.data;
   if (!event || event.event !== 'track_updated' || !data || typeof data.tracking_number !== 'string') return json({ ok: true });
   const status = data.tracking_status && data.tracking_status.status;
-  const group = await env.DB.prepare("SELECT * FROM order_groups WHERE tracking_number = ? AND status = 'shipped'").bind(data.tracking_number).first();
-  if (group && typeof status === 'string') await applyTracking(env, group, status);
+  const groups = (await env.DB.prepare("SELECT * FROM order_groups WHERE tracking_number = ? AND status = 'shipped' LIMIT 10").bind(data.tracking_number).all()).results;
+  if (typeof status === 'string') for (const group of groups) await applyTracking(env, group, status);
   return json({ ok: true });
 }

@@ -48,6 +48,12 @@ export function limitMessage(doc) {
   return null;
 }
 
+// Card pictures are https addresses on the card sites (app/js/cardFields.js has the same list).
+const IMAGE_HOSTS = ['cards.scryfall.io', 'errors.scryfall.com', 'images.pokemontcg.io', 'images.scrydex.com', 'images.ygoprodeck.com'];
+const safeImage = (v) => {
+  const match = typeof v === 'string' && v.length <= 600 ? /^https:\/\/([a-z0-9.-]+)(?:[/?#][^\s"'<>`\\]*)?$/.exec(v) : null;
+  return match && IMAGE_HOSTS.includes(match[1]) ? v : '';
+};
 const isTime = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
@@ -63,7 +69,7 @@ function cleanCard(raw) {
     game: raw.game,
     set: text(raw.set, 100),
     rarity: text(raw.rarity, 100),
-    image: text(raw.image, 600),
+    image: safeImage(raw.image),
     condition: CONDITIONS.has(raw.condition) ? raw.condition : 'Near Mint',
     quantity: raw.quantity,
     updated: isTime(raw.updated) ? raw.updated : 1,

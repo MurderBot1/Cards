@@ -24,6 +24,7 @@ const TRACKING = {
 
 /** "Waiting for the seller to ship", "On its way", … for one seller's part of an order. */
 export function groupStatusText(group) {
+  if (group.disputed && (group.status === 'shipped' || group.status === 'delivered')) return 'Reported not received';
   if (group.hold && (group.status === 'shipped' || group.status === 'delivered')) return 'On hold: contact the seller';
   return GROUP_STATUS[group.status] || group.status;
 }
@@ -75,8 +76,9 @@ export function dateText(seconds) {
 /** What the seller should do next, in words: for the sale cards. */
 export function sellerNextStep(group) {
   if (group.status === 'awaiting_shipment') return 'Ship this order and add the tracking. You are paid on delivery.';
+  if (group.status === 'shipped' && group.hold) return 'Shipped, but the payout is on hold while Binder checks it.';
   if (group.status === 'shipped') return group.trackingMode === 'manual'
-    ? 'Shipped. You are paid on delivery, or after 14 days with no tracking update.'
+    ? 'Shipped. You are paid once the carrier or the buyer confirms delivery, or after 14 days. New sellers wait a few days more.'
     : 'Shipped. You are paid when the carrier reports it delivered.';
   if (group.status === 'delivered') return group.hold ? 'Delivered, but the payout is on hold.' : 'Delivered: your payout is being sent.';
   if (group.status === 'paid_out') return 'Paid out.';

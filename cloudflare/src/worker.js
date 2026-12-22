@@ -11,7 +11,7 @@ import { onAddressSuggest } from './addressLookup.js';
 import { onBuyerGet, onBuyerSave, onAddressRemove, onMethodRemove } from './buyer.js';
 import { onCartClear, onCartGet, onCartSet } from './cart.js';
 import { onBrowse, onListingRemove, onListingSave, onMine, onPrices } from './listings.js';
-import { onAbandon, onBuyerCancel, onCheckout, onLabel, onOrders, onQuote, onReceived, onSales, onSellerRefund, onShip, onSync as onOrderSync, runMaintenance } from './orders.js';
+import { onAbandon, onBuyerCancel, onCheckout, onDispute, onLabel, onOrders, onQuote, onReceived, onSales, onSellerRefund, onShip, onSync as onOrderSync, runMaintenance } from './orders.js';
 import { onSellerDelete, onSellerGet, onSellerSave, onSellerStripe } from './seller.js';
 import { onShippoWebhook, onStripeWebhook } from './webhooks.js';
 import { onPublicList, onPublicPage, onPublish, onSharePage, onShareCreate, onShareList, onShareRevoke, onUnpublish, publicPathOf } from './share.js';
@@ -55,6 +55,7 @@ const ROUTES = {
   'GET /api/shop/orders': onOrders,
   'POST /api/shop/orders/cancel': onBuyerCancel,
   'POST /api/shop/orders/received': onReceived,
+  'POST /api/shop/orders/dispute': onDispute,
   'GET /api/shop/sales': onSales,
   'POST /api/shop/sales/label': onLabel,
   'POST /api/shop/sales/ship': onShip,

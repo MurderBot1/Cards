@@ -177,7 +177,7 @@ int main() {
     CHECK_EQ(store.add_card("nope", {{"name", "Bolt"}, {"game", "mtg"}}).status, 404);
 
     // ---- adding cards: defaults, stacking
-    json bolt = {{"name", "Lightning Bolt"}, {"game", "mtg"}, {"set", "M10"}, {"rarity", "common"}, {"image", "http://x/y.png"}};
+    json bolt = {{"name", "Lightning Bolt"}, {"game", "mtg"}, {"set", "M10"}, {"rarity", "common"}, {"image", "https://cards.scryfall.io/y.png"}};
     auto first = store.add_card(cid, bolt);
     CHECK_EQ(first.status, 201);
     CHECK_EQ(first.body["cards"].size(), static_cast<size_t>(1));
@@ -185,7 +185,7 @@ int main() {
     CHECK_EQ(card["condition"], json("Near Mint"));  // default
     CHECK_EQ(card["quantity"], json(1));
     CHECK_EQ(card["rarity"], json("common"));
-    CHECK_EQ(card["image"], json("http://x/y.png"));
+    CHECK_EQ(card["image"], json("https://cards.scryfall.io/y.png"));
 
     auto second = store.add_card(cid, bolt);  // identical -> stacks
     CHECK_EQ(second.body["cards"].size(), static_cast<size_t>(1));
@@ -607,7 +607,7 @@ int main() {
         auto b = make("B", "collection");
         auto deck = make("Deck", "deck");
         auto list = [&](const std::string& id) { return st.get_collection(id).body; };
-        auto bolt_body = json{{"name", "Bolt"}, {"game", "mtg"}, {"set", "M11"}, {"rarity", "Common"}, {"image", "http://x/b.jpg"}, {"id", "mtg-bolt"},
+        auto bolt_body = json{{"name", "Bolt"}, {"game", "mtg"}, {"set", "M11"}, {"rarity", "Common"}, {"image", "https://cards.scryfall.io/b.jpg"}, {"id", "mtg-bolt"},
                               {"condition", "Lightly Played"}, {"foil", true}, {"language", "Japanese"}, {"number", "146"}, {"quantity", 5}};
         auto bolt = st.add_card(a, bolt_body).body["cards"][0]["id"].get<std::string>();
         auto url = [&](const std::string& to, json extra = json::object()) { json body = {{"to", to}}; body.update(extra); return body; };
@@ -625,7 +625,7 @@ int main() {
         CHECK_EQ(moved["language"], json("Japanese"));
         CHECK_EQ(moved["number"], json("146"));
         CHECK_EQ(moved["uid"], json("mtg-bolt"));
-        CHECK_EQ(moved["image"], json("http://x/b.jpg"));
+        CHECK_EQ(moved["image"], json("https://cards.scryfall.io/b.jpg"));
         CHECK(moved["id"] != json(bolt));  // a row of its own in the other list
         CHECK_EQ(list(b)["cards"][0]["quantity"], json(2));
         CHECK(list(a)["updated"].get<long long>() > 9000 && list(b)["updated"].get<long long>() > 9000);
@@ -676,6 +676,26 @@ int main() {
         CHECK_EQ(st.move_card(deck, list(deck)["cards"][0]["id"].get<std::string>(), url(b, {{"quantity", 30}})).status, 200);
         CHECK_EQ(list(deck)["cards"][0]["quantity"], json(70));
         CHECK_EQ(list(deck)["cards"][0]["owned"], json(70));
+    }
+
+    // ---- card fields from files and sync are checked: types, lengths, https pictures from the card sites only
+    {
+        cardstore::Store st(tmp.path() / "hostile.json", [n = 0]() mutable { return "h" + std::to_string(++n); });
+        const std::string bad_url = "https://x/a\" onerror=\"alert(1)";
+        auto id = st.create_collection({{"name", "H"}}).body["id"].get<std::string>();
+        auto added = st.add_card(id, {{"name", "Bolt"}, {"game", "mtg"}, {"set", std::string(99, 'a') + "\u00e9"}, {"image", bad_url}}).body["cards"][0];
+        CHECK_EQ(added["image"], json(""));
+        CHECK_EQ(added["set"], json(std::string(99, 'a')));  // cut before the two-byte letter, not through it
+        for (const char* url : {"https://evil.example/a.jpg", "https://cards.scryfall.io.evil.example/a", "http://cards.scryfall.io/a"})
+            CHECK_EQ(st.add_card(id, {{"name", url}, {"game", "mtg"}, {"image", url}}).body["cards"].back()["image"], json(""));
+        json hostile = {{"id", "c1"}, {"name", "Bolt"}, {"game", "mtg"}, {"condition", "<img>"}, {"quantity", "<img>"}, {"image", bad_url}};
+        json no_game = {{"id", "c2"}, {"name", "x"}, {"game", "<script>"}, {"quantity", 1}};
+        st.sync_apply({{"collections", json::array({{{"id", "s"}, {"name", "S"}, {"cards", json::array({hostile, no_game})}}})}, {"expect", json::object()}});
+        auto cards = st.get_collection("s").body["cards"];
+        CHECK_EQ(cards.size(), static_cast<size_t>(1));
+        CHECK_EQ(cards[0]["image"], json(""));
+        CHECK_EQ(cards[0]["condition"], json("Near Mint"));
+        CHECK_EQ(cards[0]["quantity"], json(1));
     }
 
     return cardtest::finish("cardstore");
