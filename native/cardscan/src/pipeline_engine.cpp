@@ -154,6 +154,7 @@ void PipelineEngine::reload_data() {
     index_tried_ = false;
     index_.reset();
     name_cache_.clear();
+    ++data_generation_;
     // models that were missing when first asked for may have just been downloaded: ask again (loaded ones stay)
     if (!detector_) detector_tried_ = false;
     if (!corner_) corner_tried_ = false;
@@ -229,7 +230,7 @@ Embedder* PipelineEngine::embedder() {
     return embedder_.get();
 }
 
-VectorIndex* PipelineEngine::index() {
+std::shared_ptr<VectorIndex> PipelineEngine::index() {
     std::lock_guard<std::mutex> lock(mu_);
     if (!index_tried_) {
         index_tried_ = true;
@@ -239,7 +240,7 @@ VectorIndex* PipelineEngine::index() {
             log_(std::string("could not load the vector index (") + e.what() + ")");
         }
     }
-    return index_.get();
+    return index_;
 }
 
 void PipelineEngine::warm_up() {
@@ -325,10 +326,12 @@ bool get_str(std::istream& i, std::string& s) {
 }  // namespace
 
 std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const std::string& game) {
+    unsigned generation;
     {
         std::lock_guard<std::mutex> lock(mu_);
         auto it = name_cache_.find(game);
         if (it != name_cache_.end()) return it->second;
+        generation = data_generation_;
     }
     auto table = std::make_shared<NameTable>();
     if (is_ready()) {
@@ -371,8 +374,10 @@ std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const
             *table = NameTable{};
             {
                 Stage build("names_build");
-                auto lease = lease_reader();
-                const auto names = (*lease).unique_names(game);
+                // a connection of its own, opened after the stamp above was taken: a pooled one may still be reading a
+                // catalog that has since been replaced, and its names would be saved under the new file's stamp
+                cardcatalog::Reader fresh(catalog_path_);
+                const auto names = fresh.unique_names(game);
                 for (const auto& [name, uid] : names) {
                     if (name.empty()) continue;
                     std::string key = cardtext::normalize_title(name);
@@ -425,6 +430,7 @@ std::shared_ptr<const PipelineEngine::NameTable> PipelineEngine::names_for(const
     }
     table->prepared = cardtext::prepare_close_match_candidates(table->keys);  // decoded once here, not on every scan
     std::lock_guard<std::mutex> lock(mu_);
+    if (generation != data_generation_) return table;  // the data was reloaded meanwhile: good for this request only
     return name_cache_.emplace(game, table).first->second;
 }
 
@@ -712,6 +718,12 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
         return {};
     }
     cardcatalog::Reader& reader = **lease;
+    // Taken on first use and held to the end of the request: reload_data() may drop the engine's copy at any moment.
+    std::shared_ptr<VectorIndex> index_held;
+    auto vectors = [&]() -> VectorIndex* {
+        if (!index_held) index_held = index();
+        return index_held.get();
+    };
 
     DetectResult det = detect_frame(frame);
     Image warped;
@@ -803,7 +815,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
                 if (std::find(candidate_games.begin(), candidate_games.end(), c.game) == candidate_games.end()) candidate_games.push_back(c.game);
             }
             if (candidate_games.empty()) candidate_games = games_to_try;
-            if (auto card = art_lookup(reader, index(), embed, candidate_games, candidate_names.empty() ? nullptr : &candidate_names))
+            if (auto card = art_lookup(reader, vectors(), embed, candidate_games, candidate_names.empty() ? nullptr : &candidate_names))
                 accept(*card);
         }
     }
@@ -812,7 +824,7 @@ PipelineEngine::Identified PipelineEngine::identify(const Image& frame, const st
     // which printing it is against every known printing of that name. OCR of the set-code/collector-number
     // text is small and easy to misread, and a misread can still land on a real (wrong) row.
     if (!matched_name.empty()) {
-        if (auto art_row = best_printing_by_art(reader, index(), embed, matched_game, matched_name, embedder() != nullptr, identified_uid, ocr_collector)) result = to_api_card(*art_row);
+        if (auto art_row = best_printing_by_art(reader, vectors(), embed, matched_game, matched_name, embedder() != nullptr, identified_uid, ocr_collector)) result = to_api_card(*art_row);
     }
 
     // the detector's box, in the original frame's pixel space, attached whether or not a card matched, so a
