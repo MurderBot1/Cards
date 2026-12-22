@@ -23,6 +23,15 @@ struct Response {
     std::string body;
 };
 
+// The most a transport accepts, so a wrong or hostile server can't fill the disk or memory: a file streamed to disk
+// (the largest real one, the card art vector index, is about 1 GB), and a body held in memory (counted after any
+// gzip decoding).
+constexpr unsigned long long kMaxFileBytes = 4ull << 30;
+constexpr unsigned long long kMaxBodyBytes = 256ull << 20;
+// Limits on the gzipped JSONL bulk files: one line, and everything they inflate to.
+constexpr std::size_t kMaxLineBytes = 8u << 20;
+constexpr unsigned long long kMaxInflatedBytes = 32ull << 30;
+
 // One HTTP GET (following redirects). Thread-safe: callers fetch from several threads at once.
 // `timeout_seconds` bounds connecting and stalls (no data for that long), not the total transfer time, since the
 // bulk files are large.
@@ -71,7 +80,8 @@ private:
 
 // Reads a gzip file line by line (streaming), calling `on_line` for each non-empty line with the trailing newline
 // removed. Returns the line count. Throws Error if the file can't be read or isn't valid gzip.
-std::size_t for_each_gzip_line(const std::filesystem::path& file, const std::function<void(const std::string&)>& on_line);
+std::size_t for_each_gzip_line(const std::filesystem::path& file, const std::function<void(const std::string&)>& on_line,
+                               std::size_t max_line = kMaxLineBytes, unsigned long long max_total = kMaxInflatedBytes);
 
 // The default headers the APIs get: Scryfall rejects requests without a descriptive User-Agent and an Accept header
 // (400 Bad Request), and it's good practice with the others.

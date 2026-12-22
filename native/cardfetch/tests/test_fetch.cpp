@@ -150,6 +150,13 @@ int main() {
         CHECK_EQ(sum, 4999950000LL);
         CHECK_EQ(long_len, static_cast<size_t>(300000));
 
+        // a line or a whole file that inflates past the limit is refused, not held in memory
+        write_file(cache / "limits.gz", gzip("short\n" + std::string(100, 'z') + "\n"));
+        auto ignore = [](const std::string&) {};
+        CHECK_EQ(cardfetch::for_each_gzip_line(cache / "limits.gz", ignore, 100, 1000), static_cast<size_t>(2));
+        CHECK(throws_error([&] { cardfetch::for_each_gzip_line(cache / "limits.gz", ignore, 99, 1000); }, "too long"));
+        CHECK(throws_error([&] { cardfetch::for_each_gzip_line(cache / "limits.gz", ignore, 100, 50); }, "too much data"));
+
         // failures: HTTP error (and no cache entry left behind), a line that isn't JSON, corrupt and truncated archives
         net.pages["http://x/err.gz"] = {500, "boom"};
         CHECK(throws_error([&] { f.for_each_jsonl_gz("http://x/err.gz", "err", [](const json&) {}); }, "HTTP 500"));
@@ -221,6 +228,15 @@ int main() {
         // a large body arrives intact, in memory and streamed to a file
         auto whole = curl.get(base + "/big", 10);
         CHECK(whole.status == 200 && whole.body == big);
+
+        // and one past the limit is abandoned, leaving no file
+        {
+            cardfetch::CurlTransport small;
+            small.max_body_bytes = small.max_file_bytes = 1024 * 1024;
+            CHECK(throws_error([&] { small.get(base + "/big", 10); }, "too large"));
+            CHECK(throws_error([&] { small.get_to_file(base + "/big", 10, tmp.path() / "too-big"); }, "too large"));
+            CHECK(!fs::exists(tmp.path() / "too-big"));
+        }
         fs::path dest = tmp.path() / "dl" / "big.bin";
         unsigned long long reported = 0;
         curl.on_download_size = [&](unsigned long long n) { reported = n; };
