@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.View
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -96,7 +97,7 @@ class MainActivity : AppCompatActivity() {
             loadingOverlay.visibility = View.GONE
             return
         }
-        serverUrl = "http://127.0.0.1:$port/"
+        serverUrl = NativeBackend.url()
         configureWebView()
         webView.addJavascriptInterface(UpdateBridge(), "BinderAndroid")
         loadWhenReady()
@@ -179,6 +180,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun configureWebView() {
+        CookieManager.getInstance().setAcceptCookie(true)  // the backend signs the page in with a cookie (the default, made explicit)
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

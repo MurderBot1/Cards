@@ -44,8 +44,24 @@ this on Windows.)
 otherwise; with GCC the executables land in `build\native\bin\`. The GCC path is untested in CI.
 
 `binder` options: `--headless`, `--port N` (default: any free port in window mode, 5000 with `--headless`),
-`--data-dir DIR`, `--frontend-dir DIR`. `--headless` exposes the API to your whole network — only use it on networks you
-trust.
+`--data-dir DIR`, `--frontend-dir DIR`, `--allow-host NAME`. `--headless` exposes the app to your whole network — only
+use it on networks you trust.
+
+### Who can call the local API
+
+The backend listens on a port that web pages, other apps and (with `--headless`) other machines can reach, so every
+`/api/*` request needs this launch's secret token (`cardhttp::Guard`). The app's own window gets it by itself. A browser
+gets it by opening the link printed at startup, `http://127.0.0.1:<port>/?token=...`, which sets a cookie; the link is
+also written to `open-binder.txt` in the data directory (when headless, or when there is no window).
+
+- **Headless:** open the printed link; from another device put this computer's IP address in place of `127.0.0.1`.
+  The token is new on every start, unless `BINDER_TOKEN` (16+ letters, digits, `-`, `_`) is set. It travels over plain
+  HTTP, so anyone who can watch the network can read it.
+- **Scripts:** send `Authorization: Bearer <token>` (set `BINDER_TOKEN` to know it in advance).
+- `Host` must be `127.0.0.1:<port>` or `localhost:<port>`. Headless also accepts IP addresses, plain and `.local`
+  names, and each `--allow-host NAME`. A foreign `Origin` is refused, and bodies must be `application/json` (the two
+  camera uploads: `multipart/form-data`).
+- Updating the app, opening links and saving files only work from the computer Binder runs on.
 
 ### Build options
 

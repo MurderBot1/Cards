@@ -1,7 +1,7 @@
 binder_use_httplib()
 find_package(Threads REQUIRED)
 
-add_library(cardhttp STATIC src/server.cpp)
+add_library(cardhttp STATIC src/server.cpp src/guard.cpp)
 target_include_directories(cardhttp PUBLIC include)
 target_link_libraries(cardhttp PUBLIC Threads::Threads PRIVATE httplib::httplib)
 

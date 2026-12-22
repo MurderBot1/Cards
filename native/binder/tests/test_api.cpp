@@ -106,6 +106,42 @@ int main() {
     std::thread t([&] { server.listen_after_bind(); });
     for (int i = 0; i < 200 && !server.is_running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     httplib::Client cli("127.0.0.1", port);
+    CHECK_EQ(ctx.api_token.size(), static_cast<size_t>(64));  // none was given: one was made up
+    cli.set_default_headers({{"Authorization", "Bearer " + ctx.api_token}});
+
+    // ---- only this app may call the API: not other apps (no token), not web pages (CSRF, DNS rebinding)
+    {
+        httplib::Client other("127.0.0.1", port);
+        const std::string host = "127.0.0.1:" + std::to_string(port);
+        const std::string auth = "Bearer " + ctx.api_token;
+        const std::string body = "{\"name\":\"planted\"}";
+        for (const char* path : {"/api/collections", "/api/setup", "/api/sync/state", "/api/settings"}) {
+            auto r = other.Get(path);
+            CHECK(r && r->status == 401);
+        }
+        CHECK_EQ(other.Post("/api/collections", body, "application/json")->status, 401);
+        CHECK_EQ(other.Delete("/api/collections/x")->status, 401);
+        CHECK_EQ(other.Get("/api/collections", {{"Authorization", "Bearer " + std::string(64, '0')}})->status, 401);
+        // a web page's cross-origin "simple request", a rebinding name, and a body no preflight guards
+        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}, {"Origin", "https://evil.example"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}, {"Origin", "null"}}, body, "application/json")->status, 403);
+        CHECK_EQ(other.Get("/api/collections", {{"Authorization", auth}, {"Host", "attacker.example:" + std::to_string(port)}})->status, 403);
+        CHECK_EQ(other.Get("/", {{"Host", "attacker.example"}})->status, 403);
+        CHECK_EQ(other.Post("/api/collections", {{"Authorization", auth}}, body, "text/plain")->status, 415);
+        CHECK_EQ(other.Post("/api/open-url", {{"Authorization", auth}}, "{}", "text/plain;charset=UTF-8")->status, 415);
+        CHECK(store.list_collections().body.empty());
+
+        // opening the sign-in link sets the cookie the page then calls the API with
+        CHECK(other.Get("/?token=wrong")->get_header_value("Set-Cookie").empty());
+        auto signed_in = other.Get("/?token=" + ctx.api_token);
+        CHECK(signed_in && signed_in->status == 303 && signed_in->get_header_value("Location") == "/");
+        const std::string set = signed_in ? signed_in->get_header_value("Set-Cookie") : "";
+        CHECK(set.find("HttpOnly") != std::string::npos && set.find("SameSite=Strict") != std::string::npos);
+        const std::string cookie = "theme=dark; " + set.substr(0, set.find(';'));
+        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}, {"Origin", "http://" + host}})->status, 200);
+        CHECK_EQ(other.Get("/api/collections", {{"Cookie", cookie}, {"Origin", "http://127.0.0.1:1"}})->status, 403);
+    }
     const char* kJson = "application/json";
 
     // ---- the frontend is served from the repo's real app/ directory

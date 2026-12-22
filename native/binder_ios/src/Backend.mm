@@ -20,6 +20,7 @@ std::mutex g_mu;
 std::unique_ptr<binder::App> g_app;
 std::thread g_server;
 int g_port = -1;
+std::string g_url;  // carries the launch's token
 
 std::filesystem::path user_data_dir() {
     NSURL* support = [[NSFileManager defaultManager] URLForDirectory:NSApplicationSupportDirectory
@@ -75,6 +76,7 @@ int start_backend(bool download_now) {
         }
         g_app = std::move(app);
         g_port = bound;
+        g_url = g_app->sign_in_url("http://127.0.0.1:" + std::to_string(bound));
         g_server = std::thread([] { g_app->serve(); });
         if (!download_now) g_app->announce_pending_download("Waiting for Wi-Fi to download assets");
         g_app->warm_up_in_background();
@@ -85,6 +87,11 @@ int start_backend(bool download_now) {
         g_app.reset();
         return -1;
     }
+}
+
+std::string backend_url() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    return g_url;
 }
 
 void start_download() {

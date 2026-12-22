@@ -40,6 +40,9 @@ build/native/bin/binder                  # opens the window
 build/native/bin/binder --headless       # no window: serve the LAN on port 5000 instead
 ```
 
+The API needs a per-launch token; headless prints a link that signs a browser in. See "Who can call the local API" in
+[BUILDING.md](../BUILDING.md).
+
 The window needs the platform's web view: on Linux, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` to build and
 WebKitGTK at runtime; configure with `-DBINDER_WITH_VIEW=OFF` to build without it (the app then just serves).
 The `cardview` test opens a real window, so under CI it runs inside `xvfb-run`; with no display it's skipped.

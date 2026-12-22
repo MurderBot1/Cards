@@ -157,7 +157,7 @@ static NSString* const kSaveHandlerName = @"binderSave";   // { name, text }: an
         self.loadingOverlay.hidden = YES;  // nothing to show; the reason is in the log
         return;
     }
-    self.serverURL = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%d/", port]];
+    self.serverURL = [NSURL URLWithString:[NSString stringWithUTF8String:binder_ios::backend_url().c_str()]];
     self.loadAttempts = 0;
     [self.webView loadRequest:[NSURLRequest requestWithURL:self.serverURL]];
 }

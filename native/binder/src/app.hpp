@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "cardauth/auth.hpp"
 #include "cardfetch/fetch.hpp"
@@ -23,6 +24,11 @@ struct AppOptions {
     // JVM), else libcurl when the build has it; with neither this does nothing.
     bool download_missing_data = false;
     std::function<std::unique_ptr<cardfetch::Transport>()> make_transport;
+    // Who may call the API (see cardhttp::Guard). An empty token means a new random one for this launch; `lan` says
+    // the server will be bound to the network, not only to this computer.
+    std::string api_token;
+    bool lan = false;
+    std::vector<std::string> allowed_hosts;
 };
 
 class App {
@@ -37,6 +43,10 @@ public:
     // Bind before serving, so a window can be pointed at the port first. false / -1 if it couldn't be bound.
     bool bind(const std::string& host, int port);
     int bind_any_port(const std::string& host);
+
+    // The address to open (a web view, or a browser) on the server at `base` ("http://127.0.0.1:<port>"): it carries
+    // the launch's token, which signs that browser in. Keep it out of logs.
+    std::string sign_in_url(const std::string& base) const;
 
     // Blocks serving requests until stop().
     bool serve();

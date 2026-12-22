@@ -130,7 +130,7 @@ export async function openExternal(url) {
       window.webkit.messageHandlers.binderOpen.postMessage(url);  // the iOS app hands it to Safari
       return true;
     } else {
-      const res = await fetch('/api/open-url', { method: 'POST', body: JSON.stringify({ url }) });
+      const res = await fetch('/api/open-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       if (res.ok) return true;
     }
   } catch (e) { /* fall through to the plain way */ }
@@ -155,7 +155,7 @@ function updateBridge(platform) {
   }
   const post = async (path, body) => {
     try {
-      const res = await fetch(path, { method: 'POST', body: JSON.stringify(body || {}) });
+      const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
       const data = await res.json().catch(() => ({}));
       return res.ok ? { ok: true } : { ok: false, unsupported: res.status === 501, error: data.error || `HTTP ${res.status}` };
     } catch (e) {

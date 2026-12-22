@@ -18,6 +18,13 @@ object NativeBackend {
     @JvmStatic
     external fun start(filesDir: String, frontendDir: String, port: Int, downloadNow: Boolean): Int
 
+    /**
+     * The address to load once [start] has returned a port. It carries this launch's token, which the server answers
+     * with a cookie; without it every API call is refused, so no other app on the device can use the backend.
+     */
+    @JvmStatic
+    external fun url(): String
+
     /** Starts the catalog download that [start] held back (no-op if nothing is missing or it's already running). */
     @JvmStatic
     external fun startDownload()

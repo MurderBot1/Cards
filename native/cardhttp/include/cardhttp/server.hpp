@@ -42,6 +42,8 @@ struct Response {
 
 using Handler = std::function<Response(const Request&)>;
 
+struct Guard;  // cardhttp/guard.hpp
+
 struct AccessLogEntry {
     std::string method, path, query_string, remote_addr;
     int status = 0;
@@ -64,6 +66,10 @@ public:
     void serve_directory(const std::string& url_prefix, const std::filesystem::path& dir);
     // GET <url_path> -> one file.
     void serve_file(const std::string& url_path, const std::filesystem::path& file);
+
+    // Refuses requests the guard doesn't let through, on every route and served file, and answers its sign-in
+    // address. Set it before serving.
+    void set_guard(const Guard& guard);
 
     // Called after every response (any thread).
     void on_access(std::function<void(const AccessLogEntry&)> callback);
