@@ -33,7 +33,7 @@ import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
 import { isUnmatched } from './importMatch.js';
 import { hideRing, ringAround, setRingProgress, showTick } from './scanRing.js';
-import { getSettings } from './settings.js';
+import { getSettings, openSignIn } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, priceKey, pricesEnabled, unitPrice } from './prices.js';
 import { loadNotes, saveNotes, withNote, MAX_NOTE } from './listNotes.js';
 import { loadPinned, pinnedFirst, savePinned, togglePinned } from './pinnedLists.js';
@@ -1997,7 +1997,7 @@ async function copyText(text, input) {
 async function openShare() {
   if (!activeCollection) return;
   if (!getSession()) {
-    showToast('Sign in (Settings) to share a list', 3000);
+    openSignIn();
     return;
   }
   sharing = activeCollection;
