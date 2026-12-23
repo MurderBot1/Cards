@@ -9,6 +9,7 @@
 import { askPassword } from './accountSecurity.js';
 import { accountRequest } from './api.js';
 import { getSession } from './session.js';
+import { openSignIn } from './settings.js';
 import { IS_WEB } from './env.js';
 import { showToast } from './ui.js';
 import { shopApi } from './shopApi.js';
@@ -58,7 +59,9 @@ function render_() {
   els.open.classList.add('hidden');
   if (!session) {
     els.title.textContent = 'Sell your cards';
-    els.sub.textContent = 'Sign in (Account section) to register as a seller.';
+    els.sub.textContent = 'Sign in to register as a seller.';
+    els.open.textContent = 'Sign in';
+    els.open.classList.remove('hidden');
     return;
   }
   if (!loaded) {
@@ -174,7 +177,7 @@ function showError(message) {
 
 function openSheet() {
   if (!getSession()) {
-    showToast('Sign in (Account section) to register as a seller', 3000);
+    openSignIn();
     return;
   }
   fillCountries();

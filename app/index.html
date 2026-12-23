@@ -915,7 +915,7 @@
 
 <!-- sign in -->
 <div class="overlay hidden" id="modal-signin">
-  <div class="sheet">
+  <form class="sheet" id="signin-form" method="post" novalidate>
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="signin-title">Sign in</h2>
     <label class="field-label" for="signin-email">Username</label>
@@ -928,11 +928,11 @@
     <input class="field-input" id="signin-password" type="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" autocomplete="current-password">
     <p class="field-hint field-hint--error hidden" id="signin-error"></p>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="signin-cancel">Cancel</button>
-      <button class="btn btn-primary" id="signin-submit" disabled>Sign in</button>
+      <button class="btn btn-secondary" id="signin-cancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="signin-submit" type="submit" disabled>Sign in</button>
     </div>
     <button type="button" class="link-btn" id="signin-mode-toggle">New here? Create an account</button>
-  </div>
+  </form>
 </div>
 
 <!-- first-run setup screen: shown while the backend reports background setup work (GET /api/setup) -->

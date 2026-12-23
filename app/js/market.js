@@ -45,6 +45,15 @@ let token = 0;           // bumped by every new search, so a slow answer to an o
 let sentinel = null;
 let observer = null;
 
+/** shopApi.listings, with a reply that isn't a list of listings turned into a plain message (not a crash's own words). */
+async function readListings(params) {
+  const reply = await shopApi.listings(params);
+  if (!reply || !Array.isArray(reply.listings) || !reply.listings.every((l) => l && typeof l === 'object')) {
+    throw new Error('The market sent an unexpected reply.');
+  }
+  return reply;
+}
+
 // ---- the list ---------------------------------------------------------------------------------------------------------------
 
 let rendered = 0;   // how many tiles are already on screen: only the ones after them fade in
@@ -147,7 +156,7 @@ async function load(reset) {
       batch = await cross.more();
       exhausted = cross.done;
     } else {
-      const feed = await shopApi.listings({ ...offerParams(filters), sort: 'new', limit: PAGE, offset: loaded });
+      const feed = await readListings({ ...offerParams(filters), sort: 'new', limit: PAGE, offset: loaded });
       loaded += feed.listings.length;
       exhausted = !feed.hasMore;
       const seen = new Set(results.map((c) => c.id));
@@ -339,7 +348,7 @@ async function openOffers(card) {
   drawActions();
   const loadOffers = async () => {
     try {
-      offers = (await shopApi.listings({ cardId: card.id, limit: 60 })).listings;
+      offers = (await readListings({ cardId: card.id, limit: 60 })).listings;
       draw();
     } catch (err) {
       list.setAttribute('aria-busy', 'false');
@@ -374,7 +383,7 @@ async function openOffers(card) {
       return;
     }
     if (act === 'sell') {
-      if (!requireSignIn('sell a card')) return;
+      if (!requireSignIn()) return;
       const state = getSellerState();
       if (!state.ready) {
         showToast(state.seller ? 'Finish your seller set-up in Settings first' : 'Register as a seller in Settings first', 3500);
@@ -385,7 +394,7 @@ async function openOffers(card) {
       return;
     }
     const row = button.closest('.offer');
-    if (!row || !requireSignIn('buy')) return;
+    if (!row || !requireSignIn()) return;
     const id = row.dataset.id;
     const have = cartQty(id);
     const next = act === 'inc' ? have + 1 : have - 1;
