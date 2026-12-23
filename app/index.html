@@ -533,6 +533,7 @@
   <div class="sheet">
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="new-collection-title">New collection</h2>
+    <form class="sheet-form" id="new-collection-form" autocomplete="off">
     <div id="new-collection-name-block">
       <label class="field-label" for="new-collection-name">Name</label>
       <input class="field-input" id="new-collection-name" type="text" placeholder="e.g. Modern Deck Staples" maxlength="40">
@@ -546,17 +547,18 @@
     <div id="new-deck-fields" class="hidden">
       <p class="field-label" id="new-deck-game-label">Game</p>
       <div class="segmented segmented--game" id="new-deck-game" role="tablist" aria-labelledby="new-deck-game-label">
-        <button data-value="mtg" role="tab"><span class="game-dot game-dot--mtg"></span>Magic</button>
-        <button data-value="pokemon" role="tab"><span class="game-dot game-dot--pokemon"></span>Pok&eacute;mon</button>
-        <button data-value="yugioh" role="tab"><span class="game-dot game-dot--yugioh"></span>Yu-Gi-Oh!</button>
+        <button type="button" data-value="mtg" role="tab"><span class="game-dot game-dot--mtg"></span>Magic</button>
+        <button type="button" data-value="pokemon" role="tab"><span class="game-dot game-dot--pokemon"></span>Pok&eacute;mon</button>
+        <button type="button" data-value="yugioh" role="tab"><span class="game-dot game-dot--yugioh"></span>Yu-Gi-Oh!</button>
       </div>
       <label class="field-label" for="new-deck-format">Format</label>
       <select class="field-input" id="new-deck-format" disabled></select>
     </div>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="new-collection-cancel">Cancel</button>
-      <button class="btn btn-primary" id="new-collection-create" disabled>Create collection</button>
+      <button class="btn btn-secondary" id="new-collection-cancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="new-collection-create" type="submit" disabled>Create collection</button>
     </div>
+    </form>
   </div>
 </div>
 
@@ -646,8 +648,9 @@
       <div class="empty-icon">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       </div>
-      <h2>Search for a card</h2>
-      <p>Pick a game above, then search by name.</p>
+      <h2 id="db-search-empty-title">Search for a card</h2>
+      <p id="db-search-empty-hint">Pick a game above, then search by name.</p>
+      <button class="btn btn-secondary btn-small hidden" id="db-search-retry" type="button">Retry</button>
     </div>
   </div>
 </div>
