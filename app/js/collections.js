@@ -2460,6 +2460,8 @@ async function openScanModal() {
       video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
+    // closed while the camera was still starting: let it go again
+    if (els.scanModal.classList.contains('hidden')) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; return; }
     els.scanVideo.srcObject = mediaStream;
     initTorchButton();
     startAutoDetect();

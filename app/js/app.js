@@ -24,6 +24,7 @@ import { initOrders } from './ordersView.js';
 import { initReports } from './reportsView.js';
 import { initPayment } from './paymentView.js';
 import { buildPath, parseRoute } from './router.js';
+import { goBack, handleBack, initBackHistory, writeAddress } from './back.js';
 import { closeSettingsPage, currentSettingsPage, initSettingsPages, isInSettingsPage, openSettingsSection, showSettingsHome } from './settingsPages.js';
 
 const TAB_TITLES = { shop: 'Shop', collection: 'Collection', settings: 'Settings', cart: 'Your cart' };   // the cart is a page, not a tab
@@ -54,7 +55,7 @@ function syncUrl() {
     const open = openListRef();
     const path = buildPath({ tab: activeTab, kind: open && open.kind, id: open && open.id, section: activeTab === 'settings' ? currentSettingsPage() : '' });
     if (path === window.location.pathname) { urlMode = 'push'; return; }
-    try { window.history[urlMode === 'replace' ? 'replaceState' : 'pushState'](null, '', path + window.location.search + window.location.hash); } catch (e) { /* the address stays as it was */ }
+    writeAddress(path + window.location.search + window.location.hash, urlMode === 'replace');
     urlMode = 'push';
   });
 }
@@ -185,6 +186,7 @@ async function boot() {
   initOffline();
   initA11y();
   initShortcuts();
+  window.binderBack = () => goBack();   // Android's Back button (MainActivity.kt)
   initShop();
   initOrders();
   initReports();
@@ -193,9 +195,14 @@ async function boot() {
   shopReady = true;
   if (!IS_WEB) initUpdates({ onToast: showToast });
   if (IS_WEB) {
-    window.addEventListener('popstate', () => { urlMode = 'replace'; applyRoute(parseRoute(window.location.pathname)); });
+    window.addEventListener('popstate', (e) => {
+      if (handleBack(e)) return;
+      urlMode = 'replace';
+      applyRoute(parseRoute(window.location.pathname));
+    });
     urlMode = 'replace';   // opening the page is not a step to go back to
     await applyRoute(parseRoute(window.location.pathname));   // (an address that names nothing, or a list that is gone, is tidied to where the app ended up)
+    initBackHistory();
   } else {
     showTab('shop');
   }
