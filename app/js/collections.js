@@ -34,13 +34,15 @@ import { initImportExport } from './importExport.js';
 import { isUnmatched } from './importMatch.js';
 import { hideRing, ringAround, setRingProgress, showTick } from './scanRing.js';
 import { getSettings } from './settings.js';
-import { backfillUids, collectionValue, loadPrices, pricesEnabled, unitPrice } from './prices.js';
+import { backfillUids, collectionValue, loadPrices, priceKey, pricesEnabled, unitPrice } from './prices.js';
 import { loadNotes, saveNotes, withNote, MAX_NOTE } from './listNotes.js';
 import { loadPinned, pinnedFirst, savePinned, togglePinned } from './pinnedLists.js';
 import { copiesSuffix, totalCopies } from './totalCopies.js';
 import { inStock, stockIds, stockText } from './shopStock.js';
 import { shopApi } from './shopApi.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
+import { acknowledge, alertKey, loadAlertState, saveAlertState, updateAlerts } from './priceAlerts.js';
+import { openTradeMatch } from './tradeMatchView.js';
 import { cardInfo } from './cardInfo.js';
 import { findRestored, restoreMarks, restorePayload } from './undoRemove.js';
 import { LIST_SORTS, sortLists } from './listSort.js';
@@ -288,6 +290,7 @@ function coverImages(cards) {
 }
 
 function renderCollectionGrid() {
+  recomputeAlerts();
   els.grid.innerHTML = '';
   // "5 lists · binders worth $123.45": the binders only (a deck repeats cards that are in a binder, a wishlist is not owned)
   const binders = collections.filter((c) => kindOf(c) === 'collection').flatMap((c) => c.cards);
@@ -314,7 +317,8 @@ function kindSection(kind, enter) {
   head.setAttribute('aria-controls', `list-section-body-${kind}`);
   head.innerHTML = `<svg class="list-section-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
     <span class="list-section-name">${escapeHtml(words.tab)}</span>
-    <span class="list-section-count">${escapeHtml(listCountText(kind, shown.length))}</span>`;
+    <span class="list-section-count">${escapeHtml(listCountText(kind, shown.length))}</span>${kind === 'wishlist' && wishlistAlerts.size
+      ? `<span class="list-section-new">${wishlistAlerts.size} new</span>` : ''}`;
   head.addEventListener('click', () => {
     const nowOpen = !openKinds.includes(kind);
     openKinds = nowOpen ? [...openKinds, kind] : openKinds.filter((k) => k !== kind);
@@ -393,6 +397,72 @@ export async function refreshCollections() {
   collections = await api.getCollections();
   renderCollectionGrid();
   loadGridPrices();
+  checkWishlist();
+}
+
+// ---- wishlist news: price drops and new listings (priceAlerts.js) ---------------------------------
+let wishlistAlerts = new Map();
+let detailAlert = null;          // the news of the card whose sheet is open
+const stockKnown = new Set();    // catalog ids the shop has answered about
+let wishlistCheckedAt = 0;
+const WISHLIST_CHECK_MS = 30 * 60 * 1000;
+
+const wishlistOwn = () => listsOfKind(collections, 'wishlist').flatMap((c) => c.cards);
+const alertKeyOf = (card) => alertKey(card, priceKey);
+const alertPrice = (card) => (pricesEnabled() ? unitPrice(card) : null);
+const alertStocked = (card) => (stockKnown.has(card.uid) ? !!shopStock[card.uid] : undefined);
+
+// works out the news from what is already known (no network), and marks the Collection tab
+function recomputeAlerts() {
+  if (!listsOfKind(collections, 'wishlist').length) wishlistAlerts = new Map();   // (keep the state: lists may not be in yet)
+  else {
+    const result = updateAlerts(loadAlertState(), wishlistOwn(), { keyOf: alertKeyOf, priceOf: alertPrice, stockedOf: alertStocked });
+    saveAlertState(result.state);
+    wishlistAlerts = result.alerts;
+  }
+  const tab = document.querySelector('.tab-btn[data-tab="collection"]');
+  if (!tab) return;
+  tab.classList.toggle('has-alert', wishlistAlerts.size > 0);
+  tab.setAttribute('aria-label', wishlistAlerts.size ? `Collection, ${wishlistAlerts.size} wishlist update${wishlistAlerts.size === 1 ? '' : 's'}` : 'Collection');
+}
+
+async function askStock(ids) {
+  const { prices } = await shopApi.prices(ids);
+  for (const id of ids) { delete shopStock[id]; stockKnown.add(id); stockAsked.add(id); }
+  Object.assign(shopStock, inStock(prices));
+}
+
+// asks the card sites and the shop about the wishlist, now and then
+async function checkWishlist() {
+  const cards = wishlistOwn();
+  if (!cards.length || Date.now() - wishlistCheckedAt < WISHLIST_CHECK_MS) return;
+  wishlistCheckedAt = Date.now();
+  await loadPrices(cards);
+  const ids = stockIds(cards).slice(0, 300);
+  try {
+    for (let i = 0; i < ids.length; i += 60) await askStock(ids.slice(i, i + 60));
+  } catch (err) { wishlistCheckedAt = 0; }   // offline: ask again next time
+  renderCollectionGrid();
+  if (activeCollection && kindOf(activeCollection) === 'wishlist') renderCardList(els.detailSearch.value);
+}
+
+function alertBadge(card) {
+  if (!activeCollection || kindOf(activeCollection) !== 'wishlist') return '';
+  const news = wishlistAlerts.get(alertKeyOf(card));
+  if (!news) return '';
+  return `<span class="alert-badge">${news.drop ? `<span aria-hidden="true">&darr;</span><span class="sr-only">Price down </span> ${news.drop.percent}%` : 'New in shop'}</span>`;
+}
+
+// opening a card is seeing its news
+function takeAlert(card) {
+  detailAlert = null;
+  if (!activeCollection || kindOf(activeCollection) !== 'wishlist') return;
+  const key = alertKeyOf(card);
+  detailAlert = wishlistAlerts.get(key) || null;
+  if (!detailAlert) return;
+  saveAlertState(acknowledge(loadAlertState(), key, alertPrice(card), alertStocked(card)));
+  recomputeAlerts();
+  renderCardList(els.detailSearch.value);
 }
 
 // ---- prices (prices.js) --------------------------------------------------------------------------
@@ -421,8 +491,9 @@ async function refreshStock() {
   if (ids.length === 0) return;
   ids.forEach((id) => stockAsked.add(id));
   try {
-    Object.assign(shopStock, inStock((await shopApi.prices(ids)).prices));
+    await askStock(ids);
   } catch (err) { ids.forEach((id) => stockAsked.delete(id)); return; }   // offline: ask again next time
+  recomputeAlerts();
   if (activeCollection && activeCollection.id === listId && Object.keys(shopStock).length) renderCardList(els.detailSearch.value);
 }
 // the list whose price look-up has finished: only then can "no price" be told from "not looked up yet"
@@ -456,6 +527,7 @@ async function refreshPrices(collection) {
     const justSettled = pricesSettledFor !== activeCollection.id;
     pricesSettledFor = activeCollection.id;
     if (changed || updated || justSettled) {
+      recomputeAlerts();
       renderCardList(els.detailSearch.value);
       updateCardDetailPrice();
       els.scanSessionTitle.textContent = scanTitle();   // only the title: redrawing the rows would close an open drop-down
@@ -478,7 +550,7 @@ function updateCardDetailPrice() {
   }
   const price = unitPrice(detailCard);
   els.cardDetailPrice.textContent =
-    price === null ? '' : `${formatPrice(price)} each · ${formatPrice(price * detailCard.quantity)} total`;
+    price === null ? '' : `${formatPrice(price)} each · ${formatPrice(price * detailCard.quantity)} total${detailAlert && detailAlert.drop ? ` · was ${formatPrice(detailAlert.drop.from)}` : ''}`;
 }
 
 // the currency being shown changed (a pick in Settings, or rates just arrived): redraw whatever shows a price
@@ -863,6 +935,7 @@ function renderCardList(filter) {
   document.getElementById('own-all-btn').classList.toggle('hidden', !isDeckList);
   if (isDeckList) document.getElementById('own-all-label').textContent = ownedAllMap(activeCollection.cards).allOwned ? 'Clear owned marks' : 'Mark all as owned';
   document.getElementById('duplicate-collection-btn').classList.toggle('hidden', isSingleList(kindOf(activeCollection)));
+  document.getElementById('find-trades-btn').classList.toggle('hidden', !['wishlist', 'tradelist'].includes(kindOf(activeCollection)));
   els.handBtn.classList.toggle('hidden', !isDeckList);
   els.deckFormatBtn.classList.toggle('hidden', !isDeckList);
   if (isDeckList) {
@@ -901,6 +974,7 @@ function renderCardList(filter) {
           ${card.commander === true ? '<span class="commander-badge" title="Commander">Commander</span>' : ''}
           ${priceBadge(card)}
           ${stockBadge(card)}
+          ${alertBadge(card)}
           ${isDeckList ? ownPill(card) : ''}
           ${isDeckList ? legalBadge(card) : ''}
         </p>
@@ -1632,6 +1706,7 @@ function openCardDetail(card) {
   detailCard = card;
   detailBackImage = '';
   detailShowingBack = false;
+  takeAlert(card);
   els.cardDetailFlip.classList.add('hidden');
   showDetailFace();
   backImageFor(card, (uid) => api.cardBack(uid)).then((back) => {
@@ -1982,6 +2057,10 @@ document.getElementById('random-card-btn').addEventListener('click', () => {
   const cards = activeCollection ? activeCollection.cards : [];
   if (!cards.length) { showToast('Nothing in this list yet'); return; }
   openCardDetail(cards[Math.floor(Math.random() * cards.length)]);
+});
+document.getElementById('find-trades-btn').addEventListener('click', () => {
+  const cardsOf = (kind) => listsOfKind(collections, kind).flatMap((list) => list.cards);
+  openTradeMatch({ wishlist: cardsOf('wishlist'), tradelist: cardsOf('tradelist') });
 });
 document.getElementById('top-cards-btn').addEventListener('click', () => { if (activeCollection) openTopCards(activeCollection); });
 
