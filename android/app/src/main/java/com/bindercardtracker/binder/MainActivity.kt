@@ -330,12 +330,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Back closes what is open in the page, or leaves the open list or settings page (window.binderBack, js/back.js);
+     * with nothing left to leave (or no page loaded) it does the system's usual thing. */
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack()
-        } else {
-            super.onBackPressed()
+        webView.evaluateJavascript("!!(window.binderBack && window.binderBack())") { handled ->
+            if (handled != "true") super@MainActivity.onBackPressed()
         }
     }
 }

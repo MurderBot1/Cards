@@ -23,7 +23,8 @@ export function openSheet({ title = '', full = false, wide = false, onClose } = 
     </div>`;
   document.body.appendChild(overlay);
   let closed = false;
-  const onKey = (e) => { if (e.key === 'Escape' && overlay === [...document.querySelectorAll('.overlay')].pop()) close(); };
+  // (preventDefault: one press closes one thing)
+  const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && overlay === [...document.querySelectorAll('.overlay')].pop()) { e.preventDefault(); close(); } };
   function close() {
     if (closed) return;
     closed = true;
