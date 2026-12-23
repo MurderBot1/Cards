@@ -190,6 +190,32 @@ export async function onUnpublish({ request, env }) {
   return json({ ok: true });
 }
 
+// GET /api/trade?user=<username> -> { username, wishlist, tradelist }: the cards of the lists that person has made
+// public (null for one they haven't), for the app's "Find trades". Nothing their public pages don't already say; a
+// username with nothing public looks the same as one that doesn't exist.
+export async function onTradeLists({ request, env }) {
+  const asked = (new URL(request.url).searchParams.get('user') || '').trim();
+  const nothing = () => fail('No public wishlist or tradelist under that username', 404);
+  if (!/^[A-Za-z0-9_.-]{3,32}$/.test(asked)) return nothing();
+  const rows = await env.DB
+    .prepare(
+      'SELECT users.username AS username, public_lists.kind AS kind, sync_docs.doc AS doc FROM users ' +
+        'JOIN public_lists ON public_lists.user_id = users.id ' +
+        'JOIN sync_docs ON sync_docs.user_id = users.id AND sync_docs.id = public_lists.doc_id ' +
+        'WHERE users.username_lower = ?'
+    )
+    .bind(asked.toLowerCase())
+    .all();
+  const out = { username: '', wishlist: null, tradelist: null };
+  for (const row of rows.results) {
+    const doc = cleanDoc(JSON.parse(row.doc));
+    if (!doc || doc.deleted !== undefined || doc.kind !== row.kind || !PUBLIC_KINDS.includes(row.kind)) continue;
+    out.username = row.username;
+    out[row.kind] = doc.cards.map((c) => ({ name: c.name, game: c.game, set: c.set || '', quantity: c.quantity }));
+  }
+  return out.username ? json(out) : nothing();
+}
+
 // The page for /<username>/<kind>. Someone who doesn't exist, a list that isn't public and one that has been deleted all
 // look the same, so the address can't be used to find out who has an account.
 export async function onPublicPage({ env, username, kind }) {

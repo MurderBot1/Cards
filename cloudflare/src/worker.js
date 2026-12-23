@@ -15,7 +15,7 @@ import { onBrowse, onListingRemove, onListingSave, onMine, onPrices } from './li
 import { onAbandon, onBuyerCancel, onCheckout, onDispute, onLabel, onOrders, onQuote, onReceived, onSales, onSellerRefund, onShip, onSync as onOrderSync, runMaintenance } from './orders.js';
 import { onSellerDelete, onSellerGet, onSellerSave, onSellerStripe } from './seller.js';
 import { onShippoWebhook, onStripeWebhook } from './webhooks.js';
-import { onPublicList, onPublicPage, onPublish, onSharePage, onShareCreate, onShareList, onShareRevoke, onUnpublish, publicPathOf } from './share.js';
+import { onPublicList, onPublicPage, onPublish, onSharePage, onShareCreate, onShareList, onShareRevoke, onUnpublish, onTradeLists, publicPathOf } from './share.js';
 import { onAdminAction, onAdminReports, onReport } from './reports.js';
 import { onReview, onSellerReviews } from './reviews.js';
 import { onSync } from './sync.js';
@@ -33,6 +33,7 @@ const ROUTES = {
   'POST /api/share': onShareCreate,
   'POST /api/share/revoke': onShareRevoke,
   'GET /api/public': onPublicList,
+  'GET /api/trade': onTradeLists,
   'POST /api/public': onPublish,
   'POST /api/public/revoke': onUnpublish,
   'GET /api/seller': onSellerGet,

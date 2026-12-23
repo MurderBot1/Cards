@@ -212,3 +212,18 @@ test('a plain collection renders as HTML, and escaping covers the usual suspects
   assert.match(html, /html/);
   assert.equal(escapeHtml(`<a href="x">'&'</a>`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
 });
+
+test('find trades: only public lists, and nothing about who has an account', async () => {
+  forgetSchema();
+  const rows = [{ username: 'Julie', kind: 'wishlist', doc: JSON.stringify({ id: 'wishlist', name: 'Wishlist', kind: 'wishlist', updated: 1, cards: [{ id: 'c', name: 'Opt', game: 'mtg', quantity: 2 }] }) }];
+  const env = { DB: {
+    prepare: (sql) => ({ bind: (name) => ({ all: async () => ({ results: name === 'julie' ? rows : [] }) }), run: async () => ({}) }),
+    batch: async () => [],
+  } };
+  const get = (user) => worker.fetch(new Request(`https://x.test/api/trade?user=${encodeURIComponent(user)}`), env);
+  const found = await get('JULIE');
+  assert.equal(found.status, 200);
+  assert.deepEqual(await found.json(), { username: 'Julie', wishlist: [{ name: 'Opt', game: 'mtg', set: '', quantity: 2 }], tradelist: null });
+  assert.equal((await get('nobody')).status, 404);
+  assert.equal((await get('../etc')).status, 404);
+});
