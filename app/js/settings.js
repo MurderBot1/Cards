@@ -32,6 +32,7 @@ const accountEls = {
   hint: document.getElementById('account-hint'),
   signinBtn: document.getElementById('account-signin-btn'),
   modal: document.getElementById('modal-signin'),
+  form: document.getElementById('signin-form'),
   title: document.getElementById('signin-title'),
   username: document.getElementById('signin-email'), // field id kept from markup; holds a username, not an email
   email: document.getElementById('signin-email-address'),
@@ -53,7 +54,7 @@ function updateAccountUI() {
   const session = getSession();
   const isSignedIn = !!session;
   accountEls.card.classList.toggle('is-signed-in', isSignedIn);
-  accountEls.name.textContent = isSignedIn ? session.username : "You're browsing as a guest";
+  accountEls.name.textContent = isSignedIn ? session.username : 'Guest';
   accountEls.hint.textContent = isSignedIn
     ? 'Signed in on this device'
     : 'Sign in to sync your collections across devices';
@@ -84,7 +85,15 @@ function hideSignInError() {
   accountEls.error.classList.add('hidden');
 }
 
-function openSignInModal() {
+// where the sheet sits in index.html, so it can go back there after being brought to the front
+const signInHome = document.createComment('modal-signin');
+accountEls.modal.before(signInHome);
+let signingIn = false;
+
+/** Opens the sign-in sheet over whatever is showing (the shop's sheets included). */
+export function openSignIn() {
+  // sheets made in code are added at the end of the page, so go after them
+  if (document.querySelector('.overlay:not(.hidden)')) document.body.appendChild(accountEls.modal);
   accountEls.username.value = '';
   accountEls.email.value = '';
   accountEls.password.value = '';
@@ -95,6 +104,10 @@ function openSignInModal() {
 }
 function closeSignInModal() {
   accountEls.modal.classList.add('hidden');
+  // back home once it has faded (and after this key press or tap has been handled by everyone)
+  setTimeout(() => {
+    if (accountEls.modal.classList.contains('hidden') && signInHome.nextSibling !== accountEls.modal) signInHome.after(accountEls.modal);
+  }, 200);
 }
 function updateSignInSubmitState() {
   const needsEmail = signInMode === 'register';
@@ -111,7 +124,7 @@ accountEls.signinBtn.addEventListener('click', () => {
     updateAccountUI();
     showToast('Signed out');
   } else {
-    openSignInModal();
+    openSignIn();
   }
 });
 accountEls.username.addEventListener('input', updateSignInSubmitState);
@@ -125,7 +138,10 @@ accountEls.modeToggle.addEventListener('click', () => {
   (signInMode === 'register' ? accountEls.email : accountEls.password).focus();
 });
 
-accountEls.submit.addEventListener('click', async () => {
+// the form's submit covers both the button and Enter in any of its boxes
+accountEls.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (signingIn) return;
   const username = accountEls.username.value.trim();
   const email = accountEls.email.value.trim();
   const password = accountEls.password.value;
@@ -140,6 +156,7 @@ accountEls.submit.addEventListener('click', async () => {
   const busyText = signInMode === 'register' ? 'Creating account…' : 'Signing in…';
   const restoreText = accountEls.submit.textContent;
   accountEls.submit.textContent = busyText;
+  signingIn = true;
 
   try {
     const result = signInMode === 'register'
@@ -153,6 +170,7 @@ accountEls.submit.addEventListener('click', async () => {
   } catch (err) {
     showSignInError(err.message || 'Something went wrong — try again');
   } finally {
+    signingIn = false;
     accountEls.submit.textContent = restoreText;
     updateSignInSubmitState();
   }

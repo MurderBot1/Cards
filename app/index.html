@@ -142,13 +142,13 @@
           </div>
         </div>
         <div class="deck-tools">
-          <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="own-check-btn" type="button" aria-label="Owned: mark the cards you already have in your collections" title="Mark the cards you already have in your collections"><svg viewBox="0 0 24 24"><path d="M4 7l2 2 3-3M4 14l2 2 3-3M12 8h8M12 15h8"/></svg><span class="deck-tool-label">Owned</span></button>
           <button class="tick-tip hidden" id="own-check-tip" type="button" aria-label="Tip: the tick button marks cards you own. Dismiss">Mark cards you own <span aria-hidden="true">&times;</span></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-hand-btn" type="button" aria-label="Sample hand" title="Sample hand"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="14" rx="1.5" transform="rotate(-10 8 13)"/><rect x="11" y="5" width="10" height="14" rx="1.5" transform="rotate(8 16 12)"/></svg></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-missing-toggle" type="button" aria-label="What am I missing?" title="What am I missing?" aria-expanded="false" aria-controls="deck-missing-panel"><svg viewBox="0 0 24 24"><path d="M6 7h13l-1.5 8.5a2 2 0 01-2 1.5H9.5a2 2 0 01-2-1.6L5.5 4H3"/><circle cx="10" cy="20" r="1"/><circle cx="16" cy="20" r="1"/></svg></button>
-          <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-format-btn" type="button" aria-label="Game and format" title="Game and format"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span class="deck-tool-label">Format</span></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-hand-btn" type="button" aria-label="Sample hand" title="Sample hand"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="10" height="14" rx="1.5" transform="rotate(-10 8 13)"/><rect x="11" y="5" width="10" height="14" rx="1.5" transform="rotate(8 16 12)"/></svg><span class="deck-tool-label">Hand</span></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-curve-toggle" type="button" aria-label="Deck stats and mana curve" title="Deck stats and mana curve" aria-expanded="false" aria-controls="deck-curve-panel"><svg viewBox="0 0 24 24"><path d="M4 20h16M7 20v-5M11 20V8M15 20v-9M19 20v-4"/></svg><span class="deck-tool-label">Stats</span></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-missing-toggle" type="button" aria-label="What am I missing?" title="What am I missing?" aria-expanded="false" aria-controls="deck-missing-panel"><svg viewBox="0 0 24 24"><path d="M6 7h13l-1.5 8.5a2 2 0 01-2 1.5H9.5a2 2 0 01-2-1.6L5.5 4H3"/><circle cx="10" cy="20" r="1"/><circle cx="16" cy="20" r="1"/></svg><span class="deck-tool-label">Missing</span></button>
+          <button class="icon-btn icon-btn--tool hidden" id="deck-legality-toggle" type="button" aria-label="Legality" title="Legality" aria-expanded="false" aria-controls="deck-legality-panel"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg><span class="deck-tool-label">Legal</span></button>
         </div>
         <div class="filter-panel hidden" id="filter-panel">
           <label class="filter-field"><span class="field-label">Sort</span>
@@ -533,6 +533,7 @@
   <div class="sheet">
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="new-collection-title">New collection</h2>
+    <form class="sheet-form" id="new-collection-form" autocomplete="off">
     <div id="new-collection-name-block">
       <label class="field-label" for="new-collection-name">Name</label>
       <input class="field-input" id="new-collection-name" type="text" placeholder="e.g. Modern Deck Staples" maxlength="40">
@@ -546,17 +547,18 @@
     <div id="new-deck-fields" class="hidden">
       <p class="field-label" id="new-deck-game-label">Game</p>
       <div class="segmented segmented--game" id="new-deck-game" role="tablist" aria-labelledby="new-deck-game-label">
-        <button data-value="mtg" role="tab"><span class="game-dot game-dot--mtg"></span>Magic</button>
-        <button data-value="pokemon" role="tab"><span class="game-dot game-dot--pokemon"></span>Pok&eacute;mon</button>
-        <button data-value="yugioh" role="tab"><span class="game-dot game-dot--yugioh"></span>Yu-Gi-Oh!</button>
+        <button type="button" data-value="mtg" role="tab"><span class="game-dot game-dot--mtg"></span>Magic</button>
+        <button type="button" data-value="pokemon" role="tab"><span class="game-dot game-dot--pokemon"></span>Pok&eacute;mon</button>
+        <button type="button" data-value="yugioh" role="tab"><span class="game-dot game-dot--yugioh"></span>Yu-Gi-Oh!</button>
       </div>
       <label class="field-label" for="new-deck-format">Format</label>
       <select class="field-input" id="new-deck-format" disabled></select>
     </div>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="new-collection-cancel">Cancel</button>
-      <button class="btn btn-primary" id="new-collection-create" disabled>Create collection</button>
+      <button class="btn btn-secondary" id="new-collection-cancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="new-collection-create" type="submit" disabled>Create collection</button>
     </div>
+    </form>
   </div>
 </div>
 
@@ -646,8 +648,9 @@
       <div class="empty-icon">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       </div>
-      <h2>Search for a card</h2>
-      <p>Pick a game above, then search by name.</p>
+      <h2 id="db-search-empty-title">Search for a card</h2>
+      <p id="db-search-empty-hint">Pick a game above, then search by name.</p>
+      <button class="btn btn-secondary btn-small hidden" id="db-search-retry" type="button">Retry</button>
     </div>
   </div>
 </div>
@@ -912,7 +915,7 @@
 
 <!-- sign in -->
 <div class="overlay hidden" id="modal-signin">
-  <div class="sheet">
+  <form class="sheet" id="signin-form" method="post" novalidate>
     <div class="sheet-handle"></div>
     <h2 class="sheet-title" id="signin-title">Sign in</h2>
     <label class="field-label" for="signin-email">Username</label>
@@ -925,11 +928,11 @@
     <input class="field-input" id="signin-password" type="password" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" autocomplete="current-password">
     <p class="field-hint field-hint--error hidden" id="signin-error"></p>
     <div class="sheet-actions">
-      <button class="btn btn-secondary" id="signin-cancel">Cancel</button>
-      <button class="btn btn-primary" id="signin-submit" disabled>Sign in</button>
+      <button class="btn btn-secondary" id="signin-cancel" type="button">Cancel</button>
+      <button class="btn btn-primary" id="signin-submit" type="submit" disabled>Sign in</button>
     </div>
     <button type="button" class="link-btn" id="signin-mode-toggle">New here? Create an account</button>
-  </div>
+  </form>
 </div>
 
 <!-- first-run setup screen: shown while the backend reports background setup work (GET /api/setup) -->

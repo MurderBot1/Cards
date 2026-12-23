@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pokemonResult, scryfallBackImage, scryfallResult, searchCardsWeb, yugiohResult } from '../js/cardSearch.js';
+import { copiesInList, pokemonResult, scryfallBackImage, scryfallResult, searchCardsWeb, yugiohResult } from '../js/cardSearch.js';
 import { isWebHost } from '../js/env.js';
 
 test('the website is told from the app by the address it is served from', () => {
@@ -164,4 +164,11 @@ test('an empty answer is not remembered, so asking again can find the cards', as
   const hiccup = async () => { n += 1; return reply({ data: n === 1 ? [] : [{ id: 'base1-58', name: 'Pikachu', set: { id: 'base1' }, images: {} }] }); };
   assert.deepEqual(await searchCardsWeb('pokemon', 'pikachu hiccup', { limit: 12, offset: 0 }, hiccup), []);
   assert.equal((await searchCardsWeb('pokemon', 'pikachu hiccup', { limit: 12, offset: 0 }, hiccup)).length, 1);
+});
+
+test('copies of a search result already in a list', () => {
+  const result = { id: 'mtg-1', name: 'Bolt', game: 'mtg', set: 'M11', number: '146' };
+  const cards = [{ uid: 'mtg-1', quantity: 2 }, { uid: 'mtg-2', name: 'Bolt', game: 'mtg', set: 'M11', quantity: 5 }, { name: 'Bolt', game: 'mtg', set: 'M11', quantity: 1 }];
+  assert.equal(copiesInList(cards, result), 3);
+  assert.equal(copiesInList([], result), 0);
 });

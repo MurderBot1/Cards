@@ -2,11 +2,12 @@
  * shortcuts.js — keyboard shortcuts for the desktop:
  *   /      jumps to the search box of the page you are on (the shop's, or the open list's)
  *   n      adds a card (the + button of the open list)
- *   Esc    closes the sheet on top: the fixed ones in index.html here (the sheets made in code close themselves, sheet.js)
+ *   Esc    one step back (back.js): closes what is on top, else leaves the open list or settings page
  *   1 2 3  go to the Shop, Collection or Settings tab
  *   ?      lists the shortcuts
  */
 import { openSheet } from './sheet.js';
+import { goBack, topLayer } from './back.js';
 
 /** True when the key press is going into a text box (so "/" must be typed, not act as a shortcut). */
 export function isTyping(el) {
@@ -24,7 +25,7 @@ export const SHORTCUTS = [
   ['1', 'Shop'],
   ['2', 'Collection'],
   ['3', 'Settings'],
-  ['Esc', 'Close the open sheet, or go back'],
+  ['Esc', 'Close what is open, or go back'],
   ['?', 'Show these shortcuts'],
 ];
 
@@ -45,35 +46,20 @@ function focusSearch() {
   return true;
 }
 
-// the sheet on top, when it is one of the fixed ones (it has an id); sheet.js closes the others
-function closeFixedSheet() {
-  const open = [...document.querySelectorAll('.overlay:not(.hidden)')];
-  const top = open[open.length - 1];
-  if (!top || !top.id) return false;
-  top.click();   // a tap on the dark area closes it
-  if (!top.classList.contains('hidden')) {
-    const close = top.querySelector('[aria-label="Close"], [data-close]');
-    if (close) close.click();
-  }
-  return true;
-}
-
 function showHelp() {
   const sheet = openSheet({ title: 'Keyboard shortcuts' });
   sheet.body.innerHTML = `<dl class="shortcut-list">${SHORTCUTS.map(([k, d]) => `<div><dt><kbd>${k}</kbd></dt><dd>${d}</dd></div>`).join('')}</dl>`;
 }
 
 export function initShortcuts() {
+  // what was on top when Escape went down, noted before any other handler can close it: if one does, that was this press's step
+  let onTop = null;
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') onTop = topLayer(); }, true);
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') {
-      if (closeFixedSheet()) { e.preventDefault(); return; }
-      // nothing open on top: Esc is the Back button (out of an open list, or a settings page) when it is showing
-      const back = document.getElementById('header-back-btn');
-      if (!isTyping(e.target) && !document.querySelector('.overlay:not(.hidden), .more-menu:not(.hidden)') && visible(back)) {
-        e.preventDefault();
-        back.click();
-      }
+      // (typing in a box with nothing on top: Esc stays with the box)
+      if (e.repeat || (onTop && !onTop.isOpen()) || goBack({ pages: !isTyping(e.target) })) e.preventDefault();
       return;
     }
     if (isTyping(e.target)) return;

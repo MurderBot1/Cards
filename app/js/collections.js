@@ -23,7 +23,7 @@ import { alsoIn, alsoInText } from './alsoIn.js';
 import { neighbors } from './cardNeighbors.js';
 import { cardLink } from './cardLinks.js';
 import { openLink } from './links.js';
-import { tileCount } from './listCounts.js';
+import { copiesOf, deckCount, tileCount } from './listCounts.js';
 import { keepPresent, toggle as toggleId, toggleAll } from './selection.js';
 import { openTopCards } from './topCardsView.js';
 import { averagePrice } from './avgPrice.js';
@@ -31,9 +31,10 @@ import { groupBySet } from './setGroups.js';
 import { deckSections, hasCommanderSlot } from './deckSections.js';
 import { IS_WEB } from './env.js';
 import { initImportExport } from './importExport.js';
+import { copiesInList } from './cardSearch.js';
 import { isUnmatched } from './importMatch.js';
 import { hideRing, ringAround, setRingProgress, showTick } from './scanRing.js';
-import { getSettings } from './settings.js';
+import { getSettings, openSignIn } from './settings.js';
 import { backfillUids, collectionValue, loadPrices, priceKey, pricesEnabled, unitPrice } from './prices.js';
 import { loadNotes, saveNotes, withNote, MAX_NOTE } from './listNotes.js';
 import { loadPinned, pinnedFirst, savePinned, togglePinned } from './pinnedLists.js';
@@ -191,6 +192,7 @@ const els = {
   shareMake: document.getElementById('share-make'),
 
   newModal: document.getElementById('modal-new-collection'),
+  newForm: document.getElementById('new-collection-form'),
   newName: document.getElementById('new-collection-name'),
   newNameBlock: document.getElementById('new-collection-name-block'),
   newDeckFields: document.getElementById('new-deck-fields'),
@@ -210,6 +212,9 @@ const els = {
   searchGamePicker: document.getElementById('search-game-picker'),
   searchInput: document.getElementById('db-search-input'),
   searchResults: document.getElementById('db-search-results'),
+  searchEmptyTitle: document.getElementById('db-search-empty-title'),
+  searchEmptyHint: document.getElementById('db-search-empty-hint'),
+  searchRetry: document.getElementById('db-search-retry'),
   searchEmpty: document.getElementById('db-search-empty'),
 
   scanModal: document.getElementById('modal-scan'),
@@ -341,7 +346,7 @@ function kindSection(kind, enter) {
     const covers = coverImages(c.cards);
     const game = GAMES.find((g) => c.cards.some((card) => card.game === g)) || '';
     const fmt = kindOf(c) === 'deck' ? deckFormatOf(c) : null;   // a deck's tile says its format ("Modern · 60 cards")
-    const count = `${fmt ? `${formatLabel(fmt.game, fmt.format)} · ` : ''}${tileCount(c.cards)}${valueSuffix(c.cards)}`;
+    const count = `${fmt ? `${formatLabel(fmt.game, fmt.format)} · ` : ''}${kindOf(c) === 'deck' ? deckCount(c.cards) : tileCount(c.cards)}${valueSuffix(c.cards)}`;
     const totals = kindOf(c) === 'deck' && c.cards.length ? deckTotals(c.cards) : null;
     const progress = totals && totals.needed > 0
       ? `<span class="tile-progress" title="You have ${totals.owned} of ${totals.needed}"><span style="width:${Math.round((totals.owned / totals.needed) * 100)}%"></span></span>`
@@ -675,7 +680,9 @@ els.newDeckFormat.addEventListener('change', () => {
 els.newName.addEventListener('input', updateCreateBtnState);
 els.newCancelBtn.addEventListener('click', closeNewCollectionModal);
 els.newModal.addEventListener('click', (e) => { if (e.target === els.newModal) closeNewCollectionModal(); });
-els.newCreateBtn.addEventListener('click', async () => {
+// a form, so Enter in the name field submits it (the disabled button blocks that until there is enough to go on)
+els.newForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
   if (editingDeck) {
     await saveDeckFormat();
     return;
@@ -689,6 +696,7 @@ els.newCreateBtn.addEventListener('click', async () => {
     renderCollectionGrid();
     closeNewCollectionModal();
     showToast(`Created "${name}"`);
+    await openCollection(collection.id).catch(() => {});  // it is made and in the grid either way
   } catch (err) {
     // e.g. the limit on how many lists there may be
     showToast(err.message || `Could not create the ${kindWords(activeKind).singular}`, 3500);
@@ -878,9 +886,8 @@ export async function openCollection(id) {
   useDeckFormat(activeCollection);
   applyDeckGame();
   renderCardList('');
-  const count = activeCollection.cards.length;
   if (onNavigate) {
-    onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
+    onNavigate({ inDetail: true, title: activeCollection.name, subtitle: headerCount(activeCollection), kind: kindOf(activeCollection), id: activeCollection.id });
   }
   refreshPrices(activeCollection);
 }
@@ -916,9 +923,8 @@ function renderCardList(filter) {
   if (token !== cardListRenderToken) return; // a newer render already queued
   const total = activeCollection.cards.length;
   const maxCards = limitsOf(kindOf(activeCollection)).cards;
-  // a deck says how full it is ("12 of 150 cards")
-  const totalText = maxCards <= 1000 ? `${total} of ${maxCards} cards` : `${total} card${total === 1 ? '' : 's'}`;
   const isDeckList = kindOf(activeCollection) === 'deck';
+  const totalText = isDeckList ? deckCount(activeCollection.cards, maxCards) : `${total} card${total === 1 ? '' : 's'}`;
   const totals = isDeckList ? deckTotals(activeCollection.cards) : null;
   const haveText = totals && total > 0 ? ` · have ${totals.owned} of ${totals.needed}` : '';
   const picked = isDeckList ? deckFormatOf(activeCollection) : null;
@@ -964,7 +970,7 @@ function renderCardList(filter) {
       ${selecting ? `<input class="select-box" type="checkbox" aria-label="Select ${escapeHtml(card.name)}"${chosen.has(card.id) ? ' checked' : ''}>` : ''}
       <div class="card-thumb" data-action="open-detail">${cardThumb(card)}</div>
       <div class="card-info" data-action="open-detail">
-        <p class="card-name">${escapeHtml(card.name)}</p>
+        <p class="card-name">${selecting ? escapeHtml(card.name) : `<button type="button" class="card-open" aria-label="${escapeHtml(card.name)}, card details">${escapeHtml(card.name)}</button>`}</p>
         <p class="card-meta">
           <span class="game-dot game-dot--${escapeHtml(card.game)}" title="${escapeHtml(GAME_LABELS[card.game] || '')}"></span>
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
@@ -1429,11 +1435,16 @@ async function setQty(card, newQty) {
   if (before > 0 && newQty <= 0) offerUndoRemove(card, before);
 }
 
+// under a list's name in the header: a deck counts copies, the other lists count cards
+function headerCount(list) {
+  const count = kindOf(list) === 'deck' ? copiesOf(list.cards) : list.cards.length;
+  return `${count} card${count === 1 ? '' : 's'}`;
+}
+
 function syncActiveCollectionIntoList() {
   const idx = collections.findIndex((c) => c.id === activeCollection.id);
   if (idx !== -1) collections[idx] = activeCollection;
-  const count = activeCollection.cards.length;
-  if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: `${count} card${count === 1 ? '' : 's'}`, kind: kindOf(activeCollection), id: activeCollection.id });
+  if (onNavigate) onNavigate({ inDetail: true, title: activeCollection.name, subtitle: headerCount(activeCollection), kind: kindOf(activeCollection), id: activeCollection.id });
 }
 
 // ---- a private note on a list (listNotes.js) -----------------------------------------------------------
@@ -1997,7 +2008,7 @@ async function copyText(text, input) {
 async function openShare() {
   if (!activeCollection) return;
   if (!getSession()) {
-    showToast('Sign in (Settings) to share a list', 3000);
+    openSignIn();
     return;
   }
   sharing = activeCollection;
@@ -2085,7 +2096,7 @@ function setMoreMenu(open) {
 moreBtn.addEventListener('click', (e) => { e.stopPropagation(); setMoreMenu(moreMenu.classList.contains('hidden')); });
 moreMenu.addEventListener('click', () => setMoreMenu(false));
 document.addEventListener('click', (e) => { if (!e.target.closest('.more-wrap')) setMoreMenu(false); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreMenu.classList.contains('hidden')) { setMoreMenu(false); moreBtn.focus(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !moreMenu.classList.contains('hidden')) { e.preventDefault(); setMoreMenu(false); moreBtn.focus(); } });
 els.shareClose.addEventListener('click', closeShare);
 els.shareModal.addEventListener('click', (e) => { if (e.target === els.shareModal) closeShare(); });
 els.shareMake.addEventListener('click', () => changeShare('make'));
@@ -2250,10 +2261,8 @@ wireGamePicker(els.searchGamePicker, (value) => {
 
 function openSearchModal() {
   els.searchInput.value = '';
-  searchRequestToken += 1;  // drops any page still on its way for the previous search
-  searchExhausted = true;
-  els.searchResults.innerHTML = '';
-  els.searchEmpty.classList.remove('hidden');
+  clearTimeout(searchDebounce);
+  clearSearchResults('');
   els.searchModal.classList.remove('hidden');
   setTimeout(() => els.searchInput.focus(), 50);
 }
@@ -2265,6 +2274,7 @@ els.searchBack.addEventListener('click', closeSearchModal);
 els.searchInput.addEventListener('input', () => {
   clearTimeout(searchDebounce);
   const query = els.searchInput.value.trim();
+  clearSearchResults(query);  // the old results don't belong to what is typed now
   // 200ms debounce keeps us from firing a request per keystroke while
   // someone is still typing a card name.
   searchDebounce = setTimeout(() => runSearch(query), 200);
@@ -2280,14 +2290,51 @@ let searchLoadingMore = false;
 let searchSentinel = null;
 let searchObserver = null;
 
-async function runSearch(query) {
-  if (!activeCollection) return;
-  const token = ++searchRequestToken;
+// What stands in for results: "Search for a card", placeholder rows, "No cards found", or a failure with Retry.
+function showSearchState(state) {
+  if (state === 'loading') {
+    els.searchResults.innerHTML = `<span class="sr-only" role="status">Searching</span>${'<div class="search-placeholder skeleton" aria-hidden="true"></div>'.repeat(4)}`;
+  }
+  const offline = state === 'failed' && navigator.onLine === false;
+  const [title, hint] = state === 'none' ? ['No cards found', 'Check the spelling or the game.']
+    : state === 'failed' ? [offline ? "You're offline" : 'Search failed', '']
+      : ['Search for a card', 'Pick a game above, then search by name.'];
+  els.searchEmptyTitle.textContent = title;
+  els.searchEmptyHint.textContent = hint;
+  els.searchEmptyHint.classList.toggle('hidden', !hint);
+  els.searchRetry.classList.toggle('hidden', state !== 'failed');
+  els.searchEmpty.classList.toggle('hidden', state === 'loading' || state === 'results');
+}
+
+// Drops the current results (and any request still on its way for them) ahead of a search for `query`.
+function clearSearchResults(query) {
+  searchRequestToken += 1;
   searchQuery = query;
   searchLoaded = 0;
-  searchExhausted = false;
+  searchExhausted = true;  // nothing to page through until the first page arrives
   searchLoadingMore = false;
-  const results = await api.searchCards(selectedSearchGame, query, { limit: SEARCH_PAGE });
+  els.searchResults.innerHTML = '';
+  showSearchState(query ? 'loading' : 'idle');
+}
+
+els.searchRetry.addEventListener('click', () => {
+  els.searchInput.focus();
+  runSearch(searchQuery);
+});
+
+async function runSearch(query) {
+  if (!activeCollection) return;
+  clearSearchResults(query);
+  const token = searchRequestToken;
+  let results;
+  try {
+    results = await api.searchCards(selectedSearchGame, query, { limit: SEARCH_PAGE });
+  } catch (err) {
+    if (token !== searchRequestToken) return;
+    els.searchResults.innerHTML = '';
+    showSearchState('failed');
+    return;
+  }
   // if the user kept typing (or changed game) while this request was in
   // flight, a newer call already started — drop this stale response
   // instead of letting it flash outdated results onto the screen.
@@ -2295,7 +2342,7 @@ async function runSearch(query) {
   els.searchResults.innerHTML = '';
   searchLoaded = results.length;
   searchExhausted = results.length < SEARCH_PAGE;
-  els.searchEmpty.classList.toggle('hidden', results.length > 0);
+  showSearchState(results.length ? 'results' : query ? 'none' : 'idle');
   appendSearchResults(results);
   watchSearchEnd();
 }
@@ -2341,6 +2388,14 @@ function watchSearchEnd() {
   if (searchObserver) searchObserver.observe(searchSentinel);
 }
 
+// the "×2" chip on a result that is already in the list
+function showCopiesInList(row) {
+  const copies = copiesInList(activeCollection.cards, row.card);
+  const chip = row.querySelector('.in-list-chip');
+  chip.classList.toggle('hidden', !copies);
+  chip.innerHTML = copies ? `&times;${Number(copies)}<span class="sr-only"> in this list</span>` : '';
+}
+
 function appendSearchResults(results) {
   results.forEach((result) => {
     const card = { ...result, game: selectedSearchGame, condition: newCondition() };
@@ -2355,6 +2410,7 @@ function appendSearchResults(results) {
           ${escapeHtml(card.set || '')} &middot; ${escapeHtml(card.rarity || '')}
         </p>
       </div>
+      <span class="chip chip--accent in-list-chip hidden"></span>
       <div class="add-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
     `;
     row.addEventListener('click', async () => {
@@ -2366,9 +2422,12 @@ function appendSearchResults(results) {
       }
       renderCardList(els.detailSearch.value);
       syncActiveCollectionIntoList();
+      els.searchResults.querySelectorAll('.card-row--result').forEach(showCopiesInList);
       showToast(`Added ${card.name}`);
       refreshPrices(activeCollection);
     });
+    row.card = card;
+    showCopiesInList(row);
     // before the marker, which stays at the end of the list
     els.searchResults.insertBefore(row, searchSentinel && searchSentinel.parentNode === els.searchResults ? searchSentinel : null);
   });
@@ -2460,6 +2519,8 @@ async function openScanModal() {
       video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
       audio: false,
     });
+    // closed while the camera was still starting: let it go again
+    if (els.scanModal.classList.contains('hidden')) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; return; }
     els.scanVideo.srcObject = mediaStream;
     initTorchButton();
     startAutoDetect();

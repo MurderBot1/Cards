@@ -8,6 +8,7 @@ import { addressFormHtml, addressSuggestions, readAddressForm, wireAddressForm }
 import { artHtml, escapeHtml, usd } from './dom.js';
 import { goToPayment } from './links.js';
 import { getSession } from './session.js';
+import { openSignIn } from './settings.js';
 import { openSheet } from './sheet.js';
 import { getSellerState } from './shop.js';
 import { shopApi } from './shopApi.js';
@@ -78,15 +79,10 @@ export async function refreshCart() {
   }
 }
 
-function goToSettings(section) {
-  window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'settings', section } }));
-}
-
-/** True when signed in; otherwise says so and points at the Account section. */
-export function requireSignIn(what = 'buy') {
+/** True when signed in; otherwise opens the sign-in sheet right here. */
+export function requireSignIn() {
   if (getSession()) return true;
-  showToast(`Sign in (Account section) to ${what}`, 3200);
-  goToSettings('account');
+  openSignIn();
   return false;
 }
 
@@ -158,7 +154,7 @@ function cartHtml() {
 
 /** Goes to the cart page (asks to sign in first). */
 export function openCart() {
-  if (!requireSignIn('use the cart')) return;
+  if (!requireSignIn()) return;
   window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'cart' } }));
 }
 
@@ -176,7 +172,7 @@ function drawCartPage() {
   if (view && !view.classList.contains('is-active')) return;
   root.classList.toggle('is-entering', cartEnter);   // the groups rise in when the page is opened, not on every change
   cartEnter = false;
-  root.innerHTML = getSession() ? cartHtml() : '<div class="empty-state"><h2>Sign in to use the cart</h2><p>Open Settings, then Account.</p></div>';
+  root.innerHTML = getSession() ? cartHtml() : '<div class="empty-state"><h2>Sign in to use the cart</h2><button class="btn btn-primary btn-small empty-cta" type="button" data-act="signin">Sign in</button></div>';
 }
 
 /** Called when the cart page is shown: a fresh cart from the service. */
@@ -195,6 +191,7 @@ async function onCartPageClick(e) {
   const act = button.dataset.act;
   const row = button.closest('.cart-line');
   try {
+    if (act === 'signin') { openSignIn(); return; }
     if (act === 'checkout') { openCheckout(null); return; }
     if (act === 'clear') { await apply(shopApi.clearCart()); return; }
     if (act === 'shop') { window.dispatchEvent(new CustomEvent('binder:goto', { detail: { tab: 'shop' } })); return; }

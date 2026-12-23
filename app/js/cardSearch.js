@@ -71,6 +71,13 @@ export function yugiohResult(card) {
   };
 }
 
+/** How many copies of search result `result` are in `cards`: by catalog id, or by printing for a card saved without one. */
+export function copiesInList(cards, result) {
+  const same = (c) => (c.uid ? c.uid === result.id
+    : c.name === result.name && c.game === result.game && (c.set || '') === (result.set || '') && (!c.number || !result.number || c.number === result.number));
+  return cards.filter(same).reduce((n, c) => n + (Number(c.quantity) || 0), 0);
+}
+
 // ---- looking up one window of results ----------------------------------------------------------------------
 
 const pages = new Map();  // recent Scryfall pages, so scrolling through one doesn't ask again
