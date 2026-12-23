@@ -53,7 +53,7 @@ function updateAccountUI() {
   const session = getSession();
   const isSignedIn = !!session;
   accountEls.card.classList.toggle('is-signed-in', isSignedIn);
-  accountEls.name.textContent = isSignedIn ? session.username : "You're browsing as a guest";
+  accountEls.name.textContent = isSignedIn ? session.username : 'Guest';
   accountEls.hint.textContent = isSignedIn
     ? 'Signed in on this device'
     : 'Sign in to sync your collections across devices';
