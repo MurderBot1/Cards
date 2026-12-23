@@ -41,6 +41,7 @@ import { copiesSuffix, totalCopies } from './totalCopies.js';
 import { inStock, stockIds, stockText } from './shopStock.js';
 import { shopApi } from './shopApi.js';
 import { formatPrice, priceCurrency, toLocalPrice } from './currency.js';
+import { bigImage } from './cardText.js';
 import { acknowledge, alertKey, loadAlertState, saveAlertState, updateAlerts } from './priceAlerts.js';
 import { openTradeMatch } from './tradeMatchView.js';
 import { cardInfo } from './cardInfo.js';
@@ -1689,11 +1690,21 @@ els.setBtn.addEventListener('click', () => {
 // The sheet shows the front of a card; a double-faced card also gets a "Flip card" button for its back.
 let detailBackImage = '';
 let detailShowingBack = false;
+// the saved picture shows at once; the large one replaces it when it has loaded (offline, or none: the saved one stays)
+function sharpen(img, src) {
+  const big = bigImage(src);
+  if (!img || !big || big === src) return;
+  const loader = new Image();
+  loader.onload = () => { img.src = big; };   // (an img that has since been replaced is off the page: harmless)
+  loader.src = big;
+}
+
 function showDetailFace() {
   const src = faceImage(detailCard, detailBackImage, detailShowingBack);
   els.cardDetailImage.innerHTML = src
     ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(detailCard.name)}">`
     : `<div class="card-detail-placeholder">${cardIcon()}</div>`;
+  sharpen(els.cardDetailImage.querySelector('img'), src);
   els.cardDetailFlip.textContent = flipLabel(detailShowingBack);
 }
 els.cardDetailFlip.addEventListener('click', () => {
