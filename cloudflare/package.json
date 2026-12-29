@@ -12,6 +12,6 @@
   },
   "devDependencies": {
     "sql.js": "^1.17.0",
-    "wrangler": "^4.176.2"
+    "wrangler": "^4.177.0"
   }
 }
